@@ -1,0 +1,55 @@
+// dnfetch.exe: the program's own downloader (tools\engine\fetch.h, docs/program-spec.md 45) with the reference's command
+// line (tools\fetch\dn_fetch.py), for test_fetch_cpp.py. The same code the engine runs.
+//   dnfetch fetch MANIFEST [--store DIR] [--install DIR] [--max-mbps N] [--yes-mb N] [--test]
+//   dnfetch check MANIFEST --install DIR [--store DIR] [--test]
+//   dnfetch assemble MANIFEST --run A:B --out FILE [--store DIR] [--test]    (part.h, program-spec 47: dn_share.py's assemble --run)
+// --test lets a publisher be http://127.0.0.1 (the suite's own server); exit 0 done, 2 refused (one line "REFUSED: why").
+#include <cstdarg>
+#include <algorithm>
+#include "../json.h"
+#include "../fetch.h"
+#include "../part.h"
+#include <fstream>
+#include <sstream>
+
+// On os.h (program-spec 51, M5b): the arguments in UTF-8 and the store under the system's data folder, on Windows and
+// Linux alike (Windows: %LOCALAPPDATA%\DeepNile\store, as before)
+int main(int argc0, char** argv0) {
+    using namespace dnfetch;
+    dnos::console_utf8();
+    const std::vector<string> argv = dnos::args(argc0, argv0);
+    const int argc = (int)argv.size();
+    Opts o;
+    dnos::Path la = dnos::data_root();
+    o.store = !la.empty() ? U(dnos::join(dnos::join(la, DN_T("DeepNile")), DN_T("store"))) : "store";
+    string cmd, man, run, out;
+    for (int i = 1; i < argc; i++) {
+        string a = argv[i];
+        auto next = [&]() { return i + 1 < argc ? argv[++i] : string(); };
+        if (a == "--store") o.store = next();
+        else if (a == "--install") o.install = next();
+        else if (a == "--max-mbps") o.max_mbps = atof(next().c_str());
+        else if (a == "--yes-mb") o.yes_mb = strtoull(next().c_str(), nullptr, 10);
+        else if (a == "--test") o.test = true;
+        else if (a == "--run") run = next();
+        else if (a == "--out") out = next();
+        else if (cmd.empty()) cmd = a;
+        else if (man.empty()) man = a;
+        else { o.say("REFUSED: an argument this program does not know: " + a); return 2; }
+    }
+    if (cmd != "fetch" && cmd != "check" && cmd != "assemble") { o.say("REFUSED: fetch, check or assemble"); return 2; }
+    if (man.empty()) { o.say("REFUSED: a manifest is needed"); return 2; }
+    if (cmd == "check" && o.install.empty()) { o.say("REFUSED: check needs --install"); return 2; }
+    std::ifstream f(W(man), std::ios::binary);
+    if (!f) { o.say("REFUSED: the manifest cannot be read"); return 2; }
+    std::stringstream s; s << f.rdbuf();
+    if (cmd == "assemble") {
+        int A = -1, B = -1;
+        if (out.empty() || sscanf(run.c_str(), "%d:%d", &A, &B) != 2) { o.say("REFUSED: assemble needs --run A:B and --out"); return 2; }
+        try {
+            string h = dnpart::assemble_run(s.str(), A, B, W(out), o);
+            o.say("ASSEMBLED run " + run + ": " + out + " sha256 " + h); return 0;
+        } catch (dnpart::Bad& b) { o.say("REFUSED: " + b.why); return 2; }
+    }
+    return dnfetch::run(cmd, s.str(), o);
+}

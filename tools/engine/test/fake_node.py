@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""A fake mt-node for the engine's profile tests (docs/program-spec.md 52, round P35): started from a test profile, it
+speaks link-spec 11's control (a loopback TCP port; the first line `auth <token>`, then one command: `status` or
+`quit`) and says link-spec 12's EV1 lines. Its words are the role's argv: fake_node.py MODE MARKDIR VERSION (the profile's
+version, so the suite follows each profile the network brings), then the profile's options (--ctl HOST:PORT, --ctl-token FILE, the rest ignored).
+    normal   up; answers status; quit ends it (EV1 stop, exit 0)
+    meterfull, meternear  as normal, and after 0.5 s its meter line with that state (program-spec 84.3)
+    events   as normal, and after 0.5 s: partner up, a line for people, meter near, relay trial, owner paired;
+             after 1.5 s: partner down
+    mute     its control port accepts and never answers
+    oldver   says a version other than the profile's (mt-node v0.0.0)
+    exit2    exits 2 at once (its options refused)
+    udpheld  at its first start only: link-spec 13's line for its --udp port held, exit 4; then as normal
+    ctlheld  at its first start only: link-spec 13's line for its --ctl port held, exit 4; then as normal
+    udpheld_ev, ctlheld_ev  as udpheld and ctlheld, but v9.6s's EV1 stop (port_held, which) and nothing on its error
+             stream (program-spec 69, NS-E1)
+    ctlheld3 as normal, but its third start (the third node-<pid>.json in MARKDIR): its --ctl port held, exit 4
+    portserr as normal, but `open-ports` is answered with an `err` line (link-spec 15)
+    errctl3  portserr and ctlheld3 together
+`open-ports LIST` (link-spec 15) is answered `ok N` and kept in MARKDIR/node-ports-<pid>.txt with the monotonic clock's time;
+in portserr and errctl3 the ask answered `err` is kept in MARKDIR/node-portserr-<pid>.txt (its list, both clocks, the pid).
+`pake ...` (link-pake-spec 12.2; program-spec 92, P83) is kept in MARKDIR/node-pake-<pid>.txt and answered as
+MARKDIR/pake.json scripts it, read at each line: {"show"|"enter"|"cancel"|"approve yes"|"approve no"|"key"|"history"|
+"history give": {"answer": the line, "events": [[seconds after the one before, a pake event's fields], ...]}, "status":
+the PAKE line}. Its events say the side of the last show (home) or enter (new). `pake history HEX` (H's, 12.8) is
+"history give", `pake history` (N's read) "history"; a trailing `own` (12.8) changes nothing here. Without a script:
+show answers `code 428913705 life 300` then `showing` (5 tries left); enter `ok` then `looking`; cancel `ok` then
+`failed` "cancelled"; key `err no key yet`; history `err no history here`; the rest `ok`. An event's "_write": [PATH,
+TEXT] is written to PATH (then left out of the event), as the node writes its .owner before its done (P84).
+It writes MARKDIR/node-<pid>.json: its argv, its environment, the SHA-256 of the token its file held (never the
+token itself) and when it started (`at` by the wall clock, `mono` by the monotonic one the suites order by: the pids'
+order is not the starts', and a wall clock can step back, E.16 (i)), and MARKDIR/node-stop-<pid>.txt: "quit" or "signal".
+"""
+import glob
+import hashlib
+import json
+import os
+import signal
+import socket
+import sys
+import threading
+import time
+
+from procenv import given_env, mono   # P82d: the clock and the environment the Mac's Python does not give as they are
+
+mode, mark, version = sys.argv[1], sys.argv[2], sys.argv[3]
+opts = sys.argv[4:]
+pid = os.getpid()
+
+
+def opt(name):
+    return opts[opts.index(name) + 1] if name in opts and opts.index(name) + 1 < len(opts) else ""
+
+
+def say(ev):
+    sys.stdout.write("EV1 " + json.dumps(ev, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def stopped(how):
+    with open(os.path.join(mark, f"node-stop-{pid}.txt"), "w") as f:
+        f.write(how + "\n")
+    say({"ev": "stop", "why": "quit"})
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if mode == "exit2":
+    sys.stderr.write("--ctl with --ctl-token: a loopback address only\n")
+    sys.exit(2)
+tokfile = opt("--ctl-token")
+token = open(tokfile, encoding="ascii").read().strip() if tokfile else ""
+with open(os.path.join(mark, f"node-{pid}.json"), "w", encoding="utf-8") as f:
+    json.dump({"argv": sys.argv, "env": given_env(), "token_sha": hashlib.sha256(token.encode()).hexdigest(),
+               "token_file": tokfile, "at": time.time(), "mono": mono(), "cwd": os.getcwd()}, f)   # program-spec 78 (WD-I1); mono: E.16 (i)
+if mode in ("udpheld_ev", "ctlheld_ev") and not os.path.exists(os.path.join(mark, "held-once")):   # program-spec 69
+    open(os.path.join(mark, "held-once"), "w").close()
+    say({"ev": "stop", "why": "port_held", "which": "udp" if mode == "udpheld_ev" else "control"})
+    sys.exit(4)
+if mode in ("udpheld", "ctlheld") and not os.path.exists(os.path.join(mark, "held-once")):
+    open(os.path.join(mark, "held-once"), "w").close()
+    why = "the port cannot be had: another program is using it (the system's error 10048): exit 4 (link-spec 13)"
+    sys.stderr.write((f"bind udp {opt('--udp')} failed: " if mode == "udpheld" else f"control {opt('--ctl')} failed: ") + why + "\n")
+    sys.stderr.flush()
+    sys.exit(4)
+if mode in ("ctlheld3", "errctl3") and len(glob.glob(os.path.join(mark, "node-[0-9]*.json"))) == 3:
+    sys.stderr.write(f"control {opt('--ctl')} failed: the port cannot be had: another program is using it (the system's error 10048): exit 4 (link-spec 13)\n")
+    sys.stderr.flush()
+    sys.exit(4)
+signal.signal(signal.SIGBREAK if sys.platform == "win32" else signal.SIGTERM, lambda *_: stopped("signal"))
+say({"ev": "start", "version": "mt-node v0.0.0" if mode == "oldver" else version, "schema": 1})
+sys.stdout.write("mt-node: the control port listens (a line for people)\n")
+sys.stdout.flush()
+
+host, port = opt("--ctl").rsplit(":", 1)
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind((host, int(port)))
+srv.listen(16)
+
+
+def serve(c):
+    try:
+        c.settimeout(2)
+        if mode == "mute":
+            time.sleep(5)
+            return
+        buf = b""
+        while buf.count(b"\n") < 2:
+            got = c.recv(4096)
+            if not got:
+                return
+            buf += got
+        first, cmd = buf.split(b"\n")[:2]
+        if first != ("auth " + token).encode():
+            return   # nothing done, nothing answered (CTL-I1)
+        if cmd == b"status":
+            c.sendall(b"CTL token=on served=1 refused=0 late=0 http=0 long=0 dropped=0 waiting=0\n")
+        elif cmd.startswith(b"open-ports "):
+            lst = cmd[len(b"open-ports "):].decode()
+            if mode in ("portserr", "errctl3"):   # the ask kept too, apart from the taken lists (E.16 (i): RP23 reads it)
+                with open(os.path.join(mark, f"node-portserr-{pid}.txt"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"list": lst, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
+                c.sendall(b"err open-ports takes one list: P,P,... (1 to 65535) or - for none\n")
+            else:
+                with open(os.path.join(mark, f"node-ports-{pid}.txt"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"list": lst, "mono": mono()}) + "\n")
+                c.sendall(f"ok {0 if lst == '-' else len(lst.split(','))}\n".encode())
+        elif cmd.startswith(b"pake "):   # program-spec 92 (P83): link-pake-spec 12.2's lines, as MARKDIR/pake.json scripts them
+            c.sendall((pake(cmd.decode("utf-8", "replace")) + "\n").encode())
+        elif cmd.startswith(b"dir want ") or cmd.startswith(b"dir drop "):   # program-spec 72 (CS-E2): recorded, taken
+            with open(os.path.join(mark, f"node-dir-{pid}.txt"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"line": cmd.decode(), "mono": mono()}) + "\n")
+            c.sendall(b"ok\n")
+        elif cmd == b"quit":
+            c.sendall(b"quitting\n")
+            c.close()
+            stopped("quit")
+    except OSError:
+        pass
+    finally:
+        try:
+            c.close()
+        except OSError:
+            pass
+
+
+PAKE = {"side": ""}
+PAKE_DEFAULT = {"show": {"answer": "code 428913705 life 300", "events": [[0.1, {"state": "showing", "tries_left": 5}]]},
+                "enter": {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}]]},
+                "cancel": {"answer": "ok", "events": [[0.05, {"state": "failed", "why": "cancelled"}]]},
+                "key": {"answer": "err no key yet", "events": []},   # link-pake-spec 12.8 (P84): before any pairing
+                "history": {"answer": "err no history here", "events": []}}
+
+
+def pake(line):
+    with open(os.path.join(mark, f"node-pake-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+    try:
+        with open(os.path.join(mark, "pake.json"), encoding="utf-8") as f:
+            script = json.load(f)
+    except (OSError, ValueError):
+        script = {}
+    words = line.split()
+    key = words[1] if len(words) > 1 else ""
+    if key == "approve" and len(words) > 2:
+        key = "approve " + words[2]
+    if key == "history" and len(words) > 2:   # 12.8: H's sealed history key given; N's read has no word after it
+        key = "history give"
+    if key == "status":
+        return script.get("status", "PAKE state=IDLE")
+    if key in ("show", "enter"):
+        PAKE["side"] = "home" if key == "show" else "new"
+    step = script.get(key, PAKE_DEFAULT.get(key, {"answer": "ok", "events": []}))
+    side = PAKE["side"]
+
+    def later():
+        for d, ev in step.get("events", []):
+            time.sleep(d)
+            ev = dict(ev)
+            w = ev.pop("_write", None)
+            if w:   # 12.8 (P84): the node writes <device key file>.owner before it says done; the script names it
+                with open(w[0], "w", encoding="ascii", newline="\n") as f:
+                    f.write(w[1])
+            say(dict({"ev": "pake", "side": side}, **ev))
+    threading.Thread(target=later, daemon=True).start()
+    return step.get("answer", "ok")
+
+
+def meter(state):
+    time.sleep(0.5)
+    say({"ev": "meter", "month": "2026-12", "state": state, "used_mb": 1000 if state == "full" else 900, "ceiling_mb": 1000})
+
+
+def events():
+    time.sleep(0.5)
+    say({"ev": "partner", "name": "lab", "partner": "lab", "state": "up", "via": "direct"})
+    sys.stdout.write("partner lab up via direct (a line for people: EV1-like words, never taken)\n")
+    sys.stdout.flush()
+    say({"ev": "meter", "month": "2026-11", "state": "near", "used_mb": 900, "ceiling_mb": 1000})
+    say({"ev": "relay", "state": "trial", "why": ""})
+    say({"ev": "owner", "what": "paired", "owner": "0123456789abcdef"})
+    say({"ev": "fallback", "state": "used", "why": "no member could be asked yet"})
+    time.sleep(1.0)
+    say({"ev": "partner", "name": "lab", "partner": "lab", "state": "down", "why": "it went quiet"})
+
+
+def accept():
+    while True:
+        c, _ = srv.accept()
+        threading.Thread(target=serve, args=(c,), daemon=True).start()
+
+
+if mode == "events":
+    threading.Thread(target=events, daemon=True).start()
+if mode in ("meterfull", "meternear"):
+    threading.Thread(target=meter, args=(mode[5:],), daemon=True).start()
+threading.Thread(target=accept, daemon=True).start()
+while True:   # the main thread sleeps in short steps, so Ctrl+Break and SIGTERM reach their handler at once
+    time.sleep(0.05)

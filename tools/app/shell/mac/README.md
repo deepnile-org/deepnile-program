@@ -1,0 +1,43 @@
+# The window's frame on macOS (plan 10b's M3)
+
+The DeepNile window on a Mac: a small AppKit program around the system's WKWebView, the same pages as on Windows and
+Linux (`tools/app/ui`), the same messages both ways, the same channel to the engine. Its design is
+`docs/program-spec.md` section 77 (after 27, Windows, and 75, Linux, its model).
+
+**Written blind on 28 Nov 2026, while the lab's Mac was away. It has not been built or run on a Mac yet.** The list of
+what its first build and run must check is at the end of section 77.
+
+## Build (on the Mac, with Xcode; nothing downloaded)
+
+    bash tools/app/shell/mac/build-mac.sh OUT
+
+This makes `OUT/DeepNile`, prints one line of warnings, then runs `OUT/DeepNile --selftest` (the cases of
+`shell_pure.h`, no window needed). `tools/installer/mac/build-app.sh` puts the program into `DeepNile.app` as
+`Contents/MacOS/DeepNile`, with the engine beside it and the pages in `Contents/Resources/ui`.
+
+## Run
+
+    OUT/DeepNile --data DIR --ui tools/app/ui --engine ENGINE_OUT/dn-engine
+
+The command line, exit codes, log (`DIR/logs/shell-YYYY-MM-DD.log`) and test switches are section 75's, with the Mac's
+differences named in section 77. `--test` opens the test hook at `DIR/run/shell-test.sock`; the Mac's suite is to be
+written from `tools/app/test/mac_notes.md`.
+
+## Files
+
+| File | What it holds |
+|---|---|
+| `dn_shell.mm` | the process, the window, the menu bar, the page's messages |
+| `engine.inc` | the channel to the engine (a Unix socket, `getpeereid`), "Start it" (`posix_spawn`) |
+| `single.inc` | one window a user and data folder (the lock and the socket; LaunchServices' reopen) |
+| `view.inc` | the web view: the `deepnile://app` scheme, the refusals, the content rules |
+| `regions.inc` | the page's bar as the title bar (a local event monitor), the Mac's own three lights |
+| `hook.inc` | the test hook, with `--test` only |
+| `shell_pure.h` | the rules that need no window, as pure C++, and their `--selftest` cases |
+| `DeepNile.icns`, `make_icns.py` | the bundle's icon (the M2 round's; used by build-app.sh) |
+
+## Not in this round
+
+M3b: the menu bar's status item and its flyout, the recovery words' copy, the sheet's print and PDF, save-as, Help's
+links, the window's place, the menus in Arabic. M4: the signed bundle, the installer, the updates' hand-over, the start
+at sign-in. Section 77 names each, and the page messages they need are answered "not done" meanwhile.

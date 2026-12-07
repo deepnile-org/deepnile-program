@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeepNile Kit Gallery</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="kit.css">
+<style>
+/* the gallery's own frame: not part of the kit (only token values here too) */
+body { background: var(--ground); }
+.g-strip { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; background: var(--ground-2); }
+.g-strip p { margin-inline-end: auto; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); }
+.g-main { max-width: 1120px; margin-inline: auto; padding: 24px 16px 64px; display: grid; gap: 40px; }
+.g-head { display: grid; gap: 10px; }
+.g-sec { display: grid; gap: 16px; min-width: 0; }
+.g-sec > h2 { font-size: var(--fs-panel-title); font-weight: 700; }
+.g-sec > p { color: var(--text-2); max-width: 70ch; }
+.spec { display: grid; gap: 14px; min-width: 0; }
+.g-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-width: 0; }
+.g-cell { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.g-cell > .dn-hint { font-size: var(--fs-label); }
+.g-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; align-items: start; }
+.g-on2 { background: var(--ground-2); border-radius: var(--r-panel); padding: 20px; display: grid; gap: 14px; min-width: 0; }
+.g-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.g-icons div { display: grid; justify-items: center; gap: 6px; padding: 12px 4px; background: var(--ground-2); border-radius: var(--r-panel); }
+.g-icons span { font-size: var(--fs-label); color: var(--text-2); }
+.g-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.g-sw div { display: grid; gap: 4px; }
+.g-sw i { display: block; height: 44px; border-radius: var(--r-panel); box-shadow: inset 0 0 0 1px var(--rule); }
+.g-sw b { font-size: var(--fs-label); }
+.g-sw span { font-size: var(--fs-label); color: var(--text-2); font-family: var(--f-code); direction: ltr; unicode-bidi: isolate; }
+.g-gaps { margin: 0; padding-inline-start: 20px; color: var(--text-2); display: grid; gap: 4px; }
+</style>
+</head>
+<body>
+<div class="g-strip" role="region" aria-label="Gallery settings">
+  <p data-t="strip">The kit's gallery. Every component, every state. Every figure is an example.</p>
+  <dn-choice id="g-lang"><button type="button" data-v="en" aria-pressed="true">English</button><button type="button" data-v="ar" aria-pressed="false">العربية</button></dn-choice>
+  <dn-choice id="g-theme"><button type="button" data-v="light" aria-pressed="false" data-t="day">Day</button><button type="button" data-v="dark" aria-pressed="false" data-t="night">Night</button><button type="button" data-v="system" aria-pressed="true" data-t="system">System</button></dn-choice>
+</div>
+
+<main class="g-main">
+  <header class="g-head">
+    <dn-logo id="g-logo"></dn-logo>
+    <h1 class="dn-h1" data-t="title">The program's kit</h1>
+    <p class="dn-lead" data-t="lead">Made from tokens.json, the brand's own files and the design spec. Nothing here is a screen: these are the parts every screen is built from.</p>
+  </header>
+
+  <section class="g-sec" data-spec="buttons">
+    <h2 data-t="s.buttons">Buttons</h2>
+    <div class="spec">
+      <div class="g-row" data-row="main">
+        <div class="g-cell"><button type="button" class="dn-btn dn-main" data-t="b.start">Start</button><span class="dn-hint" data-t="st.rest">rest</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-main is-hover" data-t="b.start">Start</button><span class="dn-hint" data-t="st.hover">hover</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-main is-focus" data-t="b.start">Start</button><span class="dn-hint" data-t="st.focus">focus</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-main is-pressed" data-t="b.start">Start</button><span class="dn-hint" data-t="st.pressed">pressed</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-main" disabled data-t="b.start">Start</button><span class="dn-hint" data-t="st.off">off</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-main" aria-busy="true" data-t="b.wait">Downloading</button><span class="dn-hint" data-t="st.waiting">waiting</span></div>
+      </div>
+      <div class="g-row" data-row="second">
+        <div class="g-cell"><button type="button" class="dn-btn dn-second" data-t="b.change">Change</button><span class="dn-hint" data-t="st.rest">rest</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-second is-hover" data-t="b.change">Change</button><span class="dn-hint" data-t="st.hover">hover</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-second is-focus" data-t="b.change">Change</button><span class="dn-hint" data-t="st.focus">focus</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-second is-pressed" data-t="b.change">Change</button><span class="dn-hint" data-t="st.pressed">pressed</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-second" disabled data-t="b.change">Change</button><span class="dn-hint" data-t="st.off">off</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-second" aria-busy="true" data-t="b.check">Checking</button><span class="dn-hint" data-t="st.waiting">waiting</span></div>
+      </div>
+      <div class="g-row" data-row="quiet">
+        <div class="g-cell"><button type="button" class="dn-btn dn-quiet" data-t="b.notnow">Not now</button><span class="dn-hint" data-t="st.rest">rest</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-quiet is-hover" data-t="b.notnow">Not now</button><span class="dn-hint" data-t="st.hover">hover</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-quiet is-focus" data-t="b.notnow">Not now</button><span class="dn-hint" data-t="st.focus">focus</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-quiet" disabled data-t="b.notnow">Not now</button><span class="dn-hint" data-t="st.off">off</span></div>
+      </div>
+      <div class="g-row" data-row="removes">
+        <div class="g-cell"><button type="button" class="dn-btn dn-removes" data-t="b.remove">Remove</button><span class="dn-hint" data-t="st.rest">rest</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-removes is-hover" data-t="b.remove">Remove</button><span class="dn-hint" data-t="st.hover">hover</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-removes is-focus" data-t="b.remove">Remove</button><span class="dn-hint" data-t="st.focus">focus</span></div>
+        <div class="g-cell"><button type="button" class="dn-btn dn-removes" disabled data-t="b.remove">Remove</button><span class="dn-hint" data-t="st.off">off</span></div>
+      </div>
+      <div class="g-row" data-row="sizes">
+        <button type="button" class="dn-btn dn-main dn-small" data-t="b.approve">Approve</button>
+        <button type="button" class="dn-btn dn-second dn-small"><span class="dn-start"><dn-icon name="pause"></dn-icon><span data-t="b.pause">Pause</span></span></button>
+        <button type="button" class="dn-btn dn-second dn-card-size" data-t="b.copy">Copy</button>
+        <button type="button" class="dn-btn dn-round" data-ta="a.menu" aria-label="Menu" title="Menu"><dn-icon name="menu"></dn-icon></button>
+        <button type="button" class="dn-btn dn-round is-hover" data-ta="a.hide" aria-label="Hide the list" title="Hide the list"><dn-icon name="panel" mirror></dn-icon></button>
+        <button type="button" class="dn-btn dn-round" data-ta="a.search" aria-label="Search" title="Search"><dn-icon name="search"></dn-icon></button>
+        <button type="button" class="dn-btn dn-round" data-ta="a.close" aria-label="Close" title="Close"><dn-icon name="close"></dn-icon></button>
+      </div>
+      <div class="g-two">
+        <button type="button" class="dn-btn dn-main dn-wide"><span class="dn-start"><dn-icon name="plus"></dn-icon><span data-t="b.new">New conversation</span></span><span class="dn-keys"><kbd>Ctrl</kbd><kbd>N</kbd></span></button>
+        <button type="button" class="dn-btn dn-quiet dn-wide"><span class="dn-start"><span data-t="b.see">See it working</span></span><dn-icon name="chevr" mirror></dn-icon></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="choice">
+    <h2 data-t="s.choice">A choice of a few, and the switch</h2>
+    <div class="spec g-two">
+      <div class="g-cell">
+        <dn-choice><button type="button" data-v="day" aria-pressed="true" data-t="day">Day</button><button type="button" data-v="night" aria-pressed="false" data-t="night">Night</button><button type="button" data-v="sys" aria-pressed="false" data-t="system">System</button></dn-choice>
+        <span class="dn-hint" data-t="h.choice">The outline slides to the choice. Arrow keys move it.</span>
+      </div>
+      <div class="g-cell" style="width:100%">
+        <dn-choice vertical style="width:min(100%,320px)"><button type="button" data-v="mine" aria-pressed="false" data-t="r.mine">My computers</button><button type="button" data-v="friends" aria-pressed="true" data-t="r.friends">Mine and my friends'</button><button type="button" data-v="network" aria-pressed="false" data-t="r.network">The network too</button></dn-choice>
+      </div>
+      <div class="g-row">
+        <div class="g-cell"><label class="dn-switch"><input type="checkbox" role="switch" checked data-ta="sw.on" aria-label="On"><span class="dn-track"></span></label><span class="dn-hint" data-t="st.on">on</span></div>
+        <div class="g-cell"><label class="dn-switch"><input type="checkbox" role="switch" data-ta="sw.off" aria-label="Off"><span class="dn-track"></span></label><span class="dn-hint" data-t="st.offsw">off</span></div>
+        <div class="g-cell"><label class="dn-switch is-focus"><input type="checkbox" role="switch" checked data-ta="sw.focus" aria-label="Focus"><span class="dn-track"></span></label><span class="dn-hint" data-t="st.focus">focus</span></div>
+        <div class="g-cell"><label class="dn-switch"><input type="checkbox" role="switch" checked disabled data-ta="sw.na" aria-label="Not usable"><span class="dn-track"></span></label><span class="dn-hint" data-t="st.off">off</span></div>
+        <div class="g-cell"><label class="dn-switch"><input type="checkbox" role="switch" disabled data-ta="sw.na" aria-label="Not usable"><span class="dn-track"></span></label><span class="dn-hint" data-t="st.off">off</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="chips">
+    <h2 data-t="s.chips">Chips, dots and tags</h2>
+    <div class="spec">
+      <div class="g-row">
+        <span class="dn-chip"><i class="dn-dot"></i><span data-t="c.ans">Answering</span></span>
+        <span class="dn-chip"><i class="dn-dot dn-not"></i><span data-t="c.notans">Not answering</span></span>
+        <span class="dn-chip"><i class="dn-dot dn-waits"></i><span data-t="c.waits">Waits for you</span></span>
+        <span class="dn-state"><i class="dn-dot"></i><span data-t="c.on">On</span></span>
+        <span class="dn-state"><i class="dn-dot dn-not"></i><span data-t="c.off">Off since yesterday</span></span>
+      </div>
+      <div class="g-row">
+        <button type="button" class="dn-chip" aria-expanded="false"><dn-icon name="friends"></dn-icon><span data-t="r.friends">Mine and my friends'</span><dn-icon name="chev"></dn-icon></button>
+        <button type="button" class="dn-chip is-hover" aria-expanded="false"><dn-icon name="layers"></dn-icon><span>35B</span><dn-icon name="chev"></dn-icon></button>
+        <button type="button" class="dn-chip" aria-expanded="false"><dn-icon name="speed"></dn-icon><span data-t="sp.own">As fast as your computers</span><dn-icon name="chev"></dn-icon></button>
+      </div>
+      <div class="g-row">
+        <button type="button" class="dn-chip" aria-pressed="true" data-t="t.give">What this computer gives</button>
+        <button type="button" class="dn-chip" aria-pressed="false" data-t="t.now">Now</button>
+        <span class="dn-tag" data-t="x.example">example</span>
+        <span class="dn-tag" data-t="x.est">estimate</span>
+        <span class="dn-tag" data-t="x.meas">measured, last 7 days</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="fields">
+    <h2 data-t="s.fields">Fields</h2>
+    <div class="spec g-two">
+      <div class="g-cell" style="width:100%"><input class="dn-field" type="text" data-tp="f.name" placeholder="Your name for this friend" data-ta="f.name" aria-label="Your name for this friend"><span class="dn-hint" data-t="st.rest">rest</span></div>
+      <div class="g-cell" style="width:100%"><input class="dn-field is-focus" type="text" value="Sara" data-ta="f.name" aria-label="Your name for this friend"><span class="dn-hint" data-t="st.focus">focus</span></div>
+      <div class="g-cell" style="width:100%"><span class="dn-search" style="width:100%"><dn-icon name="search"></dn-icon><input class="dn-field" type="search" data-tp="f.search" placeholder="Search conversations" data-ta="f.search" aria-label="Search conversations"></span></div>
+      <div class="g-on2 dn-on-ground"><span class="dn-label" data-t="f.code">Type your friend's code</span><input class="dn-field" type="text" data-tp="f.paste" placeholder="Paste the code here" data-ta="f.code" aria-label="Type your friend's code"></div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="menus">
+    <h2 data-t="s.menus">Menus</h2>
+    <div class="spec g-two">
+      <div class="dn-menu" role="menu" data-ta="sp.t" aria-label="Speed">
+        <div class="dn-menu-title" data-t="sp.t">Speed</div>
+        <button type="button" class="dn-menu-row" role="menuitemradio" aria-checked="false"><b data-t="tr.max">Fastest</b><small data-t="tr.maxl">at least 40 tokens a second, 1 computer that holds the whole model</small><span class="dn-end" data-t="c.12">about 12 credits</span></button>
+        <button type="button" class="dn-menu-row is-hover" role="menuitemradio" aria-checked="false"><b data-t="tr.fast">Fast</b><small data-t="tr.fastl">at least 20 tokens a second, 1 or 2 computers</small><span class="dn-end" data-t="c.9">about 9 credits</span></button>
+        <button type="button" class="dn-menu-row" role="menuitemradio" aria-checked="true"><b data-t="tr.med">Normal</b><small data-t="tr.medl">at least 8 tokens a second, up to 4 computers</small><span class="dn-end" data-t="c.6">about 6 credits</span></button>
+        <button type="button" class="dn-menu-row" role="menuitemradio" aria-checked="false" aria-disabled="true"><b data-t="tr.slow">Slow</b><small data-t="tr.slowna">Not available now. Too few computers are online.</small><span class="dn-end" data-t="c.4">about 4 credits</span></button>
+      </div>
+      <div class="dn-menu" role="menu" data-ta="a.menu" aria-label="Menu">
+        <button type="button" class="dn-menu-row dn-with-icon" role="menuitem"><dn-icon name="computer"></dn-icon><b data-t="mn.pc">My computers</b><small data-t="mn.pcs">3 on, 1 off</small><span class="dn-end dn-keys"><kbd>Ctrl</kbd><kbd>1</kbd></span></button>
+        <button type="button" class="dn-menu-row dn-with-icon" role="menuitem"><dn-icon name="friends"></dn-icon><b data-t="mn.fr">Friends</b><small data-t="mn.frs">1 friend</small><span class="dn-end dn-keys"><kbd>Ctrl</kbd><kbd>2</kbd></span></button>
+        <button type="button" class="dn-menu-row dn-with-icon" role="menuitem"><dn-icon name="links"></dn-icon><b data-t="mn.sh">Sharing</b><small data-t="mn.shs">Working for others</small><span class="dn-end dn-keys"><kbd>Ctrl</kbd><kbd>3</kbd></span></button>
+        <button type="button" class="dn-menu-row dn-with-icon" role="menuitem"><dn-icon name="sliders"></dn-icon><b data-t="mn.set">Settings</b><small data-t="mn.sets">Language, theme, updates</small><span class="dn-end dn-keys"><kbd>Ctrl</kbd><kbd>,</kbd></span></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="panels">
+    <h2 data-t="s.panels">A notice, a warning, a card</h2>
+    <div class="spec g-two">
+      <div class="dn-fits"><div class="dn-notice"><b data-t="n.t">This question goes to the network</b><p data-t="n.b">Members' computers will compute it, and they can read it. Your own computers are used first.</p><button type="button" class="dn-btn dn-quiet dn-small" data-t="n.dont">Don't show again</button><button type="button" class="dn-btn dn-round" data-ta="a.close" aria-label="Close" title="Close"><dn-icon name="close"></dn-icon></button></div></div>
+      <div class="dn-warn"><p data-t="w.b">Using the disk as memory lets your computers run a model bigger than their memory. It is much slower, it wears out an SSD, and it can freeze or crash this computer.</p><div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-t="w.on">Turn it on</button><button type="button" class="dn-btn dn-quiet dn-small" data-t="b.notnow">Not now</button></div></div>
+      <section class="dn-card"><h3 class="dn-h3" data-t="cd.t">What an hour of work gives</h3>
+        <div class="g-two" style="gap:12px">
+          <div class="dn-tile"><span class="dn-label" data-t="g.busy">When busy</span><div class="dn-figure dn-compact"><b>54</b><small data-t="g.unit">credits</small></div><span class="dn-tag" style="justify-self:start" data-t="x.est">estimate</span></div>
+          <div class="dn-tile"><span class="dn-label" data-t="g.lately">Lately</span><div class="dn-figure dn-compact"><b>31</b><small data-t="g.unit">credits</small></div><span class="dn-tag" style="justify-self:start" data-t="x.meas">measured, last 7 days</span></div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="talk">
+    <h2 data-t="s.talk">A conversation</h2>
+    <div class="spec dn-talk">
+      <div class="dn-me" data-t="m.me">Explain how a model is split across computers.</div>
+      <div class="dn-answer"><p data-t="m.a1">Each computer holds some of the model's layers. Your words enter the first, and its result goes to the next, until the last one picks the word.</p><p data-t="m.a2">No single computer needs the whole model. If one leaves, another that holds the same layers takes its place and the answer carries on.</p></div>
+      <div class="dn-status"><dn-chain id="g-mini" links="3" r="18" inside="13,13,14" running></dn-chain><div class="dn-status-text"><b data-t="m.st">3 computers, 31 tokens a second</b><span data-t="m.kinds">2 yours, 1 a friend's</span><span class="dn-hint" data-t="m.cap">The number in each link is the layers that computer holds.</span></div><span class="dn-tag" data-t="x.example">example</span></div>
+      <div class="dn-line" data-t="m.note">One computer left. The answer carried on with another.</div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="input">
+    <h2 data-t="s.input">The input</h2>
+    <div class="spec g-two">
+      <div class="dn-input"><textarea class="dn-input-text" rows="1" data-tp="ph.idle" placeholder="Ask anything" data-ta="ph.idle" aria-label="Ask anything"></textarea>
+        <div class="dn-input-bar"><div class="dn-input-opts"><button type="button" class="dn-chip"><dn-icon name="friends"></dn-icon><span data-t="r.friends">Mine and my friends'</span><dn-icon name="chev"></dn-icon></button><button type="button" class="dn-chip"><dn-icon name="layers"></dn-icon><span>35B</span><dn-icon name="chev"></dn-icon></button><span class="dn-price" data-t="c.free">Free</span></div><button type="button" class="dn-send" id="g-send1"></button></div></div>
+      <div class="dn-input"><textarea class="dn-input-text" rows="1" data-tp="ph.work" placeholder="Type now. It sends when the answer ends." data-ta="ph.work" aria-label="Type now. It sends when the answer ends."></textarea>
+        <div class="dn-input-bar"><div class="dn-input-opts"><button type="button" class="dn-chip"><dn-icon name="links"></dn-icon><span data-t="r.network">The network too</span><dn-icon name="chev"></dn-icon></button><button type="button" class="dn-chip"><dn-icon name="speed"></dn-icon><span data-t="tr.med">Normal</span><dn-icon name="chev"></dn-icon></button><span class="dn-price" data-t="c.6">about 6 credits</span></div><button type="button" class="dn-send" id="g-send2"></button></div></div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="rows">
+    <h2 data-t="s.rows">Rows</h2>
+    <div class="spec g-two">
+      <div class="g-on2" style="gap:2px;padding:10px">
+        <div class="dn-group" data-t="w.today">Today</div>
+        <button type="button" class="dn-row" aria-current="true"><span data-t="l.1">How a model is split</span></button>
+        <button type="button" class="dn-row"><span data-t="l.2">Dinner for four</span><i class="dn-dot dn-waits" title="waits for you"></i></button>
+        <div class="dn-group" data-t="w.earlier">Earlier</div>
+        <button type="button" class="dn-row is-hover"><span data-t="l.3">A letter about the heating</span></button>
+        <button type="button" class="dn-row"><span data-t="l.long">A very long title that does not fit in the list and ends with an ellipsis where it is cut</span></button>
+      </div>
+      <div class="g-on2">
+        <div class="dn-item"><dn-icon name="computer"></dn-icon><b><span data-t="pc.here">This computer</span><span class="dn-tag" data-t="pc.home">approves new computers</span></b><small data-t="pc.holds">Windows. Parts 1 to 3, 12 layers</small><span class="dn-act"><span class="dn-state"><i class="dn-dot"></i><span data-t="c.on">On</span></span></span></div>
+        <div class="dn-item"><dn-icon name="computer"></dn-icon><b data-t="pc.mac">The Mac</b><small data-t="pc.holds2">macOS. Parts 4 to 7, 16 layers</small><span class="dn-act"><button type="button" class="dn-btn dn-removes dn-small" data-t="b.remove">Remove</button></span></div>
+        <div class="dn-item"><dn-icon name="computer"></dn-icon><b data-t="pc.old">The old laptop</b><small data-t="c.off">Off since yesterday</small><span class="dn-act"><button type="button" class="dn-btn dn-removes dn-small" data-t="b.remove">Remove</button></span></div>
+      </div>
+      <div class="g-on2">
+        <div class="dn-setting"><b data-t="gv.w2">Only on mains power</b><small data-t="gv.w2s">On battery, sharing stops.</small><span class="dn-ctl"><label class="dn-switch"><input type="checkbox" role="switch" data-ta="gv.w2" aria-label="Only on mains power"><span class="dn-track"></span></label></span></div>
+        <div class="dn-setting"><b data-t="gv.w3">Stop when the battery is low</b><small data-t="gv.w3s">Under 20%, sharing waits until this computer is plugged in.</small><span class="dn-ctl"><label class="dn-switch"><input type="checkbox" role="switch" checked data-ta="gv.w3" aria-label="Stop when the battery is low"><span class="dn-track"></span></label></span></div>
+        <div class="dn-setting dn-na"><b data-t="gv.w5">Stop when this computer gets hot</b><small data-t="gv.w5s">This computer gives no temperature reading, so this can't be used here.</small><span class="dn-ctl"><label class="dn-switch"><input type="checkbox" role="switch" disabled data-ta="gv.w5" aria-label="Stop when this computer gets hot"><span class="dn-track"></span></label></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="figures">
+    <h2 data-t="s.figures">Figures, the fill, the gauge, the parts</h2>
+    <div class="spec g-two">
+      <div class="g-on2">
+        <div class="dn-figure"><b>46</b><small data-t="e.tps">tokens a second</small></div>
+        <span class="dn-tag" style="justify-self:start" data-t="x.example">example</span>
+        <div class="dn-fill" style="--v:.6" role="progressbar" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100" data-ta="e.dl" aria-label="Download"><i></i></div>
+        <span class="dn-label" data-t="e.dlw">6.2 of 10.4 GB</span>
+      </div>
+      <div class="g-on2">
+        <dn-gauge id="g-gauge" min="0" max="10" value="3" floor="1" label="Disk for model parts" floor-label="Least useful: 1 part"></dn-gauge>
+        <dn-parts id="g-parts" count="10" on="0,1,2" label="3 of the 10 parts held"></dn-parts>
+        <p class="dn-lead" id="g-holds"></p>
+      </div>
+      <div class="g-on2">
+        <span class="dn-label" data-t="code.t">Type this code on the other computer</span>
+        <span class="dn-code">482 913</span>
+        <span class="dn-label" data-t="inv.t">Send this to Sara</span>
+        <span class="dn-invite">dn1-invite-7f3a-91c2-4be0-d55e</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="chain">
+    <h2 data-t="s.chain">The chain and the logo</h2>
+    <p data-t="chain.p">Drawn by the mark's own ratios. The pass runs only while work passes, and never stops under the pointer. With "reduce motion" nothing moves.</p>
+    <div class="spec">
+      <div class="g-row"><button type="button" class="dn-btn dn-second dn-small" id="g-run" aria-pressed="true" data-t="b.stoprun">Stop the passes</button></div>
+      <dn-chain id="g-big" links="4" r="30" inside="10,10,10,10" names="Yours|Yours|A friend's|A member's" running></dn-chain>
+      <div class="g-row">
+        <dn-chain id="g-focus" links="3" r="15" focus="1" names="| this computer |" running></dn-chain>
+        <dn-chain id="g-small" links="5" r="6" running></dn-chain>
+        <dn-chain links="1" r="18"></dn-chain>
+      </div>
+      <div class="g-row"><dn-logo id="g-logo2" light></dn-logo><span class="dn-hint" data-t="logo.h">The light runs round the mark while work passes.</span></div>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="icons">
+    <h2 data-t="s.icons">Icons</h2>
+    <div class="spec g-icons" id="g-icons"></div>
+  </section>
+
+  <section class="g-sec" data-spec="type">
+    <h2 data-t="s.type">Type</h2>
+    <div class="spec">
+      <p class="dn-h1" data-t="ty.h1">A screen's title</p>
+      <p class="dn-h2" data-t="ty.h2">A pane's title</p>
+      <p class="dn-h3" data-t="ty.h3">A panel's title</p>
+      <p style="font-size:var(--fs-talk)" data-t="ty.talk">A conversation's text, 16 px.</p>
+      <p data-t="ty.body">Running text, 15 px.</p>
+      <p class="dn-label" data-t="ty.label">A label, 13 px.</p>
+      <p class="dn-hint" data-t="ty.hint">A hint, 13 px: never carries meaning.</p>
+      <p class="dn-mono">sha256 9b806284e1e5fb52cf403cc0</p>
+    </div>
+  </section>
+
+  <section class="g-sec" data-spec="colour">
+    <h2 data-t="s.colour">Colour</h2>
+    <div class="spec g-sw" id="g-sw"></div>
+  </section>
+
+  <section class="g-sec" data-spec="gaps">
+    <h2 data-t="s.gaps">Not designed yet, so not in the kit</h2>
+    <ul class="g-gaps"><li data-t="gap.1">Code blocks, tool-call blocks, the diff view, the terminal block.</li><li data-t="gap.2">Toasts, dialogs, the command menu.</li><li data-t="gap.3">The badge "test" and the price chip.</li></ul>
+  </section>
+</main>
+
+<script src="brand.js"></script>
+<script src="kit.js"></script>
+<script>
+(function () {
+  "use strict";
+  var S = {
+    "strip": ["The kit's gallery. Every component, every state. Every figure is an example.", "معرض القطع الجاهزة: كل قطعة في كل حالاتها. كل الأرقام أمثلة."],
+    "day": ["Day", "نهاري"], "night": ["Night", "ليلي"], "system": ["System", "النظام"],
+    "title": ["The program's kit", "القطع الجاهزة للبرنامج"],
+    "lead": ["Made from tokens.json, the brand's own files and the design spec. Nothing here is a screen: these are the parts every screen is built from.", "مصنوعة من ملف الرموز وملفات العلامة نفسها ومواصفات التصميم. لا شيء هنا شاشة؛ هذه هي القطع التي تُبنى منها كل شاشة."],
+    "s.buttons": ["Buttons", "الأزرار"], "s.choice": ["A choice of a few, and the switch", "الاختيار بين قليل، والمفتاح"], "s.chips": ["Chips, dots and tags", "الشرائح والنقاط والوسوم"],
+    "s.fields": ["Fields", "الحقول"], "s.menus": ["Menus", "القوائم"], "s.panels": ["A notice, a warning, a card", "تنبيه، وتحذير، وبطاقة"], "s.talk": ["A conversation", "محادثة"],
+    "s.input": ["The input", "خانة الكتابة"], "s.rows": ["Rows", "الصفوف"], "s.figures": ["Figures, the fill, the gauge, the parts", "الأرقام، والامتلاء، والمقياس، والأجزاء"],
+    "s.chain": ["The chain and the logo", "السلسلة والشعار"], "s.icons": ["Icons", "الأيقونات"], "s.type": ["Type", "الخط"], "s.colour": ["Colour", "الألوان"],
+    "s.gaps": ["Not designed yet, so not in the kit", "لم تُصمَّم بعد، فليست في القطع"],
+    "st.rest": ["rest", "عادي"], "st.hover": ["hover", "تحت المؤشر"], "st.focus": ["focus", "عليه التركيز"], "st.pressed": ["pressed", "مضغوط"], "st.off": ["off", "معطّل"], "st.waiting": ["waiting", "ينتظر"], "st.on": ["on", "يعمل"], "st.offsw": ["off", "مطفأ"],
+    "b.start": ["Start", "ابدأ"], "b.wait": ["Downloading", "يُنزَّل"], "b.change": ["Change", "غيّر"], "b.check": ["Checking", "يتحقق"], "b.notnow": ["Not now", "ليس الآن"], "b.remove": ["Remove", "أزل"],
+    "b.approve": ["Approve", "وافق"], "b.pause": ["Pause", "أوقف مؤقتًا"], "b.copy": ["Copy", "انسخ"], "b.new": ["New conversation", "محادثة جديدة"], "b.see": ["See it working", "شاهده وهو يعمل"],
+    "b.stoprun": ["Stop the passes", "أوقف الحركة"], "b.startrun": ["Run the passes", "شغّل الحركة"],
+    "a.menu": ["Menu", "القائمة"], "a.hide": ["Hide the list", "أخفِ القائمة"], "a.search": ["Search", "ابحث"], "a.close": ["Close", "أغلق"],
+    "h.choice": ["The outline slides to the choice. Arrow keys move it.", "الإطار ينزلق إلى الاختيار، وتحرّكه الأسهم."],
+    "r.mine": ["My computers", "أجهزتي"], "r.friends": ["Mine and my friends'", "أجهزتي وأصدقائي"], "r.network": ["The network too", "والشبكة أيضًا"],
+    "sw.on": ["On", "يعمل"], "sw.off": ["Off", "مطفأ"], "sw.focus": ["Focus", "التركيز"], "sw.na": ["Not usable here", "لا يمكن استخدامه هنا"],
+    "c.ans": ["Answering", "يجيب"], "c.notans": ["Not answering", "لا يجيب"], "c.waits": ["Waits for you", "في انتظارك"], "c.on": ["On", "يعمل"], "c.off": ["Off since yesterday", "متوقف منذ أمس"],
+    "sp.own": ["As fast as your computers", "بسرعة أجهزتك"], "t.give": ["What this computer gives", "ما يقدّمه هذا الجهاز"], "t.now": ["Now", "الآن"],
+    "x.example": ["example", "مثال"], "x.est": ["estimate", "تقدير"], "x.meas": ["measured, last 7 days", "مقيس، آخر 7 أيام"],
+    "f.name": ["Your name for this friend", "اسمك لهذا الصديق"], "f.search": ["Search conversations", "ابحث في المحادثات"], "f.code": ["Type your friend's code", "اكتب رمز صديقك"], "f.paste": ["Paste the code here", "الصق الرمز هنا"],
+    "sp.t": ["Speed", "السرعة"], "tr.max": ["Fastest", "الأسرع"], "tr.fast": ["Fast", "سريع"], "tr.med": ["Normal", "عادي"], "tr.slow": ["Slow", "بطيء"],
+    "tr.maxl": ["at least 40 tokens a second, 1 computer that holds the whole model", "40 توكن في الثانية على الأقل، جهاز واحد يحمل النموذج كله"],
+    "tr.fastl": ["at least 20 tokens a second, 1 or 2 computers", "20 توكن في الثانية على الأقل، جهاز أو جهازان"],
+    "tr.medl": ["at least 8 tokens a second, up to 4 computers", "8 توكن في الثانية على الأقل، حتى 4 أجهزة"],
+    "tr.slowna": ["Not available now. Too few computers are online.", "غير متاح الآن. الأجهزة المتصلة قليلة."],
+    "c.12": ["about 12 credits", "نحو 12 من رصيدك"], "c.9": ["about 9 credits", "نحو 9 من رصيدك"], "c.6": ["about 6 credits", "نحو 6 من رصيدك"], "c.4": ["about 4 credits", "نحو 4 من رصيدك"], "c.free": ["Free", "مجانًا"],
+    "mn.pc": ["My computers", "أجهزتي"], "mn.pcs": ["3 on, 1 off", "3 تعمل، و1 متوقف"], "mn.fr": ["Friends", "الأصدقاء"], "mn.frs": ["1 friend", "صديق واحد"], "mn.sh": ["Sharing", "المشاركة"], "mn.shs": ["Working for others", "يعمل لغيرك"], "mn.set": ["Settings", "الإعدادات"], "mn.sets": ["Language, theme, updates", "اللغة، والمظهر، والتحديثات"],
+    "n.t": ["This question goes to the network", "هذا السؤال يذهب إلى الشبكة"], "n.b": ["Members' computers will compute it, and they can read it. Your own computers are used first.", "ستحسبه أجهزة الأعضاء، ويمكنها قراءته. أجهزتك تُستخدم أولًا."], "n.dont": ["Don't show again", "لا تعرضه ثانية"],
+    "w.b": ["Using the disk as memory lets your computers run a model bigger than their memory. It is much slower, it wears out an SSD, and it can freeze or crash this computer.", "استخدام القرص ذاكرةً يتيح لأجهزتك تشغيل نموذج أكبر من ذاكرتها. لكنه أبطأ بكثير، ويستهلك عمر قرص SSD، وقد يجمّد هذا الجهاز أو يوقفه."], "w.on": ["Turn it on", "فعّله"],
+    "cd.t": ["What an hour of work gives", "ما تعطيه ساعة عمل"], "g.busy": ["When busy", "عند الانشغال"], "g.lately": ["Lately", "مؤخرًا"], "g.unit": ["credits", "رصيد"],
+    "m.me": ["Explain how a model is split across computers.", "اشرح كيف يُقسَّم النموذج على الأجهزة."],
+    "m.a1": ["Each computer holds some of the model's layers. Your words enter the first, and its result goes to the next, until the last one picks the word.", "يحمل كل جهاز بعضًا من طبقات النموذج. تدخل كلماتك إلى الأول، وتنتقل نتيجته إلى التالي، حتى يختار الأخير الكلمة."],
+    "m.a2": ["No single computer needs the whole model. If one leaves, another that holds the same layers takes its place and the answer carries on.", "لا يحتاج أي جهاز إلى النموذج كله. وإذا غادر أحدها، أخذ مكانه جهاز آخر يحمل الطبقات نفسها، واستمرت الإجابة."],
+    "m.st": ["3 computers, 31 tokens a second", "3 أجهزة، 31 توكن في الثانية"], "m.kinds": ["2 yours, 1 a friend's", "2 لك، 1 لصديق"], "m.cap": ["The number in each link is the layers that computer holds.", "الرقم في كل حلقة هو عدد الطبقات التي يحملها ذلك الجهاز."],
+    "m.note": ["One computer left. The answer carried on with another.", "غادر أحد الأجهزة، واستمرت الإجابة على جهاز آخر."],
+    "ph.idle": ["Ask anything", "اسأل ما تشاء"], "ph.work": ["Type now. It sends when the answer ends.", "اكتب الآن، ويُرسل عند انتهاء الإجابة."], "a.send": ["Send", "أرسل"], "a.stop": ["Stop", "أوقف"],
+    "w.today": ["Today", "اليوم"], "w.earlier": ["Earlier", "سابقًا"], "l.1": ["How a model is split", "كيف يُقسَّم النموذج"], "l.2": ["Dinner for four", "عشاء لأربعة أشخاص"], "l.3": ["A letter about the heating", "رسالة عن التدفئة"],
+    "l.long": ["A very long title that does not fit in the list and ends with an ellipsis where it is cut", "عنوان طويل جدًا لا يتسع له العمود فينتهي بنقاط في مكان القطع"],
+    "pc.here": ["This computer", "هذا الجهاز"], "pc.home": ["approves new computers", "يوافق على الأجهزة الجديدة"], "pc.holds": ["Windows. Parts 1 to 3, 12 layers", "ويندوز. الأجزاء من 1 إلى 3، 12 طبقة"],
+    "pc.mac": ["The Mac", "الماك"], "pc.holds2": ["macOS. Parts 4 to 7, 16 layers", "ماك. الأجزاء من 4 إلى 7، 16 طبقة"], "pc.old": ["The old laptop", "اللابتوب القديم"],
+    "gv.w2": ["Only on mains power", "فقط عند التوصيل بالكهرباء"], "gv.w2s": ["On battery, sharing stops.", "على البطارية تتوقف المشاركة."],
+    "gv.w3": ["Stop when the battery is low", "توقف عند انخفاض البطارية"], "gv.w3s": ["Under 20%, sharing waits until this computer is plugged in.", "تحت 20% تنتظر المشاركة حتى يوصَل الجهاز بالكهرباء."],
+    "gv.w5": ["Stop when this computer gets hot", "توقف عندما يسخن الجهاز"], "gv.w5s": ["This computer gives no temperature reading, so this can't be used here.", "هذا الجهاز لا يعطي قراءة للحرارة، فلا يمكن استخدام هذا الخيار هنا."],
+    "e.tps": ["tokens a second", "توكن في الثانية"], "e.dl": ["Download", "التنزيل"], "e.dlw": ["6.2 of 10.4 GB", "6.2 من 10.4 غيغابايت"],
+    "gg.label": ["Disk for model parts", "مساحة القرص لأجزاء النموذج"], "gg.floor": ["Least useful: 1 part", "أقل مفيد: جزء واحد"],
+    "gg.parts": ["{p} of the 10 parts held", "{p} من 10 أجزاء محمولة"], "gg.holds": ["Holds {p} of the 10 parts of {m}: {l} of its 40 layers.", "يحمل {p} من 10 أجزاء من {m}: {l} من طبقاته الأربعين."],
+    "code.t": ["Type this code on the other computer", "اكتب هذا الرمز على الجهاز الآخر"], "inv.t": ["Send this to Sara", "أرسل هذا إلى سارة"],
+    "chain.p": ["Drawn by the mark's own ratios. The pass runs only while work passes, and never stops under the pointer. With \"reduce motion\" nothing moves.", "مرسومة بنِسب العلامة نفسها. الحركة تجري فقط وقت ما فيه شغل بيعدّي، ولا تقف تحت المؤشر. ومع «تقليل الحركة» لا يتحرك شيء."],
+    "ch.names": ["Yours|Yours|A friend's|A member's", "جهازك|جهازك|جهاز صديق|جهاز عضو"], "ch.focus": ["|this computer|", "|هذا الجهاز|"],
+    "logo.h": ["The light runs round the mark while work passes.", "النور يلف على العلامة وقت ما فيه شغل بيعدّي."],
+    "ty.h1": ["A screen's title", "عنوان شاشة"], "ty.h2": ["A pane's title", "عنوان لوحة"], "ty.h3": ["A panel's title", "عنوان بطاقة"], "ty.talk": ["A conversation's text, 16 px.", "نص المحادثة، 16 بكسل."], "ty.body": ["Running text, 15 px.", "النص العادي، 15 بكسل."], "ty.label": ["A label, 13 px.", "تسمية، 13 بكسل."], "ty.hint": ["A hint, 13 px: never carries meaning.", "تلميح، 13 بكسل: لا يحمل معنى وحده أبدًا."],
+    "gap.1": ["Code blocks, tool-call blocks, the diff view, the terminal block.", "صناديق الكود، وصناديق استدعاء الأدوات، وعرض الفروق، وصندوق الطرفية."], "gap.2": ["Toasts, dialogs, the command menu.", "الإشعارات العابرة، والحوارات، وقائمة الأوامر."], "gap.3": ["The badge \"test\" and the price chip.", "شارة «تجربة» وشريحة السعر."]
+  };
+  var TOKENS = ["ground", "ground-2", "ground-3", "text", "text-2", "text-3", "brand", "on-brand", "pass", "rule", "ok", "warn", "bad", "off"];
+  var root = document.documentElement, lang = "en";
+  function t(k) { var v = S[k]; return v ? v[lang === "ar" ? 1 : 0] : k; }
+  function apply() {
+    document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (e) { e.setAttribute("placeholder", t(e.getAttribute("data-tp"))); });
+    document.querySelectorAll("[data-ta]").forEach(function (e) { e.setAttribute("aria-label", t(e.getAttribute("data-ta"))); if (e.hasAttribute("title")) e.setAttribute("title", t(e.getAttribute("data-ta"))); });
+    var g = document.getElementById("g-gauge"); g.setAttribute("label", t("gg.label")); g.setAttribute("floor-label", t("gg.floor"));
+    document.getElementById("g-big").setAttribute("names", t("ch.names"));
+    document.getElementById("g-focus").setAttribute("names", t("ch.focus"));
+    DN.send(document.getElementById("g-send1"), false, t("a.send"));
+    DN.send(document.getElementById("g-send2"), true, t("a.stop"));
+    var run = document.getElementById("g-run"); run.textContent = t(run.getAttribute("aria-pressed") === "true" ? "b.stoprun" : "b.startrun");
+    holds();
+  }
+  function holds() {
+    var g = document.getElementById("g-gauge"), p = Math.round(g.value), on = [];
+    for (var i = 0; i < p; i++) on.push(i);
+    var parts = document.getElementById("g-parts"); parts.setAttribute("on", on.join(",")); parts.setAttribute("label", t("gg.parts").replace("{p}", p));
+    document.getElementById("g-holds").innerHTML = t("gg.holds").replace("{p}", "<bdi>" + p + "</bdi>").replace("{m}", "<bdi>35B</bdi>").replace("{l}", "<bdi>" + p * 4 + "</bdi>");
+  }
+  window.galleryLang = function (l) {
+    lang = l; root.lang = l; root.dir = l === "ar" ? "rtl" : "ltr";
+    document.getElementById("g-lang").value = l; apply();
+  };
+  window.galleryTheme = function (v) {
+    if (v === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", v);
+    document.getElementById("g-theme").value = v;
+  };
+  document.getElementById("g-lang").addEventListener("change", function (e) { window.galleryLang(e.detail.value); });
+  document.getElementById("g-theme").addEventListener("change", function (e) { window.galleryTheme(e.detail.value); });
+  document.getElementById("g-gauge").addEventListener("input", holds);
+  document.getElementById("g-run").addEventListener("click", function () {
+    var on = this.getAttribute("aria-pressed") !== "true";
+    this.setAttribute("aria-pressed", on ? "true" : "false");
+    this.textContent = t(on ? "b.stoprun" : "b.startrun");
+    ["g-big", "g-focus", "g-small", "g-mini"].forEach(function (id) { var c = document.getElementById(id); if (on) c.setAttribute("running", ""); else c.removeAttribute("running"); });
+    var lg = document.getElementById("g-logo2"); if (on) lg.setAttribute("light", ""); else lg.removeAttribute("light");
+  });
+  var ic = document.getElementById("g-icons");
+  DN.icons.forEach(function (n) { var d = document.createElement("div"); d.innerHTML = '<dn-icon name="' + n + '"></dn-icon><span>' + n + "</span>"; ic.appendChild(d); });
+  var sw = document.getElementById("g-sw");
+  TOKENS.forEach(function (n) { var d = document.createElement("div"); d.innerHTML = '<i style="background:var(--' + n + ')"></i><b>--' + n + "</b><span></span>"; sw.appendChild(d); });
+  function swatchValues() { sw.querySelectorAll("div").forEach(function (d, i) { d.querySelector("span").textContent = getComputedStyle(root).getPropertyValue("--" + TOKENS[i]).trim(); }); }
+  new MutationObserver(swatchValues).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", swatchValues);
+  swatchValues();
+  apply();
+})();
+</script>
+</body>
+</html>

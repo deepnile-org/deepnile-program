@@ -1,0 +1,36 @@
+/* The window's own title bar and buttons on Windows (docs/program-spec.md 27). Colours are the kit's tokens. */
+:root { --f-bar-h: 44px; }
+body { margin: 0; }
+.f-bar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--sp-3);
+  height: var(--f-bar-h); padding-inline-start: var(--sp-4);
+  background: var(--ground-2);
+  app-region: drag; -webkit-app-region: drag;
+  user-select: none;
+}
+.f-bar dn-logo .dn-logo-w { height: 24px; }
+.f-fill { flex: 1; }
+.f-state { margin-inline-end: var(--sp-2); }
+.f-win { display: flex; align-self: stretch; app-region: no-drag; -webkit-app-region: no-drag; }
+/* Windows' own sizes: 46 px wide, the bar's height; square, as the system's are */
+.f-wb {
+  display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: none; color: var(--text-2); cursor: default;
+  transition: background-color var(--m-colour), color var(--m-colour);
+}
+.f-wb dn-icon .dn-ic { width: 16px; height: 16px; }
+.f-wb:hover, .f-wb.is-hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.f-wb:active, .f-wb.is-press { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.f-wb.f-close:hover, .f-wb.f-close.is-hover { background: var(--bad); color: var(--on-bad); }
+.f-wb.f-close:active { background: color-mix(in srgb, var(--bad) 85%, var(--text)); color: var(--on-bad); }
+.f-wb:focus-visible { outline-offset: -4px; }
+:root.f-inactive .f-wb:not(:hover) { color: var(--text-3); }
+:root.f-inactive .f-bar dn-logo { opacity: .7; }
+:root.f-max .f-bar { padding-inline-start: var(--sp-4); }
+
+/* Windows' contrast themes (design spec 9h): the window's buttons answer the mouse as Windows' own do there */
+@media (forced-colors: active) {
+  .f-wb:hover, .f-wb.is-hover, .f-wb:active, .f-wb.is-press,
+  .f-wb.f-close:hover, .f-wb.f-close.is-hover, .f-wb.f-close:active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

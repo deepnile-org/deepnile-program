@@ -1,0 +1,6 @@
+KaTeX 0.19.1 (MIT; LICENSE beside this file), the program's own copy for maths in an answer (docs/program-spec.md 58).
+From the npm registry: https://registry.npmjs.org/katex/-/katex-0.19.1.tgz (published 23 Oct 2026), 1,499,956 bytes,
+its integrity sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==
+(the registry's, checked 27 Nov 2026 10:51 by the PC's clock), downloaded once on the founder's yes of that morning.
+Taken from it, unchanged: dist/katex.min.js, dist/katex.min.css, dist/fonts/*.woff2 (the frame reads woff2, the CSS
+names it first), LICENSE. Nothing is fetched at run time.

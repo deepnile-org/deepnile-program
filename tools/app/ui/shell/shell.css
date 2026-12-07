@@ -1,0 +1,5 @@
+/* The frame's own page (SC-4): its layout only. Colours are the kit's tokens. */
+body { min-height: 100vh; background: var(--ground); }
+.s-main { max-width: 980px; margin-inline: auto; padding: var(--sp-5) var(--sp-5) var(--sp-7); display: grid; gap: var(--sp-5); }
+.s-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--sp-5); align-items: start; }
+.s-grid .dn-card > dn-choice { justify-self: start; }

@@ -1,0 +1,339 @@
+// mt-card.h: the directory's card (docs\directory-spec.md section 4a; round 287; the proof's kind 2 and the network's
+// minimums: plan 03's 03.3, its mt-card.h half, 17 Nov).
+//
+// A card says what a device offers, signed by the device's own key (the block layer's name for it, I23), with the
+// proof that the key was paid for. This file makes, checks and reads cards; there is no network in it.
+//   "DNC1" (4) | total length (u16) | fields: type (u8), length (u16), value | signature (64)
+// Fields in rising order of type, each once at most: one content, one spelling (CARD-I3). Numbers little-endian.
+// Checking never reads past the bytes given (CARD-I4), and nothing of a card that fails is kept (CARD-I2).
+#pragma once
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+#if __has_include("../mt-block/mt-id.h")
+#include "../mt-block/mt-id.h"
+#else
+#include "mt-id.h"   // (mt-node's flat package for the Mac carries it beside mt-node.cpp: v9.3j includes this file)
+#endif
+
+namespace mtcard {
+
+enum : uint8_t { F_KEY = 1, F_LINK = 2, F_PROOF = 3, F_SEQ = 4, F_TIME = 5, F_BLOCK = 6, F_KIND = 7, F_MEASURED = 8, F_ROOM = 9, F_WHERE = 10,
+                 F_ADDRS = 11, F_NEXT = 12, F_OWNER = 13, F_RELAY = 14, F_VERSION = 15 };
+static const uint8_t F_SRELAYS = 17;   // v9.3k (link-path-spec 19a): the strangers' relays (16 is plan 03.8's F_LINE, not built yet)
+static const uint8_t F_LINE = 16;      // plan 03.8 (directory-spec 4a; built by plan 05.3, member-offer-spec 16): flags (u8: bit 0 metered) | the day's commitment, MB rounded down to a power of two (u32); 5 bytes
+static const uint8_t F_COMMIT = 19;    // plan 05.2 (member-offer-spec 13): the member's commitment, 8 bytes: places (u8) | state (u8: 0 OFFERED, 1 COMMITTED, 2 LOWERING) | notice s (u16) | since (u32, unix s); 19 because 18 is the door port (v9.5a)
+static const uint8_t F_PORT = 18;      // 03.2 (directory-spec 10.2): the door port a dialer names in `dial CARD PORT` (u16; mt-node's published card)
+static const uint8_t F_DISK = 20;      // the audit's finding 10 (member-offer-spec 17; directory-spec 15.1): parts on disk, n x (field 6's identity (24) | load seconds u16), n 1-8
+static const size_t CARD_MAX = 1200;      // one packet
+static const uint32_t TTL_MAX = 3600;     // seconds (plan 03.7, directory-spec 5b, M4: liveness is SWIM's, content the card's: an hour, re-issued every 30 min; was 300)
+static const uint64_t SKEW_S = 120;       // a card issued this far ahead of our clock is still taken
+// ---- 03.3 (directory-spec 4a; decisions 104 (2) and 107 (1)): the network's minimums, here and nowhere else. The proof
+// is a flood brake, not the Sybil defence (that is age, checked work and spread over networks: DIR-I30). Kind 1 (BLAKE2b)
+// is the lab's and the tests' only (each program's own test switches set a kind of 1: mt-node's --dir-kind, mt-block's
+// MT_BLOCK_CARD_D and MT_BLOCK_CARD_DMIN). A raise is a new D_MIN_NET in a program version, both taken for 30 days.
+static const int D_KIND_NET = 2;          // the least kind the network takes
+static const int D_MIN_NET = 14;          // kind 2's d for a member's card (field 6): ~8 minutes of one core here (mt-card rate2)
+static const int D_OBS_NET = 5;           // kind 2's d for an observer card (no field 6: the day identity): ~1 s here
+static const uint32_t PROOF2_BLOCKS = 65536;                        // Argon2id's memory in blocks of 1 KiB: 64 MiB (not 64)
+static const size_t PROOF2_WORK = (size_t) PROOF2_BLOCKS * 1024;    // the work area one kind-2 hash needs: never on the stack
+
+struct Card { std::map<uint8_t, std::string> f; };   // its fields by type (a map: rising order, each once)
+
+inline void put(std::string & s, uint64_t v, int n) { for (int i = 0; i < n; i++) s.push_back((char) (v >> (8 * i))); }
+inline uint64_t get(const std::string & s, size_t o, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v |= (uint64_t) (uint8_t) s[o + i] << (8 * i); return v; }
+inline bool has(const Card & c, uint8_t t) { return c.f.count(t) != 0; }
+inline const std::string & fld(const Card & c, uint8_t t) { static const std::string none; auto it = c.f.find(t); return it == c.f.end() ? none : it->second; }
+
+// ---- the identity's cost (D-R4): BLAKE2b-256("DNILE-ID1" | key | nonce) starts with d zero bits
+inline int zero_bits(const uint8_t h[32]) { int n = 0; for (int i = 0; i < 32; i++) { if (h[i] == 0) { n += 8; continue; } for (int b = 7; b >= 0 && !((h[i] >> b) & 1); b--) n++; break; } return n; }
+inline void proof_hash(uint8_t h[32], const uint8_t key[32], const uint8_t nonce[8]) {
+    uint8_t m[9 + 32 + 8]; memcpy(m, "DNILE-ID1", 9); memcpy(m + 9, key, 32); memcpy(m + 41, nonce, 8); crypto_blake2b(h, 32, m, sizeof m);
+}
+inline bool proof_ok(const uint8_t key[32], const uint8_t nonce[8], int d) { uint8_t h[32]; proof_hash(h, key, nonce); return d >= 0 && d <= 255 && zero_bits(h) >= d; }
+inline uint64_t proof_make(const uint8_t key[32], int d, uint8_t nonce[8], uint64_t start = 0) {   // -> the number of tries
+    for (uint64_t n = start;; n++) { for (int i = 0; i < 8; i++) nonce[i] = (uint8_t) (n >> (8 * i)); if (proof_ok(key, nonce, d)) return n - start + 1; }
+}
+// ---- 03.3: kind 2, memory-hard (decision 104 (2)): h = Argon2id(pass = key (32) | nonce (8), salt = "DNILE-ID2" and 7 zero
+// bytes, 65,536 blocks of 1 KiB, 1 pass, 1 lane, no key, no ad, 32 bytes out) starts with d zero bits. One hash is one
+// Argon2id: 32 ms and 64 MiB on this PC (mt-card rate2), so a checker remembers the keys it proved (mt-node's proven set) and runs one at a time.
+// work: PROOF2_WORK bytes the caller owns; nullptr: one area for the whole process, made at the first use (its caller
+// promises that one thread at a time uses it: mt-card's tool, mt-block's head loop)
+inline void * work2_shared() { struct W { uint8_t * p = nullptr; ~W() { free(p); } }; static W w; if (!w.p) w.p = (uint8_t *) malloc(PROOF2_WORK); return w.p; }
+inline void proof2_hash(uint8_t h[32], const uint8_t key[32], const uint8_t nonce[8], void * work) {
+    uint8_t pass[40], salt[16] = { 0 }; memcpy(pass, key, 32); memcpy(pass + 32, nonce, 8); memcpy(salt, "DNILE-ID2", 9);
+    crypto_argon2_config cf; cf.algorithm = CRYPTO_ARGON2_ID; cf.nb_blocks = PROOF2_BLOCKS; cf.nb_passes = 1; cf.nb_lanes = 1;
+    crypto_argon2_inputs in; in.pass = pass; in.salt = salt; in.pass_size = 40; in.salt_size = 16;
+    crypto_argon2(h, 32, work, cf, in, crypto_argon2_no_extras);
+}
+inline bool proof2_ok(const uint8_t key[32], const uint8_t nonce[8], int d, void * work = nullptr) {
+    if (d < 0 || d > 255) return false;
+    if (!work) work = work2_shared(); if (!work) return false;
+    uint8_t h[32]; proof2_hash(h, key, nonce, work); return zero_bits(h) >= d;
+}
+inline uint64_t proof2_make(const uint8_t key[32], int d, uint8_t nonce[8], void * work = nullptr, uint64_t start = 0) {   // one thread (mt-card's proof2 uses them all)
+    for (uint64_t n = start;; n++) { for (int i = 0; i < 8; i++) nonce[i] = (uint8_t) (n >> (8 * i)); if (proof2_ok(key, nonce, d, work)) return n - start + 1; }
+}
+// the proof field (F_PROOF), one spelling for each kind: kind 1 nonce (8) | d (1); kind 2 nonce (8) | d (1) | 2 (1)
+inline int proof_kind(const std::string & pf) { return pf.size() == 9 ? 1 : (pf.size() == 10 && (uint8_t) pf[9] == 2) ? 2 : 0; }   // 0: no kind this version knows
+inline int proof_d(const std::string & pf) { return pf.size() >= 9 ? (int) (uint8_t) pf[8] : -1; }
+inline std::string proof_field(const uint8_t nonce[8], int d, int kind) { std::string f((const char *) nonce, 8); f.push_back((char) d); if (kind == 2) f.push_back((char) 2); return f; }
+inline bool proof_field_ok(const uint8_t key[32], const std::string & pf, void * work = nullptr) {   // the hash itself (kind 2: one Argon2id)
+    const int k = proof_kind(pf);
+    return k == 1 ? proof_ok(key, (const uint8_t *) pf.data(), proof_d(pf)) : k == 2 ? proof2_ok(key, (const uint8_t *) pf.data(), proof_d(pf), work) : false;
+}
+
+// ---- making
+inline std::string body(const Card & c) {   // everything before the signature
+    std::string b = "DNC1"; put(b, 0, 2);
+    for (auto & kv : c.f) { b.push_back((char) kv.first); put(b, kv.second.size(), 2); b += kv.second; }
+    const size_t total = b.size() + 64; b[4] = (char) (total & 255); b[5] = (char) (total >> 8);
+    return b;
+}
+inline std::string seal(const Card & c, const mtid::DevKey & k) {   // the card as it travels (the key field must be k's)
+    std::string b = body(c); uint8_t sig[64]; mtid::ed25519_sign(sig, k.sk, k.pk, "DNILE-CARD1" + b); b.append((const char *) sig, 64); return b;
+}
+inline std::string owner_field(const mtid::DevKey & owner, const uint8_t device_key[32]) {   // field 13 (decision 88)
+    uint8_t sig[64]; mtid::ed25519_sign(sig, owner.sk, owner.pk, std::string("DNILE-OWN1") + std::string((const char *) device_key, 32));
+    return std::string((const char *) owner.pk, 32) + std::string((const char *) sig, 64);
+}
+
+// ---- checking, step 1: the structure. Returns "" or why not; c is empty unless "".
+inline std::string parse(const std::string & w, Card & c) {
+    c.f.clear();
+    auto bad = [&](const char * why) { c.f.clear(); return std::string(why); };
+    if (w.size() < 6 + 64) return bad("too short to be a card");
+    if (w.size() > CARD_MAX) return bad("longer than 1200 bytes");
+    if (memcmp(w.data(), "DNC1", 4) != 0) return bad("not a card (its first bytes)");
+    if (get(w, 4, 2) != w.size()) return bad("its length field is not its length");
+    size_t o = 6; const size_t end = w.size() - 64; int last = 0;
+    while (o < end) {
+        if (end - o < 3) return bad("a field cut short");
+        const uint8_t t = (uint8_t) w[o]; const size_t n = (size_t) get(w, o + 1, 2); o += 3;
+        if (t == 0) return bad("a field of type 0");
+        if ((int) t <= last) return bad("fields out of order, or one twice");
+        if (n > end - o) return bad("a field longer than the card");
+        c.f[t] = w.substr(o, n); o += n; last = t;
+    }
+    for (uint8_t r : { F_KEY, F_PROOF, F_SEQ, F_TIME }) if (!has(c, r)) return bad("a required field is missing");
+    static const struct { uint8_t t; size_t n; } fixed[] = { { F_KEY, 32 }, { F_LINK, 32 }, { F_SEQ, 8 }, { F_TIME, 12 }, { F_BLOCK, 24 }, { F_MEASURED, 12 },
+                                                             { F_ROOM, 2 }, { F_WHERE, 8 }, { F_OWNER, 96 }, { F_RELAY, 4 }, { F_VERSION, 4 } };
+    for (auto & x : fixed) if (has(c, x.t) && fld(c, x.t).size() != x.n) return bad("a field of the wrong size");
+    {   // 03.3: the proof, 9 bytes (kind 1) or 10 ending in 2 (kind 2): one spelling (CARD-I3)
+        const std::string & pf = fld(c, F_PROOF);
+        if (pf.size() != 9 && pf.size() != 10) return bad("a field of the wrong size");
+        if (proof_kind(pf) == 0) return bad("a proof of a kind this version does not know");
+    }
+    if (has(c, F_PORT) && fld(c, F_PORT).size() != 2) return bad("a field of the wrong size");   // 03.2: field 18, the door port
+    if (has(c, F_COMMIT) && fld(c, F_COMMIT).size() != 8) return bad("a field of the wrong size");   // plan 05.2: field 19, the commitment
+    if (has(c, F_LINE) && fld(c, F_LINE).size() != 5) return bad("a field of the wrong size");   // plan 03.8 / 05.3: field 16, the line (sizes fixed at the first network version: m11)
+    if (has(c, F_DISK)) {   // the audit's finding 10 (directory-spec 15.1): 26 x n, n 1-8; each entry's model not all zero bytes, its first layer at most its last
+        const std::string & v = fld(c, F_DISK); if (v.empty() || v.size() % 26 != 0 || v.size() / 26 > 8) return bad("the parts on disk: not whole entries of 26 bytes, none, or more than 8");
+        for (size_t q = 0; q < v.size(); q += 26) if (v.compare(q, 16, std::string(16, '\0')) == 0 || get(v, q + 16, 2) > get(v, q + 18, 2)) return bad("a part on disk with no model, or its first layer after its last");
+    }
+    if (fld(c, F_KIND).size() > 180) return bad("a kind longer than 180 bytes");   // plan 05.2: 180 (was 200), the room fields 16, 18 and 19 need inside 1,200 bytes
+    if (has(c, F_ADDRS)) {
+        const std::string & a = fld(c, F_ADDRS); size_t p = 0; int n = 0;
+        while (p < a.size()) { const uint8_t fam = (uint8_t) a[p]; const size_t one = fam == 4 ? 7 : fam == 6 ? 19 : 0; if (one == 0 || one > a.size() - p) return bad("an address that is not IPv4 or IPv6, or cut short"); p += one; n++; }
+        if (n > 8) return bad("more than 8 addresses");
+    }
+    if (fld(c, F_NEXT).size() % 34 != 0 || fld(c, F_NEXT).size() > 8 * 34) return bad("the next-block list: not whole entries, or more than 8");
+    if (has(c, F_SRELAYS)) {   // v9.3k (link-path-spec 19a): family (4 or 6), address, port, the relay's link key (32); 1 to 4 of them
+        const std::string & a = fld(c, F_SRELAYS); size_t p = 0; int n = 0;
+        while (p < a.size()) { const uint8_t fam = (uint8_t) a[p]; const size_t one = fam == 4 ? 39 : fam == 6 ? 51 : 0; if (one == 0 || one > a.size() - p) return bad("the strangers' relays: not whole entries"); p += one; n++; }
+        if (n < 1 || n > 4) return bad("the strangers' relays: none, or more than 4");
+    }
+    if (get(fld(c, F_TIME), 8, 4) > TTL_MAX) return bad("a time to live over 3600 s");
+    return "";
+}
+
+// ---- checking, steps 1 to 4 (step 5, the sequence, is the holder's: newer() below). now: unix seconds.
+// 03.3: the cheap steps first: the structure, the proof's kind and d against the minimums, the signature, the owner's,
+// the time; then the proof's hash (kind 2: one Argon2id). check_but_proof stops before the hash: for a checker that keeps
+// the keys it proved (mt-node's proven set) and runs the hash itself, one at a time. kind_min 1: both kinds taken (the
+// lab's and mt-block's calls as before); the network's is D_KIND_NET. d_min_for(c): a member's card or an observer's.
+inline int d_min_for(const Card & c) { return has(c, F_BLOCK) ? D_MIN_NET : D_OBS_NET; }
+inline std::string check_but_proof(const std::string & w, Card & c, int d_min, uint64_t now, int kind_min = 1) {
+    std::string e = parse(w, c); if (!e.empty()) return e;
+    auto bad = [&](const char * why) { c.f.clear(); return std::string(why); };
+    const uint8_t * key = (const uint8_t *) fld(c, F_KEY).data(); const std::string & pr = fld(c, F_PROOF);
+    if (proof_kind(pr) < kind_min) return bad("its proof is of a kind the network no longer takes");
+    if (proof_d(pr) < d_min) return bad("its proof is weaker than the network asks");
+    if (!mtid::ed25519_verify((const uint8_t *) w.data() + w.size() - 64, key, "DNILE-CARD1" + w.substr(0, w.size() - 64))) return bad("its signature is wrong");
+    if (has(c, F_OWNER)) {
+        const std::string & ow = fld(c, F_OWNER);
+        if (!mtid::ed25519_verify((const uint8_t *) ow.data() + 32, (const uint8_t *) ow.data(), std::string("DNILE-OWN1") + fld(c, F_KEY))) return bad("the owner's signature is wrong");
+    }
+    const uint64_t issued = get(fld(c, F_TIME), 0, 8), ttl = get(fld(c, F_TIME), 8, 4);
+    if (issued > now + SKEW_S) return bad("issued in the future (a clock is wrong: its, or ours)");
+    if (now >= issued + ttl) return bad("expired");
+    return "";
+}
+inline std::string check(const std::string & w, Card & c, int d_min, uint64_t now, int kind_min = 1, void * work = nullptr) {
+    std::string e = check_but_proof(w, c, d_min, now, kind_min); if (!e.empty()) return e;
+    if (!proof_field_ok((const uint8_t *) fld(c, F_KEY).data(), fld(c, F_PROOF), work)) { c.f.clear(); return "its proof is false"; }
+    return "";
+}
+
+// ---- step 5: a card against the one held for its key. 1: newer (it replaces); 0: the same card again; -1: older;
+// -2: another card with the same number (the key signed two: both are dropped, both kept as evidence)
+inline int newer(const std::string & w_new, const Card & c_new, const std::string & w_held, const Card & c_held) {
+    const uint64_t a = get(fld(c_new, F_SEQ), 0, 8), b = get(fld(c_held, F_SEQ), 0, 8);
+    if (a > b) return 1;
+    if (a < b) return -1;
+    return w_new == w_held ? 0 : -2;
+}
+
+// ---- 03.3 (directory-spec 3a.4): the evidence of a key that signed twice ("TWICE"):
+//   "DNTW1" (5) | card A's length (u16) | card A | card B's length (u16) | card B
+// Valid when both cards pass steps 1-3 (the structure; the proof's kind and d at the minimums given, and its hash unless
+// `hash` is false: a checker with its own proven set; the signature and the owner's), name one key, carry one sequence and
+// one field 6 (both present: only a member's card makes a TWICE), and differ in a byte. Time is not checked.
+static const size_t TWICE_MAX = 5 + 2 * (2 + CARD_MAX);
+inline std::string twice_make(const std::string & a, const std::string & b) {
+    if (a.size() > CARD_MAX || b.size() > CARD_MAX) return std::string();
+    std::string e = "DNTW1"; put(e, a.size(), 2); e += a; put(e, b.size(), 2); e += b; return e;
+}
+inline std::string twice_cards(const std::string & ev, std::string & a, std::string & b) {   // its two cards' bytes, or why not
+    if (ev.size() < 9 || ev.size() > TWICE_MAX || ev.compare(0, 5, "DNTW1") != 0) return "not a TWICE (its first bytes or its size)";
+    const size_t na = (size_t) get(ev, 5, 2); if (na > CARD_MAX || 7 + na + 2 > ev.size()) return "a TWICE cut short";
+    const size_t nb = (size_t) get(ev, 7 + na, 2); if (nb > CARD_MAX || 9 + na + nb != ev.size()) return "a TWICE cut short, or with bytes after its second card";
+    a = ev.substr(7, na); b = ev.substr(9 + na, nb); return "";
+}
+inline std::string twice_one(const std::string & w, Card & c, int d_min, int kind_min, void * work, bool hash) {   // steps 1-3 of one card, no time
+    std::string e = parse(w, c); if (!e.empty()) return e;
+    auto bad = [&](const char * why) { c.f.clear(); return std::string(why); };
+    const uint8_t * key = (const uint8_t *) fld(c, F_KEY).data(); const std::string & pr = fld(c, F_PROOF);
+    if (proof_kind(pr) < kind_min) return bad("its proof is of a kind the network no longer takes");
+    if (proof_d(pr) < d_min) return bad("its proof is weaker than the network asks");
+    if (!mtid::ed25519_verify((const uint8_t *) w.data() + w.size() - 64, key, "DNILE-CARD1" + w.substr(0, w.size() - 64))) return bad("its signature is wrong");
+    if (has(c, F_OWNER)) { const std::string & ow = fld(c, F_OWNER);
+        if (!mtid::ed25519_verify((const uint8_t *) ow.data() + 32, (const uint8_t *) ow.data(), std::string("DNILE-OWN1") + fld(c, F_KEY))) return bad("the owner's signature is wrong"); }
+    if (hash && !proof_field_ok(key, pr, work)) return bad("its proof is false");
+    return "";
+}
+inline std::string twice_check(const std::string & ev, std::string & key_out, int d_min = 0, int kind_min = 1, void * work = nullptr, bool hash = true) {
+    key_out.clear(); std::string a, b; std::string e = twice_cards(ev, a, b); if (!e.empty()) return e;
+    if (a == b) return "its two cards are the same bytes";
+    Card ca, cb; e = twice_one(a, ca, d_min, kind_min, work, hash); if (!e.empty()) return "card A: " + e;
+    e = twice_one(b, cb, d_min, kind_min, work, hash); if (!e.empty()) return "card B: " + e;
+    if (fld(ca, F_KEY) != fld(cb, F_KEY)) return "its two cards are of two keys";
+    if (fld(ca, F_SEQ) != fld(cb, F_SEQ)) return "its two cards carry two sequences";
+    if (!has(ca, F_BLOCK) || !has(cb, F_BLOCK)) return "a card without a block (only a member's cards make a TWICE)";
+    if (fld(ca, F_BLOCK) != fld(cb, F_BLOCK)) return "its two cards are not of the same block";
+    key_out = fld(ca, F_KEY); return "";
+}
+
+// ---- 03.11 (directory-spec 3b): the owner key. "Own" is proven inside the sealed session, never in the card, and never to
+// another owner's device (decision 104 (3)); every message is bytes in, "" or why not out. Each signature covers a domain
+// string and every byte before it. Numbers little-endian.
+//   OWNREC  "DNOK1" | owner (32) | recovery public key (32) | made (u64) | sig (64) by the owner        141
+//   OWNASK  "DNOA1" | device (32) | sig (64) by the device over "DNILE-OWNASK1" | owner                101
+//   REVOKE  "DNOR1" | owner (32) | device (32) | from (u64) | sig (64) by the owner                    141
+//   SUCCEED "DNOS1" | old owner (32) | new owner (32) | time (u64) | sig (64) by the recovery key       141
+//   OWNQ    "DNOQ1" | nonce (16) | AEAD(k, nonce 0, head device (32) | head field 13 (96) | revokes (16) | sig (64) by the
+//           head device over "DNILE-OWNQ1" | nonce | the member's link key) (224)                      245
+//   OWNP    "DNOP1" | AEAD(k, nonce 1, member field 13 (96) | revokes (16) | sig (64) by the member device over
+//           "DNILE-OWNP1" | nonce | the head's link key) (192); else "DNOP1" and 192 random bytes        197
+//   k = BLAKE2b-256("DNILE-OWNK1" | the owner key | nonce): only a device of the same owner opens it (DIR-I33)
+static const size_t OWNREC_B = 141, OWNASK_B = 101, REVOKE_B = 141, SUCCEED_B = 141, OWNQ_B = 245, OWNP_B = 197, OWNF_B = 96;
+inline std::string own_sig(const mtid::DevKey & k, const char * domain, const std::string & body) { uint8_t s[64]; mtid::ed25519_sign(s, k.sk, k.pk, std::string(domain) + body); return std::string((const char *) s, 64); }
+inline bool own_ok(const std::string & key32, const char * domain, const std::string & body, const std::string & sig64) {
+    return key32.size() == 32 && sig64.size() == 64 && mtid::ed25519_verify((const uint8_t *) sig64.data(), (const uint8_t *) key32.data(), std::string(domain) + body); }
+inline std::string owner_field_check(const std::string & f13, const std::string & device32, std::string & owner_out) {   // field 13: the owner's signature over the device key
+    owner_out.clear(); if (f13.size() != OWNF_B || device32.size() != 32) return "an owner field of the wrong size";
+    if (!own_ok(f13.substr(0, 32), "DNILE-OWN1", device32, f13.substr(32, 64))) return "the owner's signature over this device key is wrong";
+    owner_out = f13.substr(0, 32); return "";
+}
+inline std::string ownrec_make(const mtid::DevKey & owner, const uint8_t rec_pk[32], uint64_t made) {
+    std::string b = "DNOK1"; b.append((const char *) owner.pk, 32); b.append((const char *) rec_pk, 32); put(b, made, 8); return b + own_sig(owner, "DNILE-OWNREC1", b); }
+inline std::string ownrec_check(const std::string & r, std::string & owner_out, std::string & rec_out) {
+    owner_out.clear(); rec_out.clear(); if (r.size() != OWNREC_B || r.compare(0, 5, "DNOK1") != 0) return "not an OWNREC";
+    if (!own_ok(r.substr(5, 32), "DNILE-OWNREC1", r.substr(0, 77), r.substr(77))) return "the OWNREC's signature is wrong";
+    owner_out = r.substr(5, 32); rec_out = r.substr(37, 32); return "";
+}
+inline std::string ownask_make(const mtid::DevKey & device, const std::string & owner32) { std::string b = "DNOA1"; b.append((const char *) device.pk, 32); return b + own_sig(device, "DNILE-OWNASK1", owner32); }
+inline std::string ownask_check(const std::string & a, const std::string & owner32, std::string & device_out) {
+    device_out.clear(); if (a.size() != OWNASK_B || a.compare(0, 5, "DNOA1") != 0) return "not an OWNASK";
+    if (!own_ok(a.substr(5, 32), "DNILE-OWNASK1", owner32, a.substr(37))) return "the OWNASK's signature is wrong (or it asks another owner)";
+    device_out = a.substr(5, 32); return "";
+}
+inline std::string revoke_make(const mtid::DevKey & owner, const std::string & device32, uint64_t from) {
+    std::string b = "DNOR1"; b.append((const char *) owner.pk, 32); b += device32; put(b, from, 8); return b + own_sig(owner, "DNILE-REVOKE1", b); }
+inline std::string revoke_check(const std::string & r, std::string & owner_out, std::string & device_out, uint64_t & from_out) {
+    owner_out.clear(); device_out.clear(); from_out = 0; if (r.size() != REVOKE_B || r.compare(0, 5, "DNOR1") != 0) return "not a REVOKE";
+    if (!own_ok(r.substr(5, 32), "DNILE-REVOKE1", r.substr(0, 77), r.substr(77))) return "the REVOKE's signature is wrong";
+    owner_out = r.substr(5, 32); device_out = r.substr(37, 32); from_out = get(r, 69, 8); return "";
+}
+inline std::string revokes_hash(std::vector<std::string> list) {   // BLAKE2b-128 of the sorted REVOKEs (m12): two devices with the same list, the same hash
+    std::sort(list.begin(), list.end()); list.erase(std::unique(list.begin(), list.end()), list.end()); std::string m; for (auto & r : list) m += r;
+    uint8_t h[16]; crypto_blake2b(h, 16, (const uint8_t *) m.data(), m.size()); return std::string((const char *) h, 16);
+}
+inline std::string succeed_make(const mtid::DevKey & recovery, const std::string & old32, const std::string & new32, uint64_t t) {
+    std::string b = "DNOS1"; b += old32; b += new32; put(b, t, 8); return b + own_sig(recovery, "DNILE-SUCCEED1", b); }
+inline std::string succeed_check(const std::string & s, const std::string & ownrec, std::string & new_out, uint64_t & t_out) {   // against the old owner's OWNREC (its recovery key)
+    new_out.clear(); t_out = 0; std::string ow, rec; const std::string e = ownrec_check(ownrec, ow, rec); if (!e.empty()) return e;
+    if (s.size() != SUCCEED_B || s.compare(0, 5, "DNOS1") != 0) return "not a SUCCEED";
+    if (s.compare(5, 32, ow) != 0) return "the SUCCEED names another old owner than the OWNREC's";
+    if (!own_ok(rec, "DNILE-SUCCEED1", s.substr(0, 77), s.substr(77))) return "the SUCCEED is not signed by the OWNREC's recovery key";
+    new_out = s.substr(37, 32); t_out = get(s, 69, 8); return "";
+}
+inline void own_k(uint8_t k[32], const std::string & owner32, const std::string & nonce16) {
+    const std::string m = "DNILE-OWNK1" + owner32 + nonce16; crypto_blake2b(k, 32, (const uint8_t *) m.data(), m.size()); }
+inline std::string ownq_make(const mtid::DevKey & head_dev, const std::string & head_f13, const std::string & revokes16, const std::string & member_link32, const std::string & nonce16) {
+    if (head_f13.size() != OWNF_B || revokes16.size() != 16 || member_link32.size() != 32 || nonce16.size() != 16) return std::string();
+    std::string p((const char *) head_dev.pk, 32); p += head_f13; p += revokes16; p += own_sig(head_dev, "DNILE-OWNQ1", nonce16 + member_link32);
+    uint8_t k[32], n24[24] = { 0 }; own_k(k, head_f13.substr(0, 32), nonce16); std::string c(p.size(), '\0'); uint8_t mac[16]; const std::string ad = "DNOQ1" + nonce16;
+    crypto_aead_lock((uint8_t *) &c[0], mac, k, n24, (const uint8_t *) ad.data(), ad.size(), (const uint8_t *) p.data(), p.size()); crypto_wipe(k, 32);
+    return ad + c + std::string((const char *) mac, 16);
+}
+inline std::string ownq_open(const std::string & q, const std::string & my_owner32, const std::string & my_link32, std::string & head_dev_out, std::string & revokes_out, std::string & nonce_out) {
+    head_dev_out.clear(); revokes_out.clear(); nonce_out.clear(); if (q.size() != OWNQ_B || q.compare(0, 5, "DNOQ1") != 0) return "not an OWNQ";
+    const std::string nonce = q.substr(5, 16), ad = q.substr(0, 21); uint8_t k[32], n24[24] = { 0 }; own_k(k, my_owner32, nonce); std::string p(208, '\0');
+    const int r = crypto_aead_unlock((uint8_t *) &p[0], (const uint8_t *) q.data() + 21 + 208, k, n24, (const uint8_t *) ad.data(), ad.size(), (const uint8_t *) q.data() + 21, 208); crypto_wipe(k, 32);
+    if (r != 0) return "it does not open (another owner, or none)";
+    const std::string hd = p.substr(0, 32), f13 = p.substr(32, 96); std::string ow;
+    if (!owner_field_check(f13, hd, ow).empty() || ow != my_owner32) return "the head's owner field is not by this owner over its device key";
+    if (!own_ok(hd, "DNILE-OWNQ1", nonce + my_link32, p.substr(144, 64))) return "the head's signature is wrong (or bound to another member)";
+    head_dev_out = hd; revokes_out = p.substr(128, 16); nonce_out = nonce; return "";
+}
+inline std::string ownp_make(const mtid::DevKey & member_dev, const std::string & member_f13, const std::string & revokes16, const std::string & nonce16, const std::string & head_link32) {
+    if (member_f13.size() != OWNF_B || revokes16.size() != 16 || nonce16.size() != 16 || head_link32.size() != 32) return std::string();
+    std::string p = member_f13 + revokes16 + own_sig(member_dev, "DNILE-OWNP1", nonce16 + head_link32);
+    uint8_t k[32], n24[24] = { 1 }; own_k(k, member_f13.substr(0, 32), nonce16); std::string c(p.size(), '\0'); uint8_t mac[16]; const std::string ad = "DNOP1";
+    crypto_aead_lock((uint8_t *) &c[0], mac, k, n24, (const uint8_t *) ad.data(), ad.size(), (const uint8_t *) p.data(), p.size()); crypto_wipe(k, 32);
+    return ad + c + std::string((const char *) mac, 16);
+}
+inline std::string ownp_decoy() { std::string d = "DNOP1"; d.resize(OWNP_B, '\0'); mtid::os_random((uint8_t *) &d[5], OWNP_B - 5); return d; }   // every other case: the same length (DIR-I33)
+inline std::string ownp_open(const std::string & a, const std::string & my_owner32, const std::string & nonce16, const std::string & my_link32, const std::string & member_dev32, std::string & revokes_out) {
+    revokes_out.clear(); if (a.size() != OWNP_B || a.compare(0, 5, "DNOP1") != 0) return "not an OWNP";
+    uint8_t k[32], n24[24] = { 1 }; own_k(k, my_owner32, nonce16); std::string p(176, '\0');
+    const int r = crypto_aead_unlock((uint8_t *) &p[0], (const uint8_t *) a.data() + 5 + 176, k, n24, (const uint8_t *) a.data(), 5, (const uint8_t *) a.data() + 5, 176); crypto_wipe(k, 32);
+    if (r != 0) return "it does not open (not own, or a decoy)";
+    std::string ow; if (!owner_field_check(p.substr(0, 96), member_dev32, ow).empty() || ow != my_owner32) return "the member's owner field is not by this owner over its device key";
+    if (!own_ok(member_dev32, "DNILE-OWNP1", nonce16 + my_link32, p.substr(112, 64))) return "the member's signature is wrong (or bound to another session)";
+    revokes_out = p.substr(96, 16); return "";
+}
+
+// ---- small helpers for the fields
+// v9.3k (link-path-spec 19a): field 17's entries (a card that passed parse(): its entries are whole)
+struct SRelay { uint8_t fam = 0; uint8_t addr[16] = { 0 }; uint16_t port = 0; uint8_t key[32] = { 0 }; };
+inline std::vector<SRelay> srelays_read(const Card & c) {
+    std::vector<SRelay> v; const std::string & a = fld(c, F_SRELAYS); size_t p = 0;
+    while (p < a.size()) {
+        const uint8_t fam = (uint8_t) a[p]; const size_t n = fam == 4 ? 4 : fam == 6 ? 16 : 0; if (n == 0 || 1 + n + 2 + 32 > a.size() - p) break;
+        SRelay r; r.fam = fam; memcpy(r.addr, a.data() + p + 1, n); r.port = (uint16_t) get(a, p + 1 + n, 2); memcpy(r.key, a.data() + p + 1 + n + 2, 32);
+        v.push_back(r); p += 1 + n + 2 + 32;
+    }
+    return v;
+}
+inline std::string srelay_entry4(const uint8_t ip[4], uint16_t port, const uint8_t key[32]) { std::string s(1, '\x04'); s.append((const char *) ip, 4); put(s, port, 2); s.append((const char *) key, 32); return s; }
+inline std::string f_time(uint64_t issued, uint32_t ttl) { std::string s; put(s, issued, 8); put(s, ttl, 4); return s; }
+inline std::string f_u(uint64_t v, int n) { std::string s; put(s, v, n); return s; }
+inline std::string f_f32(float x) { std::string s(4, '\0'); memcpy(&s[0], &x, 4); return s; }
+
+}   // namespace mtcard

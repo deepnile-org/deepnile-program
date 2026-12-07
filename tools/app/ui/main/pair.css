@@ -1,0 +1,45 @@
+/* Adding a computer by its 9-digit code (docs/program-spec.md 95; plan 10c 2, decision 267): the prototype's own parts
+   (downloads\program\pair-v1.html), for the main window's card and box and the first run's step. Colours are the kit's
+   tokens only; nothing under 13 px. A screen reader's words use the kit's .dn-vh (10c 9.11). */
+
+/* 10c 2.1: the code's field: 56 px high, the figure font as dn-code at 28 px, centred, left to right, about 260 px */
+.dn-field.dn-code-in { height: 56px; width: 260px; max-width: 100%; padding-inline: 12px; text-align: center; direction: ltr;
+  font-family: var(--f-latin); font-weight: 800; font-stretch: 80%; font-size: 28px; letter-spacing: .05em; font-variant-numeric: tabular-nums lining-nums; }
+/* 10c 2.3: dn-code at nine digits: one line always; its size steps down before it would ever wrap */
+.pr-card { container-type: inline-size; }
+.pr-card .dn-code { white-space: nowrap; font-size: min(var(--fs-code-digits), 17cqi); }
+
+/* the card's and the step's own arrangement of kit parts (spacing on the kit's steps only) */
+.pr-in { display: contents; }
+.pr-card .dn-setting { border-block-end: 0; padding-block-end: 0; }
+.pr-pair { display: grid; gap: var(--sp-2); justify-items: start; }
+.pr-codeline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.pr-meta { display: grid; gap: var(--sp-1); justify-items: start; }
+.pr-meta .dn-state { margin-block-start: var(--sp-1); }
+.pr-run { display: grid; gap: var(--sp-3); justify-items: start; }
+.pr-say { font-weight: 600; }
+.pr-field { display: grid; gap: var(--sp-2); justify-items: start; }
+.pr-hint { font-size: var(--fs-label); color: var(--text-2); }
+/* 10c 9.12: a computer's name in Open Sans, then Cairo for Arabic letters (the kit's bdi alone has the figure font) */
+.pr-name { font-family: "Open Sans", "Cairo", system-ui, "Segoe UI", sans-serif; font-variant-numeric: normal; }
+.dn-dot.pr-warn { background: var(--warn); }
+.pr-time { white-space: nowrap; }
+.pr-tick { display: inline-block; }
+.pr-tick.is-new { animation: pr-count .28s var(--m-ease-out); }
+@keyframes pr-count { from { transform: translateY(-.45em); opacity: 0; } to { transform: none; opacity: 1; } }
+.pr-step .dn-actions { padding-block-start: var(--sp-1); }
+/* 10c 9.7, as drawn: the card's question (A2 with the box closed) has the prototype's space above and below it, a
+   heading's own 1.33em, over Settings' tighter rule for its h4s */
+#place-settings .pr-card h4.dn-h3 { margin-block: 1.33em; }
+/* 96.3 step 1: the link under row A is a row of its own kind (a line and a quiet button), set apart as Settings' rows are */
+.pr-card .dn-setting.pr-instead { margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px solid var(--rule); }
+/* its one line beside its button: the kit's control spans a row's two lines (a name and its note); this row has one */
+.pr-card .pr-instead > .dn-ctl { grid-row: 1; }
+@media (prefers-reduced-motion: reduce) { .pr-tick.is-new { animation: none; } }
+
+/* Windows' contrast themes (design spec 9h; 10c 6): the field's edge FieldText, the box's CanvasText (main.css's
+   .cm-box), the tries' dot Highlight */
+@media (forced-colors: active) {
+  .dn-field.dn-code-in { border: 1px solid FieldText; }
+  .dn-dot.pr-warn { forced-color-adjust: none; background: Highlight; }
+}

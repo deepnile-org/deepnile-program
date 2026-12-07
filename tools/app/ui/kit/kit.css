@@ -1,0 +1,320 @@
+/* DeepNile program kit: the base and the components (docs/program-kit-spec.md 3; the design is
+   docs/program-design-spec.md). Colours come from tokens.css only: no colour is written in this file (KT4).
+   A state that needs the pointer is also reachable by a class (is-hover, is-focus, is-pressed) for the gallery. */
+
+/* ---- the base */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--ground); color: var(--text);
+  font-family: var(--f-ui); font-size: var(--fs-body); line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+[hidden] { display: none !important; }
+button, input, textarea, select { font: inherit; color: inherit; }
+bdi, .dn-num { font-family: var(--f-latin); font-variant-numeric: tabular-nums lining-nums; }
+:focus-visible, .is-focus { outline: var(--size-focus) solid var(--brand); outline-offset: var(--size-focus-gap); }
+/* a text the page focuses only to have it read (a status line, a heading, a label: tabindex -1 and no role of its
+   own) draws no box; every control keeps the outline above (K-I13, KT14) */
+:is(p, span, div, h1, h2, h3, h4, h5, h6)[tabindex="-1"]:not([role]):is(:focus, :focus-visible) { outline: 0; }
+.dn-day { display: var(--show-day); }
+.dn-night { display: var(--show-night); }
+.dn-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- words */
+.dn-h1 { font-weight: 700; font-stretch: var(--stretch-screen-title); font-size: var(--fs-screen-title); line-height: var(--lh-head); letter-spacing: -.02em; text-wrap: balance; }
+.dn-h2 { font-weight: 700; font-stretch: var(--stretch-pane-title); font-size: var(--fs-pane-title); line-height: var(--lh-head); letter-spacing: -.02em; text-wrap: balance; }
+.dn-h3 { font-weight: 700; font-size: var(--fs-panel-title); line-height: var(--lh-head); }
+:root[lang="ar"] .dn-h1, :root[lang="ar"] .dn-h2 { font-weight: 800; letter-spacing: 0; }
+.dn-lead { color: var(--text-2); }
+.dn-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-2); }
+.dn-hint { font-size: var(--fs-label); color: var(--text-3); }
+.dn-mono { font-family: var(--f-code); font-size: var(--fs-code); }
+
+/* ---- icons: one line set on a 20 grid (design spec 9c) */
+.dn-ic { width: var(--size-icon); height: var(--size-icon); flex: none; display: block; }
+dn-icon { display: inline-flex; flex: none; }
+:root[dir="rtl"] dn-icon[mirror] .dn-ic { transform: scaleX(-1); }
+
+/* ---- buttons (design spec 7; a press: 98% for 120 ms and one pass) */
+.dn-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--size-control); padding-inline: 18px; border-radius: var(--r-link); border: 2px solid transparent;
+  background: none; color: var(--text); font-size: var(--fs-control); font-weight: 600; line-height: 1;
+  cursor: pointer; white-space: nowrap; text-decoration: none;
+  transition: transform var(--m-press) var(--m-ease-out), background-color var(--m-colour);
+}
+.dn-btn:active:not(:disabled), .dn-btn.is-pressed { transform: scale(.98); }
+.dn-btn:disabled { opacity: .45; cursor: default; }
+.dn-main { background: var(--brand); color: var(--on-brand); }
+.dn-main:hover:not(:disabled), .dn-main.is-hover { background: color-mix(in srgb, var(--brand) 88%, var(--text)); }
+.dn-second { border-color: var(--brand); color: var(--brand); }
+.dn-second:hover:not(:disabled), .dn-second.is-hover { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+.dn-quiet:hover:not(:disabled), .dn-quiet.is-hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.dn-removes { border-color: var(--bad); color: var(--bad); }
+.dn-removes:hover:not(:disabled), .dn-removes.is-hover { background: color-mix(in srgb, var(--bad) 9%, transparent); }
+.dn-small { height: var(--size-round); padding-inline: 14px; font-size: var(--fs-control-small); }
+.dn-card-size { height: var(--size-control-card); }
+.dn-wide { width: 100%; justify-content: space-between; }
+.dn-round { width: var(--size-round); height: var(--size-round); padding: 0; background: var(--ground-3); }
+.dn-round:hover:not(:disabled), .dn-round.is-hover { background: color-mix(in srgb, var(--ground-3) 90%, var(--text)); }
+.dn-btn .dn-start { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* the light of a pass lies on the outline itself: kit.js sizes the layer to the border box (KT11) */
+.dn-ring { position: absolute; pointer-events: none; overflow: visible; }
+.dn-ring rect { fill: none; stroke: var(--pass); }
+.dn-main .dn-ring rect { stroke: var(--on-brand); }
+.dn-keys { display: inline-flex; gap: var(--sp-1); direction: ltr; unicode-bidi: isolate; }
+.dn-keys kbd { font-family: var(--f-latin); font-size: var(--fs-label); font-weight: 600; line-height: 1.5; border-radius: 8px; padding: 0 6px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.dn-main .dn-keys kbd { background: color-mix(in srgb, var(--key) 18%, transparent); }
+
+/* ---- the send button: send becomes stop in place (DS-20) */
+.dn-send { flex: none; margin-inline-start: auto; width: var(--size-send); height: var(--size-send); border-radius: 50%; border: 0; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; cursor: pointer; transition: transform var(--m-press) var(--m-ease-out); }
+.dn-send:active, .dn-send.is-pressed { transform: scale(.96); }
+.dn-send svg { width: 16px; height: 16px; }
+:root[dir="rtl"] .dn-send .dn-arrow { transform: scaleX(-1); }
+
+/* ---- the choice of a few: a track; the chosen one is a link's outline that slides to it */
+/* a shape close inside a panel has the panel's radius minus the gap between them, so the two curves run parallel
+   (the founder, 24 Nov: the inner and outer spacing must match; KT12) */
+dn-choice { position: relative; display: inline-flex; max-width: 100%; background: var(--ground-3); border-radius: var(--r-link); padding: var(--sp-1); }
+dn-choice > button { position: relative; z-index: 1; border: 0; background: none; border-radius: var(--r-link); padding: 5px 12px; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+dn-choice > button[aria-pressed="true"] { color: var(--brand); }
+dn-choice > button:hover:not([aria-pressed="true"]), dn-choice > button.is-hover { color: var(--text); }
+dn-choice .dn-marker { position: absolute; z-index: 0; left: 0; top: 0; border: 2px solid var(--brand); border-radius: var(--r-link); background: var(--ground); pointer-events: none; transition: transform var(--m-marker) var(--m-ease-pass), width var(--m-marker) var(--m-ease-pass), height var(--m-marker) var(--m-ease-pass); }
+/* the column form: rows are links of 40 px; 8 px of room round them (the founder, 24 Nov: 4 was too close), so the
+   track's corners are a row's half height plus 8 */
+dn-choice[vertical] { display: grid; padding: var(--sp-2); border-radius: calc(var(--size-control) / 2 + var(--sp-2)); }
+dn-choice[vertical] > button { display: flex; align-items: center; min-height: var(--size-control); text-align: start; padding: 6px 16px; font-size: var(--fs-control-small); border-radius: calc(var(--size-control) / 2); }
+dn-choice[vertical] .dn-marker { border-radius: calc(var(--size-control) / 2); }
+
+/* ---- the switch: a link 46 by 26 */
+.dn-switch { position: relative; display: inline-flex; cursor: pointer; }
+.dn-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.dn-track { position: relative; display: block; width: var(--size-switch-w); height: var(--size-switch-h); border-radius: var(--r-link); background: var(--ground-3); box-shadow: inset 0 0 0 2px var(--off); transition: background-color var(--m-colour) var(--m-ease-out); }
+.dn-track::after { content: ""; position: absolute; inset-block-start: 5px; inset-inline-start: 5px; width: 16px; height: 16px; border-radius: 50%; background: var(--off); transition: transform var(--m-colour) var(--m-ease-pass), background-color var(--m-colour); }
+.dn-switch input:checked + .dn-track { background: var(--brand); box-shadow: none; }
+.dn-switch input:checked + .dn-track::after { background: var(--on-brand); transform: translateX(calc(20px * var(--dirsign))); }
+.dn-switch input:focus-visible + .dn-track, .dn-switch.is-focus .dn-track { outline: var(--size-focus) solid var(--brand); outline-offset: var(--size-focus-gap); }
+.dn-switch.is-focus { outline: 0; }
+.dn-switch input:disabled + .dn-track { opacity: .45; }
+.dn-switch:has(input:disabled) { cursor: default; }
+
+/* ---- chips, dots, tags */
+.dn-chip { display: inline-flex; align-items: center; gap: var(--sp-2); border: 0; border-radius: var(--r-link); padding: 5px 12px; background: var(--ground-3); font-size: var(--fs-control-small); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+button.dn-chip { cursor: pointer; }
+button.dn-chip:hover, .dn-chip.is-hover { background: color-mix(in srgb, var(--ground-3) 90%, var(--text)); }
+button.dn-chip[aria-pressed="true"] { background: var(--ground); color: var(--brand); box-shadow: inset 0 0 0 2px var(--brand); }
+.dn-chip dn-icon[name="chev"] { color: var(--text-2); margin-inline: -2px -4px; }
+.dn-on-ground .dn-chip, .dn-input .dn-chip { background: var(--ground); }
+.dn-dot { width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--ok); flex: none; display: inline-block; }
+.dn-dot.dn-not { background: none; box-shadow: inset 0 0 0 2px var(--off); }
+.dn-dot.dn-waits { background: var(--brand); }
+.dn-tag { display: inline-flex; align-items: center; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); background: var(--ground-3); border-radius: var(--r-link); padding: 1px 10px; white-space: nowrap; }
+.dn-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); }
+
+/* ---- fields */
+.dn-field { height: var(--size-control-card); border-radius: var(--r-link); border: 0; background: var(--ground-3); padding-inline: 16px; width: 100%; min-width: 0; font-size: 14px; }
+.dn-field::placeholder { color: var(--text-3); }
+.dn-field:focus-visible, .dn-field.is-focus { outline: var(--size-focus) solid var(--brand); outline-offset: var(--size-focus-gap); }
+.dn-on-ground .dn-field { background: var(--ground); }
+.dn-search { position: relative; display: block; }
+.dn-search > dn-icon { position: absolute; inset-block-start: 9px; inset-inline-start: 13px; color: var(--text-3); pointer-events: none; }
+.dn-search .dn-field { padding-inline-start: 40px; }
+.dn-code { font-family: var(--f-latin); font-weight: 800; font-stretch: 80%; font-size: var(--fs-code-digits); line-height: 1; letter-spacing: .05em; direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.dn-invite { display: block; font-family: var(--f-code); font-size: 15px; background: var(--ground); border-radius: var(--r-link); padding: 8px 16px; direction: ltr; overflow: auto; white-space: nowrap; max-width: 100%; }
+
+/* ---- menus (DS-10: each row ends with its keys or its value) */
+.dn-menu { background: var(--ground); border-radius: var(--r-panel); box-shadow: var(--shadow); padding: var(--sp-2); display: grid; gap: 2px; width: min(380px, 100%); }
+.dn-menu-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-2); padding: 8px 16px 4px; }
+.dn-menu-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; text-align: start; border: 0; background: none; border-radius: calc(var(--r-panel) - var(--sp-2)); padding: 10px 16px; cursor: pointer; width: 100%; }
+.dn-menu-row:hover:not([aria-disabled="true"]), .dn-menu-row.is-hover { background: var(--ground-2); }
+.dn-menu-row[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--brand); }
+.dn-menu-row b { font-size: var(--fs-control); font-weight: 600; }
+.dn-menu-row small { grid-column: 1; font-size: var(--fs-label); color: var(--text-2); }
+.dn-menu-row .dn-end { grid-row: 1 / span 2; grid-column: 2; font-size: var(--fs-label); color: var(--text-2); white-space: nowrap; }
+.dn-menu-row[aria-disabled="true"] { cursor: default; }
+.dn-menu-row[aria-disabled="true"] b { color: var(--text-3); }
+.dn-menu-row.dn-with-icon { grid-template-columns: 26px minmax(0, 1fr) auto; }
+.dn-menu-row.dn-with-icon > dn-icon { grid-row: 1 / span 2; grid-column: 1; align-self: center; color: var(--text-2); }
+.dn-menu-row.dn-with-icon b, .dn-menu-row.dn-with-icon small { grid-column: 2; }
+.dn-menu-row.dn-with-icon .dn-end { grid-column: 3; }
+/* a menu of choices (docs/program-spec.md 57): the name and its tag, the check on the chosen, a number a row */
+.dn-pick-top { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.dn-tag.dn-rec { color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.dn-pick-end { display: inline-flex; align-items: center; gap: 10px; }
+.dn-pick-end .dn-check { visibility: hidden; color: var(--brand); }
+.dn-menu-row[aria-checked="true"] .dn-pick-end .dn-check { visibility: visible; }
+.dn-pick-end .dn-num { font-family: var(--f-latin); font-size: var(--fs-label); font-weight: 600; color: var(--text-2); min-width: 1ch; text-align: center; direction: ltr; unicode-bidi: isolate; }
+.dn-menu-row[aria-disabled="true"] .dn-num { color: var(--text-3); }
+
+/* ---- panels: the card, a tile on a card, the notice, the warning */
+.dn-card { background: var(--ground-2); border-radius: var(--r-panel); padding: var(--sp-5); display: grid; gap: var(--sp-4); min-width: 0; }
+.dn-tile { background: var(--ground); border-radius: var(--r-panel); padding: 14px 16px; display: grid; gap: var(--sp-1); min-width: 0; }
+.dn-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; background: var(--ground-2); border-radius: var(--r-panel); padding: 14px 18px; }
+.dn-notice b { font-size: var(--fs-control); }
+.dn-notice p { grid-column: 1; font-size: 14px; color: var(--text-2); }
+.dn-notice > .dn-btn:not(.dn-round) { grid-row: 1 / span 2; grid-column: 2; }
+.dn-notice > .dn-round { grid-row: 1 / span 2; grid-column: 3; background: none; color: var(--text-2); }
+@container (max-width: 520px) {
+  .dn-notice { grid-template-columns: minmax(0, 1fr) auto; }
+  .dn-notice > .dn-btn:not(.dn-round) { grid-row: auto; grid-column: 1; justify-self: start; }
+  .dn-notice > .dn-round { grid-row: 1; grid-column: 2; }
+}
+.dn-fits { container-type: inline-size; }
+.dn-warn { background: var(--ground); border-radius: var(--r-panel); padding: 16px 18px; display: grid; gap: var(--sp-3); box-shadow: inset 0 0 0 2px var(--warn); }
+.dn-warn p { font-size: var(--fs-control); }
+.dn-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* ---- the conversation */
+.dn-me { justify-self: end; max-width: min(84%, 52ch); background: var(--ground-3); border-radius: var(--r-panel); padding: 10px 18px; font-size: var(--fs-talk); }
+.dn-answer { font-size: var(--fs-talk); max-width: 64ch; display: grid; gap: var(--sp-3); }
+.dn-talk { display: grid; gap: 18px; }
+.dn-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; background: var(--ground-2); border-radius: var(--r-panel); padding: 16px 20px; }
+.dn-status > dn-chain { flex: none; }
+.dn-status-text { display: grid; gap: 2px; min-width: 0; margin-inline-end: auto; }
+.dn-status-text b { font-size: var(--fs-body); }
+.dn-status-text span { font-size: var(--fs-control-small); color: var(--text-2); }
+.dn-line { font-size: var(--fs-control-small); color: var(--text-2); background: var(--ground-2); border-radius: var(--r-link); padding: 5px 14px; justify-self: start; }
+
+/* ---- the input */
+.dn-input { background: var(--ground-2); border-radius: var(--r-panel); padding: 12px 12px 10px; display: grid; gap: var(--sp-2); }
+.dn-input-text { display: block; width: 100%; min-height: 26px; border: 0; background: none; resize: none; font-size: var(--fs-talk); line-height: var(--lh); padding: 0 6px; }
+.dn-input-text::placeholder { color: var(--text-3); }
+.dn-input-text:focus-visible { outline: 0; }
+.dn-input:has(.dn-input-text:focus-visible) { outline: var(--size-focus) solid var(--brand); outline-offset: var(--size-focus-gap); }
+.dn-input-bar { display: flex; align-items: center; gap: 10px; }
+.dn-input-opts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.dn-price { font-size: var(--fs-label); color: var(--text-2); }
+
+/* ---- a row of a list; a row with an icon, two lines and an action; a row of a setting */
+.dn-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; height: var(--size-row); padding-inline: 12px; border: 0; background: none; border-radius: var(--r-link); font-size: 14px; color: var(--text-2); cursor: pointer; text-align: start; width: 100%; min-width: 0; }
+.dn-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dn-row:hover, .dn-row.is-hover { background: var(--ground-3); }
+.dn-row[aria-current="true"] { background: var(--ground-3); color: var(--text); font-weight: 600; }
+.dn-group { font-size: var(--fs-label); font-weight: 600; color: var(--text-3); padding: 10px 10px 4px; }
+.dn-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 14px 2px; border-block-end: 1px solid var(--rule); }
+.dn-item:last-child { border: 0; padding-block-end: 0; }
+.dn-item:first-child { padding-block-start: 0; }
+.dn-item > dn-icon { grid-row: 1 / span 2; color: var(--text-2); }
+.dn-item > dn-icon .dn-ic { width: 22px; height: 22px; }
+.dn-item b { font-size: var(--fs-body); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dn-item small { grid-column: 2; font-size: var(--fs-control-small); color: var(--text-2); }
+.dn-item > .dn-act { grid-row: 1 / span 2; grid-column: 3; }
+.dn-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; padding: 12px 2px; border-block-end: 1px solid var(--rule); }
+.dn-setting:last-child { border: 0; padding-block-end: 0; }
+.dn-setting:first-child { padding-block-start: 0; }
+.dn-setting b { font-size: var(--fs-body); font-weight: 600; }
+.dn-setting small { grid-column: 1; font-size: var(--fs-control-small); color: var(--text-2); }
+.dn-setting > .dn-ctl { grid-row: 1 / span 2; grid-column: 2; }
+.dn-setting.dn-na b { color: var(--text-2); }
+
+/* ---- figures (DS-15: every figure says what it is) and the fill */
+.dn-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.dn-figure b { font-family: var(--f-latin); font-weight: 800; font-stretch: var(--stretch-figure); font-size: var(--fs-figure); line-height: var(--lh-figure); font-variant-numeric: tabular-nums lining-nums; }
+.dn-figure.dn-compact b { font-size: var(--fs-figure-compact); }
+.dn-figure small { font-size: var(--fs-control-small); font-weight: 600; color: var(--text-2); }
+.dn-figure .dn-tag { flex-basis: auto; }
+.dn-fill { height: 10px; border-radius: var(--r-link); background: var(--ground-3); overflow: hidden; }
+.dn-fill > i { display: block; height: 100%; width: calc(var(--v, 0) * 100%); border-radius: var(--r-link); background: var(--brand); transition: width var(--m-fill) var(--m-ease-out); }
+
+/* ---- the gauge (design spec 7 and 9b; the program spec's 7.6) and a model's parts */
+dn-gauge { display: grid; gap: var(--sp-2); min-width: 0; }
+.dn-gauge-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-2); }
+.dn-slot { position: relative; padding-block: 6px 32px; }
+.dn-dial {
+  --stop: calc(13px + (100% - 26px) * var(--f, 0));
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 14px; margin: 0;
+  border-radius: var(--r-link); cursor: pointer; outline-offset: 4px;
+  background: linear-gradient(to right, var(--brand) var(--stop), var(--ground-3) var(--stop));
+}
+:root[dir="rtl"] .dn-dial { background: linear-gradient(to left, var(--brand) var(--stop), var(--ground-3) var(--stop)); }
+.dn-dial::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: var(--ground); border: 3px solid var(--brand); }
+.dn-dial::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--ground); border: 3px solid var(--brand); }
+.dn-floor { position: absolute; inset-block-start: 0; inset-inline-start: calc(12px + (100% - 26px) * var(--fl, 0)); display: grid; justify-items: start; gap: var(--sp-1); pointer-events: none; }
+.dn-floor i { display: block; width: 2px; height: 26px; background: var(--text); }
+.dn-floor span { font-size: var(--fs-label); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+dn-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+dn-parts i { display: block; width: 46px; height: 22px; border-radius: var(--r-link); box-shadow: inset 0 0 0 5px var(--off); opacity: .45; transition: opacity var(--m-colour) var(--m-ease-out), box-shadow var(--m-colour) var(--m-ease-out); }
+dn-parts i.dn-on { box-shadow: inset 0 0 0 5px var(--brand); opacity: 1; }
+dn-parts i.dn-half { box-shadow: inset 0 0 0 5px var(--brand); opacity: .45; }
+
+/* ---- the chain (design spec 5 and 6) */
+dn-chain { position: relative; display: block; max-width: 100%; }
+dn-chain svg { display: block; width: 100%; height: auto; overflow: visible; }
+:root[dir="rtl"] dn-chain svg { transform: scaleX(-1); }
+dn-chain .dn-lk { stroke: var(--brand); transition: stroke var(--m-colour), opacity var(--m-fill); }
+dn-chain .dn-lk.dn-gone { stroke: var(--off); }
+dn-chain .dn-lk.dn-faint { opacity: .34; }
+dn-chain .dn-ps { stroke: var(--pass); opacity: 0; }
+dn-chain .dn-ps.dn-faint { stroke: var(--brand); }
+dn-chain text { font-family: var(--f-latin); font-weight: 700; fill: var(--text); text-anchor: middle; dominant-baseline: central; }
+:root[dir="rtl"] dn-chain text { transform-box: fill-box; transform-origin: center; transform: scaleX(-1); }
+dn-chain .dn-names { position: relative; height: 22px; margin-block-start: var(--sp-2); }
+dn-chain .dn-names span { position: absolute; inset-block-start: 0; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); white-space: nowrap; transform: translateX(calc(-50% * var(--dirsign))); }
+
+/* ---- the logo, with the light on its mark (design spec 6) */
+dn-logo { display: inline-flex; flex: none; }
+.dn-logo-w { position: relative; display: inline-flex; height: 28px; }
+.dn-logo-w img { height: 100%; width: auto; }
+.dn-lpass { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--pass); pointer-events: none; }
+.dn-lpass .dn-lnk { stroke-dasharray: 16 84; stroke-dashoffset: 0; opacity: 0; }
+/* dn-mark: the brand's mark alone (brand.js's checked drawing), its links drawn in turn by open() (design spec 9d) */
+dn-mark { position: relative; display: inline-block; width: 40px; height: 40px; flex: none; }
+dn-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dn-mark-base { color: var(--brand); }
+.dn-mark-base .dn-lnk { stroke-dasharray: 100; stroke-dashoffset: 0; }
+.dn-mark-pass { color: var(--pass); pointer-events: none; }
+.dn-mark-pass .dn-lnk { stroke-dasharray: 16 84; stroke-dashoffset: 0; opacity: 0; }
+
+/* ---- Windows' contrast themes (design spec 9h): the owner's system colours stay; every control gets an edge and every
+   chosen state a Highlight mark, never a background alone. The switch, the dots, the fill, the dial and the parts keep
+   their own drawing in system colours only. */
+@media (forced-colors: active) {
+  button.dn-chip { border: 1px solid ButtonText; }
+  button.dn-chip[aria-pressed="true"] { border: 2px solid Highlight; }
+  .dn-btn:disabled { opacity: 1; color: GrayText; border-color: GrayText; }
+  .dn-keys kbd { border: 1px solid CanvasText; }
+  dn-choice { border: 1px solid ButtonText; }
+  dn-choice .dn-marker { border-color: Highlight; }
+  .dn-track { forced-color-adjust: none; background: Canvas; box-shadow: inset 0 0 0 2px ButtonText; }
+  .dn-track::after { background: ButtonText; }
+  .dn-switch input:checked + .dn-track { background: Highlight; box-shadow: none; }
+  .dn-switch input:checked + .dn-track::after { background: HighlightText; }
+  .dn-switch input:focus-visible + .dn-track, .dn-switch.is-focus .dn-track { outline-color: CanvasText; }
+  .dn-switch input:disabled + .dn-track { opacity: 1; box-shadow: inset 0 0 0 2px GrayText; }
+  .dn-switch input:disabled + .dn-track::after { background: GrayText; }
+  .dn-switch input:disabled:checked + .dn-track { background: GrayText; box-shadow: none; }
+  .dn-switch input:disabled:checked + .dn-track::after { background: Canvas; }
+  .dn-dot { forced-color-adjust: none; background: CanvasText; }
+  .dn-dot.dn-not { background: none; box-shadow: inset 0 0 0 2px GrayText; }
+  .dn-dot.dn-waits { background: Highlight; }
+  .dn-field { border: 1px solid FieldText; }
+  .dn-menu, .dn-card, .dn-tile, .dn-notice, .dn-status, .dn-input, .dn-me, .dn-line, .dn-invite { border: 1px solid CanvasText; }
+  .dn-warn { box-shadow: none; border: 2px solid CanvasText; }
+  .dn-menu-row:hover:not([aria-disabled="true"]), .dn-menu-row.is-hover { outline: 1px solid Highlight; outline-offset: -1px; }
+  .dn-menu-row[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .dn-menu-row[aria-disabled="true"] b { color: GrayText; }
+  .dn-pick-end .dn-check, .dn-tag.dn-rec { color: Highlight; }
+  .dn-menu-row[aria-disabled="true"] .dn-num { color: GrayText; }
+  .dn-row:hover, .dn-row.is-hover { outline: 1px solid Highlight; outline-offset: -1px; }
+  .dn-row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .dn-fill { forced-color-adjust: none; background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
+  .dn-fill > i { background: Highlight; }
+  .dn-dial { forced-color-adjust: none; background: linear-gradient(to right, Highlight var(--stop), Canvas var(--stop)); box-shadow: inset 0 0 0 1px CanvasText; }
+  :root[dir="rtl"] .dn-dial { background: linear-gradient(to left, Highlight var(--stop), Canvas var(--stop)); }
+  .dn-dial::-webkit-slider-thumb { background: Canvas; border-color: CanvasText; }
+  .dn-floor i { forced-color-adjust: none; background: CanvasText; }
+  dn-parts i { forced-color-adjust: none; box-shadow: inset 0 0 0 5px GrayText; opacity: 1; }
+  dn-parts i.dn-on { box-shadow: inset 0 0 0 5px Highlight; }
+  dn-parts i.dn-half { box-shadow: inset 0 0 0 5px Highlight; opacity: .45; }
+  dn-chain .dn-lk { stroke: CanvasText; }
+  dn-chain .dn-lk.dn-gone { stroke: GrayText; }
+  dn-chain .dn-ps, dn-chain .dn-ps.dn-faint { stroke: Highlight; }
+  dn-chain text { fill: CanvasText; }
+}
+
+/* ---- "reduce motion": nothing moves (design spec 6; KT5) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DeepNile</title>
+<link rel="stylesheet" href="../kit/fonts/fonts.css">
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/kit.css">
+<link rel="stylesheet" href="../shell/frame.css">
+<link rel="stylesheet" href="../shell/sheet.css">
+<link rel="stylesheet" href="firstrun.css">
+<link rel="stylesheet" href="../main/pair.css">
+</head>
+<body>
+<!-- The first run (docs/program-spec.md 29; the storyboard: docs/program-design-spec.md 9d). One small window; the
+     steps this version has are built, the others are named as owed and taken up later where this one stops. -->
+<header class="f-bar r-bar" id="bar">
+  <dn-logo id="logo"></dn-logo>
+  <span class="f-fill"></span>
+  <dn-chain id="steps" links="5" r="6" data-ta="r.steps" aria-label="Steps"></dn-chain>
+  <nav class="f-win" data-ta="w.window" aria-label="Window">
+    <button type="button" class="f-wb" id="w-min" data-ta="w.min" aria-label="Minimize" title="Minimize"><dn-icon name="win-min"></dn-icon></button>
+    <button type="button" class="f-wb" id="w-max" data-ta="w.max" aria-label="Maximize" title="Maximize" hidden><dn-icon name="win-max"></dn-icon></button>
+    <button type="button" class="f-wb f-close" id="w-close" data-ta="w.close" aria-label="Close" title="Close"><dn-icon name="win-close"></dn-icon></button>
+  </nav>
+</header>
+<main class="r-main">
+  <section class="r-step" id="down" hidden>
+    <div class="dn-notice"><b data-t="f01.t">DeepNile isn't running in the background. Start it?</b><p data-t="f01.p">Your conversations and settings stay as they are.</p><button type="button" class="dn-btn dn-main dn-small" id="start" data-t="f01.go">Start it</button></div>
+  </section>
+
+  <section class="r-step" id="s-share" hidden>
+    <div class="r-top"><h1 class="dn-h2" data-t="q.t">Share this computer with the network?</h1>
+      <dn-choice id="lang"><button type="button" data-v="en" aria-pressed="true">English</button><button type="button" data-v="ar" aria-pressed="false">العربية</button></dn-choice></div>
+    <ul class="r-lines"><li data-t="q.1"></li><li data-t="q.2"></li><li data-t="q.3"></li></ul>
+    <div class="r-opts" role="radiogroup" data-ta="q.t" aria-label="Share">
+      <button type="button" class="r-opt" role="radio" aria-checked="true" data-v="yes"><b data-t="q.yes">Share this computer</b><small data-t="q.yess"></small></button>
+      <button type="button" class="r-opt" role="radio" aria-checked="false" data-v="no"><b data-t="q.no">Don't share</b><small data-t="q.nos"></small></button>
+    </div>
+    <div class="r-foot"><p class="dn-hint r-legal" data-t="q.legal"></p><button type="button" class="dn-btn dn-main" id="agree" data-t="q.go">Agree and start</button></div>
+  </section>
+
+  <section class="r-step" id="s-identity" hidden>
+    <h1 class="dn-h2" data-t="c.t">Is this your first computer with DeepNile?</h1>
+    <div class="r-opts" role="radiogroup" data-ta="c.t" aria-label="First computer">
+      <button type="button" class="r-opt" role="radio" aria-checked="true" data-v="yes"><b data-t="c.yes">Yes, it's my first</b><small data-t="c.yess"></small></button>
+      <button type="button" class="r-opt" role="radio" aria-checked="false" aria-disabled="true" data-v="no" disabled><b data-t="c.no">No, add it to my others</b><small data-t="c.later"></small></button>
+    </div>
+    <div><button type="button" class="dn-btn dn-main" id="identity-go" data-t="c.go">Continue</button></div>
+  </section>
+
+  <!-- the step after "No, add it to my others": joining your computers by a code (docs/program-spec.md 95; plan 10c B2) -->
+  <section class="r-step pr-step" id="s-join" hidden>
+    <h1 class="dn-h2" data-t="pr.join">Join your computers</h1>
+    <div class="pr-in" id="pr-first"></div>
+  </section>
+
+  <section class="r-step" id="s-words" hidden>
+    <h1 class="dn-h2" data-t="w.t">Your recovery words</h1>
+    <p class="dn-lead" data-t="w.s"></p>
+    <ol class="r-words" id="words"></ol>
+    <p class="dn-lead r-copied" id="copied" role="status" hidden></p>
+    <div class="r-sheet-panel" id="sheet-panel" hidden>
+      <div class="r-sheet-thumb" id="sheet-thumb" aria-hidden="true"></div>
+      <div class="r-sheet-side">
+        <p class="dn-lead" data-t="p.s">A sheet with your 24 words. Keep it somewhere safe and offline.</p>
+        <p class="dn-lead r-sheet-note" id="sheet-note" role="status" hidden></p>
+        <div class="dn-actions" id="sheet-acts">
+          <button type="button" class="dn-btn dn-main" id="sheet-print" data-t="p.print">Print</button>
+          <button type="button" class="dn-btn dn-quiet" id="sheet-pdf" data-t="p.pdf">Save as PDF</button>
+          <button type="button" class="dn-btn dn-quiet" id="sheet-close" data-t="p.close">Close</button>
+        </div>
+        <div class="dn-actions" id="sheet-cloud" hidden>
+          <button type="button" class="dn-btn dn-main" id="sheet-other" data-t="p.other">Choose another place</button>
+          <button type="button" class="dn-btn dn-quiet" id="sheet-anyway" data-t="p.anyway">Save here anyway</button>
+        </div>
+        <div class="dn-actions" id="sheet-saved" hidden>
+          <button type="button" class="dn-btn dn-quiet" id="sheet-show" data-t="p.show">Show in folder</button>
+          <button type="button" class="dn-btn dn-quiet" id="sheet-done" data-t="p.close">Close</button>
+        </div>
+      </div>
+    </div>
+    <div class="r-ask" id="ask" hidden>
+      <p class="dn-label" id="ask-line"></p>
+      <div class="r-ask-row"><input class="dn-field" id="ask-a" autocomplete="off" spellcheck="false" autocapitalize="off" dir="ltr"><input class="dn-field" id="ask-b" autocomplete="off" spellcheck="false" autocapitalize="off" dir="ltr"></div>
+      <p class="dn-lead" id="ask-bad" hidden data-t="w.bad"></p>
+    </div>
+    <div class="dn-warn" id="skip-warn" hidden><p id="skip-text"></p><div class="dn-actions"><button type="button" class="dn-btn dn-removes dn-small" id="skip-yes" data-t="w.sure">Skip anyway</button><button type="button" class="dn-btn dn-quiet dn-small" id="skip-no" data-t="w.back">Go back</button></div></div>
+    <div class="dn-actions" id="words-actions">
+      <button type="button" class="dn-btn dn-main" id="wrote" data-t="w.go">I wrote them down</button>
+      <button type="button" class="dn-btn dn-main" id="check" data-t="w.check" hidden>Check</button>
+      <button type="button" class="dn-btn dn-quiet" id="again" data-t="w.show" hidden>Show the words again</button>
+      <button type="button" class="dn-btn dn-quiet" id="copy" data-t="w.copy">Copy the words</button>
+      <button type="button" class="dn-btn dn-quiet" id="sheet" data-t="w.sheet">Print or save as PDF</button>
+      <button type="button" class="dn-btn dn-quiet" id="skip" data-t="w.skip">Skip</button>
+    </div>
+  </section>
+
+  <section class="r-step" id="s-measure" hidden>
+    <h1 class="dn-h2" data-t="m.t">Getting to know this computer</h1>
+    <p class="dn-lead" data-t="m.s">Nothing leaves it. These measures decide what it can hold.</p>
+    <svg class="r-link" viewBox="0 0 220 110" aria-hidden="true"><rect class="r-link-track" x="10" y="10" width="200" height="90" rx="45" pathLength="100"/><rect class="r-link-fill" id="link-fill" x="10" y="10" width="200" height="90" rx="45" pathLength="100"/></svg>
+    <div class="r-rows">
+      <div class="dn-setting"><b data-t="m.1">Graphics card</b><span class="dn-ctl"><span class="dn-label" id="m-card"></span></span></div>
+      <div class="dn-setting"><b data-t="m.2">Memory</b><span class="dn-ctl"><span class="dn-label" id="m-memory"></span></span></div>
+      <div class="dn-setting"><b data-t="m.3">Disk</b><span class="dn-ctl"><span class="dn-label" id="m-disk"></span></span></div>
+      <div class="dn-setting"><b data-t="m.4">Internet line</b><span class="dn-ctl"><span class="dn-label" id="m-line"></span></span></div>
+    </div>
+    <div><button type="button" class="dn-btn dn-main" id="measured" data-t="m.go" hidden>Continue</button></div>
+  </section>
+
+  <section class="r-step" id="s-ready" hidden>
+    <dn-chain id="mine" links="1" r="26"></dn-chain>
+    <h1 class="dn-h2" data-t="r.t">This computer is ready</h1>
+    <p class="dn-lead" id="ready-line"></p>
+    <p class="dn-hint" data-t="r.later"></p>
+    <div class="r-report">
+      <div class="r-rep"><label class="dn-switch"><input type="checkbox" role="switch" id="rep-on" checked><span class="dn-track"></span></label><div class="r-rep-text"><p class="dn-hint"><b data-t="q.rep">Send problem reports.</b> <span data-t="q.reps"></span></p><button type="button" class="r-exlink" id="rep-ex" aria-expanded="false" aria-controls="rep-example" data-t="q.ex">See an example</button></div></div>
+      <pre class="r-example" id="rep-example" hidden></pre>
+    </div>
+    <div><button type="button" class="dn-btn dn-main" id="open" data-t="r.open">Open DeepNile</button></div>
+  </section>
+</main>
+<!-- the recovery sheet (docs/program-spec.md 32): one A4 page in the day colours, printed alone; filled only while
+     the words are on the screen -->
+<article class="r-sheet dn-always-day" id="sheet-page" aria-hidden="true">
+  <header class="s-head"><img class="s-logo" id="sh-logo" alt="DeepNile"><span class="s-kind" data-t="s.kind">Recovery sheet</span></header>
+  <h1 class="s-title" data-t="s.t">Your recovery words</h1>
+  <p class="s-date" id="sh-date"></p>
+  <ol class="s-words" id="sh-words"></ol>
+  <section class="s-safe">
+    <h2 data-t="s.safe">Keep it safe</h2>
+    <ul class="s-lines">
+      <li data-t="s.l1"></li>
+      <li data-t="s.l2"></li>
+      <li data-t="s.l3"></li>
+      <li data-t="s.l4"></li>
+    </ul>
+  </section>
+  <p class="s-foot" data-t="s.foot"></p>
+</article>
+<script src="../kit/brand.js"></script>
+<script src="../kit/kit.js"></script>
+<script src="../shell/bridge.js"></script>
+<script src="../shell/frame.js"></script>
+<script src="../main/words.js"></script>
+<script src="../main/pair.js"></script>
+<script src="firstrun.js"></script>
+</body>
+</html>

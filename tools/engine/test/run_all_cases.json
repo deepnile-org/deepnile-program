@@ -1,0 +1,1087 @@
+{
+ "spec": "docs/program-spec.md 101 (plan 10.16, round P100): the closed list run_all.py runs; kept up to date with the suites, never left behind",
+ "suite_dirs": ["tools/engine/test", "tools/installer/test", "tools/release", "tools/app/test"],
+ "not_automatic_files": {
+  "tools/engine/test/test_pair_real.py": "a real mt-node on this computer's network, by hand (tests owed row 322)",
+  "tools/engine/test/test_pair_homes.py": "the own pairing between the two homes, one side on each computer, by hand (program-spec 110, tests owed 321)",
+  "tools/engine/test/test_tpm_real.sh": "a machine with a real TPM 2.0, the lab's dn-gnome, by hand (program-spec 102.6)",
+  "tools/app/test/test_desk_real.py": "the lab's Hyper-V desktops (dn-gnome, dn-kde, dn-mint, dn-pop), run by round from Windows (program-spec 104)",
+  "tools/app/test/test_shell_mac.py": "the Mac's frame on the Mac's own screen, through mac-prog.sh (P104; macOS may ask for a click by hand)"
+ },
+ "by_hand": [
+  {
+   "system": "macos",
+   "what": "the Mac's frame (SHM cases: test_shell_mac.py, on the Mac's own screen)",
+   "why": "by hand, tools/app/shell/mac/mac_notes.md"
+  },
+  {
+   "system": "macos",
+   "what": "ID16K, the Keychain's own case (test_identity.py ID16K)",
+   "why": "the owner's desktop session and his login keychain: mac-prog.sh's word keychain (program-spec 129, P131)"
+  },
+  {
+   "system": "linux",
+   "what": "SH6 and SH10, and GNOME's and KDE's Wayland cases",
+   "why": "a real Linux desktop (E.18)"
+  },
+  {
+   "system": "linux",
+   "what": "GNOME Software's and Discover's install, update and removal of the packages",
+   "why": "a real desktop (99.11, E.18 (c))"
+  },
+  {
+   "system": "all",
+   "what": "CC2's real attempt from a second account",
+   "why": "a second person's account"
+  },
+  {
+   "system": "all",
+   "what": "UP25's request to the real update server",
+   "why": "by hand, when the server is up"
+  }
+ ],
+ "systems": {
+  "windows": {
+   "needs": ["engine", "shell"],
+   "units": [
+    {
+     "id": "engine",
+     "file": "tools/engine/test/test_engine.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["EN1", "EN6", "EN7", "EN8", "EN15", "EN17", "EN18", "EN19", "EN20"]
+    },
+    {
+     "id": "channel",
+     "file": "tools/engine/test/test_channel.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"]
+    },
+    {
+     "id": "children",
+     "file": "tools/engine/test/test_children.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CT2", "CT3", "CT5", "CT7", "CT8", "CT9"]
+    },
+    {
+     "id": "first",
+     "file": "tools/engine/test/test_first.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["FR8", "FR9", "ID1", "FR10"]
+    },
+    {
+     "id": "history",
+     "file": "tools/engine/test/test_history.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["HI3", "HI4", "HI7", "HI8", "HI9", "HI10", "HI11"]
+    },
+    {
+     "id": "identity",
+     "file": "tools/engine/test/test_identity.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["ID2", "ID3", "ID4", "ID9", "ID10", "ID11", "ID12", "ID13", "ID14", "ID15", "ID16"]
+    },
+    {
+     "id": "logs",
+     "file": "tools/engine/test/test_logs.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["LG2", "LG3", "LG4", "LG5"]
+    },
+    {
+     "id": "reports",
+     "file": "tools/engine/test/test_reports.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["PR1", "PR2", "PR3", "PR4", "PR5", "PR6", "PR7", "PR8", "PR9", "PR10", "PR11", "PR12", "PR13", "PR14"]
+    },
+    {
+     "id": "share",
+     "file": "tools/engine/test/test_share.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SP1", "SP2", "SP3", "SP4", "SP7", "SP11", "SP12", "SP13", "SP14", "SP15", "SP16", "SP17", "SP18"]
+    },
+    {
+     "id": "start",
+     "file": "tools/engine/test/test_start.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3"],
+     "excluded": {
+      "AS4": "the start at sign-in entry of Linux and the Mac"
+     }
+    },
+    {
+     "id": "profile",
+     "file": "tools/engine/test/test_profile.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44", "RP24"],
+     "ten": {
+      "RP18": "a wall-clock wait under load (WSL)",
+      "RP23": "the node's restart against its member's door (E.16 (i))"
+     }
+    },
+    {
+     "id": "ask",
+     "file": "tools/engine/test/test_ask.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "ten": {
+      "AS11": "a Python start under load",
+      "AS32": "counted after ten passes when written"
+     }
+    },
+    {
+     "id": "pair",
+     "file": "tools/engine/test/test_pair.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP6", "DP7", "DP8", "DP9", "DP10", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17", "DP18", "DP19", "DP20"]
+    },
+    {
+     "id": "fetch",
+     "file": "tools/engine/test/test_fetch_cpp.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14"],
+     "excluded": {
+      "DF11a": "the Mac's half of DF11"
+     }
+    },
+    {
+     "id": "models",
+     "file": "tools/engine/test/test_models.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD16", "MD17", "MD18", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD30", "MD31", "MD32", "MD33", "MD34", "MD35", "MD36"]
+    },
+    {
+     "id": "update",
+     "file": "tools/engine/test/test_update.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["UP1", "UP2", "UP3", "UP4", "UP5", "UP6", "UP7", "UP8", "UP9", "UP10", "UP11", "UP12", "UP13", "UP14", "UP15", "UP16", "UP18", "UP19", "UP20", "UP21", "UP22", "UP23", "UP24", "UP25", "UP26", "UP27", "UP28"],
+     "excluded": {
+      "UP29": "Windows refuses a connect to a full queue on its loopback after about 2 s, as a closed port's: no connect hangs there without a change to the system (P102d)"
+     }
+    },
+    {
+     "id": "check",
+     "file": "tools/engine/test/test_check.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["IC1", "IC2", "IC3", "IC4", "IC5", "IC6", "IC7", "IC8", "IC9", "IC10", "IC11", "IC12", "IC13", "IC14", "IC15", "IC16", "IC17", "IC18", "IC19", "IC21"],
+     "not_run": ["IC20"],
+     "excluded": {
+      "IC20": "the Mac's bundle (said NOT RUN here)"
+     }
+    },
+    {
+     "id": "syspkg-engine",
+     "file": "tools/installer/test/test_syspkg.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SY14", "SY15", "SY16"],
+     "ten": {
+      "SY15": "the halt: a child that ended stays down (P99)",
+      "SY16": "the folder's watch (P99)"
+     },
+     "excluded": {
+      "SY1": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY2": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY3": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY4": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY5": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY6": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY7": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY8": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY9": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY10": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY11": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY12": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY13": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY17": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "LB2": "OpenSSL in three distributions (the Linux list's syspkg unit)",
+      "LB3": "a Linux mount namespace (the Linux list's syspkg unit)",
+      "SB6": "the .deb's AppArmor profile, in WSL's Ubuntu (the Linux list's syspkg unit)"
+     },
+     "args": ["SY14", "SY15", "SY16"]
+    },
+    {
+     "id": "install",
+     "file": "tools/installer/test/test_install.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["IN1", "IN2", "IN6", "IN8", "IN9", "IN10", "IN11", "IN12", "IN13", "IN14", "IN15", "IN16", "IN17", "IN18", "IN19", "IN20", "IN21", "IN22", "IN23", "IN24", "IN25"]
+    },
+    {
+     "id": "stage",
+     "file": "tools/installer/test/test_stage.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 42,
+     "not_run": ["ST7"]
+    },
+    {
+     "id": "kinds",
+     "file": "tools/release/test_kinds.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 25
+    },
+    {
+     "id": "release",
+     "file": "tools/release/test_release.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "release-update",
+     "file": "tools/release/test_update.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 900,
+     "checks": 6
+    },
+    {
+     "id": "units",
+     "file": "tools/release/test_units.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 10
+    },
+    {
+     "id": "measure-ask",
+     "file": "tools/release/test_measure_ask.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 15
+    },
+    {
+     "id": "advance",
+     "file": "tools/release/test_advance.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "release-kit",
+     "file": "tools/release/test_kit.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CE1", "CE2", "CE3", "CE4", "CE5", "CE6", "CE7"]
+    },
+    {
+     "id": "shell",
+     "file": "tools/app/test/test_shell.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH6", "SH7", "SH8", "SH9", "SH10", "SH11", "SH12", "SH13", "SH14", "SH15", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH22", "SH23", "SH24", "SH25", "SH26", "SH27", "SH28"],
+     "ten": {
+      "SH6": "a warm start under one second"
+     }
+    },
+    {
+     "id": "main",
+     "file": "tools/app/test/test_main.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["MW1", "MW2", "MW3", "MW4", "MW5", "MW6", "MW7", "MW8", "MW9", "MW10", "MW11", "MW12", "MW13", "MW14", "MW15", "MW16", "MW17", "MW18", "MW19", "MW20", "MW21", "MW22", "MW23", "MW24", "MW25"]
+    },
+    {
+     "id": "firstrun",
+     "file": "tools/app/test/test_firstrun.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["FR11", "FR12", "FR13", "FR14", "FR15", "FR16", "FR17", "FR18", "FR19", "FR20"]
+    },
+    {
+     "id": "talk",
+     "file": "tools/app/test/test_talk.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["CW1", "CW2", "CW3", "CW4", "CW5", "CW6", "CW7", "CW8", "CW9", "CW10", "CW11", "CW12", "CW13", "CW14", "CW15", "CW16", "CW17", "CW18", "CW19", "CW20", "CW21", "CW22", "CW23"]
+    },
+    {
+     "id": "pair-ui",
+     "file": "tools/app/test/test_pair_ui.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["PU1", "PU2", "PU3", "PU4", "PU5", "PU6", "PU7", "PU8"]
+    },
+    {
+     "id": "app-kit",
+     "file": "tools/app/test/test_kit.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["KT1", "KT2", "KT3", "KT4", "KT5", "KT6", "KT7", "KT8", "KT9", "KT10", "KT11", "KT12", "KT13", "KT14"]
+    },
+    {
+     "id": "run-all",
+     "file": "tools/engine/test/test_run_all.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1800,
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA11", "RA12"]
+    }
+   ]
+  },
+  "linux": {
+   "needs": [],
+   "distributions": {
+    "main": "Ubuntu-24.04",
+    "fedora": "FedoraLinux-45",
+    "arch": "archlinux"
+   },
+   "user": "dn",
+   "units": [
+    {
+     "id": "build",
+     "file": "tools/engine/build-linux.sh",
+     "how": "build",
+     "py": "venv",
+     "limit": 1200
+    },
+    {
+     "id": "engine",
+     "file": "tools/engine/test/test_engine.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["EN1", "EN6", "EN7", "EN8", "EN15", "EN17", "EN18", "EN19", "EN20"],
+     "keys": "file",
+     "suite": "engine"
+    },
+    {
+     "id": "channel",
+     "file": "tools/engine/test/test_channel.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "keys": "file",
+     "suite": "channel"
+    },
+    {
+     "id": "children",
+     "file": "tools/engine/test/test_children.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CT2", "CT3", "CT5", "CT7", "CT8", "CT9"],
+     "keys": "file",
+     "suite": "children"
+    },
+    {
+     "id": "first",
+     "file": "tools/engine/test/test_first.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["FR8", "FR9", "ID1", "FR10"],
+     "keys": "file",
+     "suite": "first"
+    },
+    {
+     "id": "history",
+     "file": "tools/engine/test/test_history.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["HI3", "HI4", "HI7", "HI8", "HI9", "HI10", "HI11"],
+     "keys": "file",
+     "suite": "history"
+    },
+    {
+     "id": "identity",
+     "file": "tools/engine/test/test_identity.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["ID2", "ID3", "ID4", "ID9", "ID10", "ID11", "ID12", "ID13", "ID14", "ID15", "ID16"],
+     "keys": "file",
+     "suite": "identity"
+    },
+    {
+     "id": "logs",
+     "file": "tools/engine/test/test_logs.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["LG2", "LG3", "LG4", "LG5"],
+     "keys": "file",
+     "suite": "logs"
+    },
+    {
+     "id": "reports",
+     "file": "tools/engine/test/test_reports.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["PR1", "PR2", "PR3", "PR4", "PR5", "PR6", "PR7", "PR8", "PR9", "PR10", "PR11", "PR12", "PR13", "PR14"],
+     "keys": "file",
+     "suite": "reports"
+    },
+    {
+     "id": "share",
+     "file": "tools/engine/test/test_share.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SP1", "SP2", "SP3", "SP4", "SP7", "SP11", "SP12", "SP13", "SP14", "SP15", "SP16", "SP17", "SP18"],
+     "keys": "file",
+     "suite": "share"
+    },
+    {
+     "id": "start",
+     "file": "tools/engine/test/test_start.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3", "AS4"],
+     "keys": "file",
+     "suite": "start"
+    },
+    {
+     "id": "profile",
+     "file": "tools/engine/test/test_profile.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44"],
+     "ten": {
+      "RP18": "a wall-clock wait under load (WSL)",
+      "RP23": "the node's restart against its member's door (E.16 (i))"
+     },
+     "excluded": {
+      "RP24": "Windows' own case"
+     },
+     "keys": "file",
+     "suite": "profile"
+    },
+    {
+     "id": "ask",
+     "file": "tools/engine/test/test_ask.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "ten": {
+      "AS11": "a Python start under load",
+      "AS32": "counted after ten passes when written"
+     },
+     "keys": "file",
+     "suite": "ask"
+    },
+    {
+     "id": "pair",
+     "file": "tools/engine/test/test_pair.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP6", "DP7", "DP8", "DP9", "DP10", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17", "DP18", "DP19", "DP20"],
+     "keys": "file",
+     "suite": "pair"
+    },
+    {
+     "id": "desktop",
+     "file": "tools/engine/test/test_desktop.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DK1", "DK2", "DK3", "DK4", "DK5", "DK6", "DK7", "DK8", "DK9", "DK10", "DK11", "DK12", "DK13"],
+     "keys": "file",
+     "suite": "desktop"
+    },
+    {
+     "id": "fetch",
+     "file": "tools/engine/test/test_fetch_cpp.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14"],
+     "excluded": {
+      "DF11a": "the Mac's half of DF11"
+     },
+     "keys": "file",
+     "suite": "fetch"
+    },
+    {
+     "id": "models",
+     "file": "tools/engine/test/test_models.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"],
+     "keys": "file",
+     "suite": "models",
+     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"]
+    },
+    {
+     "id": "models-window",
+     "file": "tools/engine/test/test_models.py",
+     "how": "shell",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["MD16", "MD18", "MD30", "MD34", "MD36"],
+     "env": {
+      "DN_SUITE": "models"
+     },
+     "args": ["MD16", "MD18", "MD30", "MD34", "MD36"]
+    },
+    {
+     "id": "update",
+     "file": "tools/engine/test/test_update.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["UP1", "UP2", "UP3", "UP4", "UP5", "UP6", "UP7", "UP8", "UP9", "UP10", "UP11", "UP12", "UP13", "UP16", "UP18", "UP19", "UP22", "UP23", "UP24", "UP25", "UP29"],
+     "ten": {
+      "UP29": "a hanging connect, timed against the engine's bounds (P102)"
+     },
+     "excluded": {
+      "UP14": "the Windows Installer (Linux's IL13, the Mac's IM cases)",
+      "UP15": "the Windows Installer (Linux's IL14)",
+      "UP28": "the Windows Installer",
+      "UP20": "the Windows frame (Linux's IL15)",
+      "UP21": "a Windows frame's window",
+      "UP26": "the Windows frame",
+      "UP27": "the Windows frame"
+     },
+     "keys": "file",
+     "suite": "update"
+    },
+    {
+     "id": "check",
+     "file": "tools/engine/test/test_check.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["IC1", "IC2", "IC3", "IC4", "IC5", "IC6", "IC7", "IC8", "IC9", "IC10", "IC11", "IC12", "IC13", "IC14", "IC15", "IC16", "IC17", "IC18", "IC19", "IC21"],
+     "not_run": ["IC20"],
+     "excluded": {
+      "IC20": "the Mac's bundle (said NOT RUN here)"
+     },
+     "keys": "file",
+     "suite": "check"
+    },
+    {
+     "id": "engine-keyring",
+     "file": "tools/engine/test/test_engine.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["EN1", "EN6", "EN7", "EN8", "EN15", "EN17", "EN18", "EN19", "EN20"],
+     "keys": "keyring",
+     "suite": "engine"
+    },
+    {
+     "id": "channel-keyring",
+     "file": "tools/engine/test/test_channel.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "keys": "keyring",
+     "suite": "channel"
+    },
+    {
+     "id": "history-keyring",
+     "file": "tools/engine/test/test_history.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["HI3", "HI4", "HI7", "HI8", "HI9", "HI10", "HI11"],
+     "keys": "keyring",
+     "suite": "history"
+    },
+    {
+     "id": "identity-keyring",
+     "file": "tools/engine/test/test_identity.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["ID2", "ID3", "ID4", "ID9", "ID10", "ID11", "ID12", "ID13", "ID14", "ID15", "ID16"],
+     "keys": "keyring",
+     "suite": "identity"
+    },
+    {
+     "id": "logs-keyring",
+     "file": "tools/engine/test/test_logs.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["LG2", "LG3", "LG4", "LG5"],
+     "keys": "keyring",
+     "suite": "logs"
+    },
+    {
+     "id": "reports-keyring",
+     "file": "tools/engine/test/test_reports.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["PR1", "PR2", "PR3", "PR4", "PR5", "PR6", "PR7", "PR8", "PR9", "PR10", "PR11", "PR12", "PR13", "PR14"],
+     "keys": "keyring",
+     "suite": "reports"
+    },
+    {
+     "id": "os-linux",
+     "file": "tools/engine/test/test_os_linux.sh",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "cases": ["OS1", "OS2", "OS3", "OS4", "OS5", "OS6", "OS7", "OS8", "OS9", "OS10", "OS11", "OS12", "OS13", "OS14", "OS15", "OS16", "OS17", "OS18"]
+    },
+    {
+     "id": "tpm-linux",
+     "file": "tools/engine/test/test_tpm_linux.sh",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "cases": ["TP1", "TP2", "TP3", "TP4", "TP5", "TP6", "TP7", "TP8", "TP9", "TP10"]
+    },
+    {
+     "id": "syspkg-engine",
+     "file": "tools/installer/test/test_syspkg.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SY14", "SY15", "SY16"],
+     "ten": {
+      "SY15": "the halt: a child that ended stays down (P99)",
+      "SY16": "the folder's watch (P99)"
+     },
+     "excluded": {
+      "SY1": "the syspkg unit",
+      "SY2": "the syspkg unit",
+      "SY3": "the syspkg unit",
+      "SY4": "the syspkg unit",
+      "SY5": "the syspkg unit",
+      "SY6": "the syspkg unit",
+      "SY7": "the syspkg unit",
+      "SY8": "the syspkg unit",
+      "SY9": "the syspkg unit",
+      "SY10": "the syspkg unit",
+      "SY11": "the syspkg unit",
+      "SY12": "the syspkg unit",
+      "SY13": "the syspkg unit",
+      "SY17": "the syspkg unit",
+      "LB2": "the syspkg unit",
+      "LB3": "the syspkg unit"
+     },
+     "args": ["SY14", "SY15", "SY16"]
+    },
+    {
+     "id": "install",
+     "file": "tools/installer/test/test_install_linux.py",
+     "how": "install",
+     "py": "venv",
+     "limit": 2700,
+     "cases": ["IL1", "IL2", "IL3", "IL4", "IL5", "IL6", "IL7", "IL8", "IL9", "IL10", "IL11", "IL12", "IL13", "IL14", "IL15", "IL16", "IL17", "IL18", "IL19", "IL20", "IL21", "IL22", "IL23", "IL24", "IL25", "IL26", "IL27", "SB5"]
+    },
+    {
+     "id": "shell",
+     "file": "tools/app/test/test_shell_linux.py",
+     "how": "shell",
+     "py": "venv",
+     "limit": 2700,
+     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH7", "SH8", "SH9", "SH14", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH26", "SH27", "SH28", "SHL1", "SHL2", "SHL3", "SHL4", "SHL5", "SHL6", "SHL7", "SHL8", "SHL9", "SHL10", "SHL11", "SHL12", "SHL13", "SHL14", "SHL15", "SHL16", "SHL17", "SHL18", "SHL19", "SHL20", "SHL21", "SHL22", "SB1", "SB2", "SB3", "SB4", "SB6"],
+     "ten": {
+      "SH8": "a five-second wait",
+      "SH14": "300 ms"
+     }
+    },
+    {
+     "id": "syspkg",
+     "file": "tools/installer/test/test_syspkg.py",
+     "how": "syspkg",
+     "py": "venv",
+     "limit": 7200,
+     "cases": ["ubuntu-dn:SY1", "ubuntu-dn:SY3", "ubuntu-dn:SY17", "ubuntu-dn:LB2", "fedora-dn:SY2", "fedora-dn:SY4", "fedora-dn:LB2", "fedora-dn:SY14", "arch-dn:LB2", "arch-dn:SY14", "ubuntu-root:SY5", "ubuntu-root:SY6", "ubuntu-root:SY7", "ubuntu-root:SY8", "ubuntu-root:SY9", "ubuntu-root:LB3", "fedora-root:SY10", "fedora-root:SY11", "fedora-root:SY12", "fedora-root:SY13", "ubuntu-dn:SB6"],
+     "excluded": {
+      "SY15": "the syspkg-engine unit",
+      "SY16": "the syspkg-engine unit"
+     }
+    },
+    {
+     "id": "stage",
+     "file": "tools/installer/test/test_stage.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 43
+    },
+    {
+     "id": "kinds",
+     "file": "tools/release/test_kinds.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 25
+    },
+    {
+     "id": "release",
+     "file": "tools/release/test_release.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "release-update",
+     "file": "tools/release/test_update.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 900,
+     "checks": 6
+    },
+    {
+     "id": "measure-ask",
+     "file": "tools/release/test_measure_ask.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 15
+    },
+    {
+     "id": "advance",
+     "file": "tools/release/test_advance.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "run-all",
+     "file": "tools/engine/test/test_run_all.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1800,
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12"],
+     "not_run": ["RA11"],
+     "excluded": {
+      "RA11": "Windows' own case (said NOT RUN here)"
+     }
+    }
+   ]
+  },
+  "macos": {
+   "needs": [],
+   "units": [
+    {
+     "id": "build",
+     "file": "tools/engine/build-mac.sh",
+     "how": "build",
+     "py": "venv",
+     "limit": 1800
+    },
+    {
+     "id": "engine",
+     "file": "tools/engine/test/test_engine.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["EN1", "EN6", "EN7", "EN8", "EN15", "EN17", "EN18", "EN19", "EN20"],
+     "suite": "engine"
+    },
+    {
+     "id": "channel",
+     "file": "tools/engine/test/test_channel.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "suite": "channel"
+    },
+    {
+     "id": "children",
+     "file": "tools/engine/test/test_children.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["CT2", "CT3", "CT5", "CT7", "CT8", "CT9"],
+     "suite": "children"
+    },
+    {
+     "id": "first",
+     "file": "tools/engine/test/test_first.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["FR8", "FR9", "ID1", "FR10"],
+     "suite": "first"
+    },
+    {
+     "id": "history",
+     "file": "tools/engine/test/test_history.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["HI3", "HI4", "HI7", "HI8", "HI9", "HI10", "HI11"],
+     "suite": "history"
+    },
+    {
+     "id": "identity",
+     "file": "tools/engine/test/test_identity.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["ID2", "ID3", "ID4", "ID9", "ID10", "ID11", "ID12", "ID13", "ID14", "ID15", "ID16"],
+     "suite": "identity"
+    },
+    {
+     "id": "logs",
+     "file": "tools/engine/test/test_logs.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["LG2", "LG3", "LG4", "LG5"],
+     "suite": "logs"
+    },
+    {
+     "id": "reports",
+     "file": "tools/engine/test/test_reports.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["PR1", "PR2", "PR3", "PR4", "PR5", "PR6", "PR7", "PR8", "PR9", "PR10", "PR11", "PR12", "PR13", "PR14"],
+     "suite": "reports"
+    },
+    {
+     "id": "share",
+     "file": "tools/engine/test/test_share.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SP1", "SP2", "SP3", "SP4", "SP7", "SP11", "SP12", "SP13", "SP14", "SP15", "SP16", "SP17", "SP18"],
+     "suite": "share"
+    },
+    {
+     "id": "start",
+     "file": "tools/engine/test/test_start.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3", "AS4"],
+     "suite": "start"
+    },
+    {
+     "id": "profile",
+     "file": "tools/engine/test/test_profile.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44"],
+     "ten": {
+      "RP18": "a wall-clock wait under load (WSL)",
+      "RP23": "the node's restart against its member's door (E.16 (i))"
+     },
+     "excluded": {
+      "RP24": "Windows' own case"
+     },
+     "suite": "profile"
+    },
+    {
+     "id": "ask",
+     "file": "tools/engine/test/test_ask.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "ten": {
+      "AS11": "a Python start under load",
+      "AS32": "counted after ten passes when written"
+     },
+     "suite": "ask"
+    },
+    {
+     "id": "pair",
+     "file": "tools/engine/test/test_pair.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP6", "DP7", "DP8", "DP9", "DP10", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17", "DP18", "DP19", "DP20"],
+     "suite": "pair"
+    },
+    {
+     "id": "fetch",
+     "file": "tools/engine/test/test_fetch_cpp.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF12", "DF13", "DF14", "DF11a"],
+     "not_run": ["DF11b"],
+     "excluded": {
+      "DF11": "127.0.0.2: the Mac's loopback does not hold it (DF11a, DF11b)"
+     },
+     "suite": "fetch"
+    },
+    {
+     "id": "models",
+     "file": "tools/engine/test/test_models.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"],
+     "excluded": {
+      "MD16": "the Windows frame's window",
+      "MD18": "the Windows frame's window",
+      "MD30": "the Windows frame's window",
+      "MD34": "the Windows frame's window",
+      "MD36": "the Windows frame's window"
+     },
+     "suite": "models",
+     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"]
+    },
+    {
+     "id": "update",
+     "file": "tools/engine/test/test_update.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["UP1", "UP2", "UP3", "UP4", "UP5", "UP6", "UP7", "UP8", "UP9", "UP10", "UP11", "UP12", "UP13", "UP16", "UP18", "UP19", "UP22", "UP23", "UP24", "UP25", "UP29"],
+     "ten": {
+      "UP29": "a hanging connect, timed against the engine's bounds (P102)"
+     },
+     "excluded": {
+      "UP14": "the Windows Installer (Linux's IL13, the Mac's IM cases)",
+      "UP15": "the Windows Installer (Linux's IL14)",
+      "UP28": "the Windows Installer",
+      "UP20": "the Windows frame (Linux's IL15)",
+      "UP21": "a Windows frame's window",
+      "UP26": "the Windows frame",
+      "UP27": "the Windows frame"
+     },
+     "suite": "update"
+    },
+    {
+     "id": "check",
+     "file": "tools/engine/test/test_check.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["IC1", "IC2", "IC3", "IC4", "IC5", "IC6", "IC7", "IC8", "IC9", "IC10", "IC11", "IC12", "IC13", "IC14", "IC15", "IC16", "IC17", "IC18", "IC19", "IC20", "IC21"],
+     "ten": {
+      "IC20": "a repair's download (P98)",
+      "IC21": "a repair's download (P98)"
+     },
+     "suite": "check"
+    },
+    {
+     "id": "install",
+     "file": "tools/installer/test/test_install_mac.py",
+     "how": "install",
+     "py": "venv",
+     "limit": 2700,
+     "cases": ["IM1", "IM2", "IM3", "IM4", "IM5", "IM6", "IM7", "IM8", "IM9", "IM10", "SS1", "IM13"],
+     "excluded": {
+      "IM11": "run only when named, by mac-prog.sh's word asuser as the standard account dntest (program-spec 118)",
+      "IM12": "run only when named, by mac-prog.sh's word asuser as the standard account dntest (program-spec 118)"
+     }
+    },
+    {
+     "id": "stage",
+     "file": "tools/installer/test/test_stage.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 43
+    },
+    {
+     "id": "kinds",
+     "file": "tools/release/test_kinds.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 25
+    },
+    {
+     "id": "release",
+     "file": "tools/release/test_release.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "release-update",
+     "file": "tools/release/test_update.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 900,
+     "checks": 6
+    },
+    {
+     "id": "measure-ask",
+     "file": "tools/release/test_measure_ask.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1200,
+     "checks": 15
+    },
+    {
+     "id": "advance",
+     "file": "tools/release/test_advance.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "checks": 7
+    },
+    {
+     "id": "run-all",
+     "file": "tools/engine/test/test_run_all.py",
+     "how": "py",
+     "py": "plain",
+     "limit": 1800,
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12"],
+     "not_run": ["RA11"],
+     "excluded": {
+      "RA11": "Windows' own case (said NOT RUN here)"
+     }
+    }
+   ]
+  }
+ }
+}

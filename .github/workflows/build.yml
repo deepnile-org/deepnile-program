@@ -1,0 +1,51 @@
+# The program's build on GitHub: every binary made from the checked-in source by GitHub's own runner (what free
+# signing for open source asks for), the engine's self-test and its suites run.
+# Every action is pinned to the commit of its release (a moved tag cannot change what runs).
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: The WebView2 SDK (its files' hashes are checked by the frame's build)
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.3719.77 -OutputDirectory packages
+      - name: The engine
+        shell: pwsh
+        run: tools\engine\build-msvc.ps1 -Name ci
+      - name: The window's frame
+        shell: pwsh
+        run: tools\app\shell\win\build-msvc.ps1 -Name ci -Sdk "$PWD\packages\Microsoft.Web.WebView2.1.0.3719.77"
+      - name: The installer
+        shell: pwsh
+        run: tools\installer\windows\build.ps1 -Shell ci -Engine ci
+      - name: The engine's self-test
+        shell: pwsh
+        run: tools\engine\out\dn-engine-ci.exe --selftest
+      - name: The engine's suites
+        shell: pwsh
+        env:
+          DN_ENGINE: ${{ github.workspace }}\tools\engine\out\dn-engine-ci.exe
+        run: |
+          foreach ($s in "channel", "engine", "children", "share", "logs", "first", "identity", "history", "start", "reports") {
+            python "tools\engine\test\test_$s.py"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: deepnile-windows
+          path: |
+            tools/installer/windows/out/*.msi
+            tools/installer/windows/out/*.exe

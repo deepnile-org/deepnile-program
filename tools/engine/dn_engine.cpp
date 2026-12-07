@@ -1,0 +1,2830 @@
+// dn-engine: the DeepNile program's background engine, its core on Windows (round P2; docs/program-spec.md 2-5 and
+// 24; docs/runner-spec.md 3-6 and 11). One a user. It holds the data folder's lock, opens the private channel (a
+// named pipe for this user alone, with a token), keeps the log, the settings and the state, and supervises its
+// children: each in a job object that dies with the engine, restarted by the runner's rules, stopped by Ctrl+Break
+// then killed after 10 s. It opens no TCP port (P-I40).
+//
+//   dn-engine [--data DIR] [--children FILE] [--test [--time-scale F] [--log-cap-mb N]]
+//   dn-engine --selftest
+//
+// Exit codes: 0 a clean stop; 2 another engine holds the lock; 4 the channel's name is taken (F04); 5 the data
+// folder cannot be used; 1 anything else.
+#include <algorithm>
+#include <cctype>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "json.h"
+#include "os.h"                 // the seam to the system (section 51)
+#include "der.h"                // the public keys' DER, read where the system takes the key itself (74)
+#include "../mt-dir/mt-card.h"   // the network's own owner messages and key loader (directory-spec 3b), read as they are
+#include "bip39_words.h"          // made by build-msvc.ps1 from data\bip39-english.txt, its SHA-256 checked (section 30)
+#include "history.h"              // the history's store (sections 13 and 34), shared with the suite's histcheck
+#include "histseal.h"             // the history key sealed for a device's link key (section 94.2, P84)
+
+using dn::J;
+using std::string;
+using Path = dnos::Path;
+
+static const char* VERSION = "0.1.90";
+static const char* ROUND = "P129";
+static const int MAJOR = 1, MINOR = 0;
+static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
+static const int MAX_CLIENTS = 8;            // 4.2
+static const size_t EVENT_QUEUE = 1024;      // 4.2: then one `lost` event
+
+// ---------------------------------------------------------------- small helpers
+
+static Path W(const string& s) { return dnos::from_utf8(s); }   // a path from UTF-8 (os.h, 51)
+static string U(const Path& p) { return dnos::to_utf8(p); }
+static uint64_t mono_ms() { return dnos::mono_ms(); }
+static double unix_now() { return dnos::unix_now(); }   // os.h (51, step 5b)
+static string iso_now() {
+    dnos::Utc t = dnos::utc_parts(unix_now());
+    char b[96];   // room for any int in every field (g++'s -Wformat-truncation, 51 step 5b)
+    snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", t.year, t.month, t.day, t.hour, t.minute, t.second, t.ms);
+    return b;
+}
+static string day_now() { dnos::Utc t = dnos::utc_parts(unix_now()); char b[96]; snprintf(b, sizeof b, "%04d-%02d-%02d", t.year, t.month, t.day); return b; }
+static string hex(const unsigned char* p, size_t n) { static const char* h = "0123456789abcdef"; string s; for (size_t i = 0; i < n; i++) { s += h[p[i] >> 4]; s += h[p[i] & 15]; } return s; }
+static bool random_bytes(unsigned char* p, size_t n) { return dnos::random(p, n); }   // os.h (program-spec 51)
+static string sha256_hex(const string& data) { return dnos::sha256_hex(data); }
+static bool ct_equal(const string& a, const string& b) {  // 4.1: compared in constant time
+    if (a.size() != b.size()) return false;
+    unsigned char d = 0;
+    for (size_t i = 0; i < a.size(); i++) d |= (unsigned char)(a[i] ^ b[i]);
+    return d == 0;
+}
+static bool read_file(const Path& path, string& out, size_t cap = 64u << 20) { return dnos::read_file(path, out, cap); }   // os.h (51)
+// a temporary file, flushed, then a rename over the old one: the old file stays whole if anything fails (F07)
+static bool write_atomic(const Path& path, const string& data) { return dnos::write_whole(path, data); }
+static string user_sid() { return dnos::user_id(); }   // os.h (51, step 4)
+
+// ---------------------------------------------------------------- masking public addresses (16; log.tail)
+
+static bool v4_public(int a, int b) {
+    if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+    if (a == 100 && b >= 64 && b <= 127) return false;   // shared address space (carrier NAT)
+    if (a == 169 && b == 254) return false;
+    if (a == 172 && b >= 16 && b <= 31) return false;
+    if (a == 192 && b == 168) return false;
+    return true;
+}
+static string stand_in(const string& addr, std::map<string, string>& seen) {
+    auto it = seen.find(addr);
+    if (it != seen.end()) return it->second;
+    string s = "addr-" + std::to_string(seen.size() + 1);
+    seen[addr] = s;
+    return s;
+}
+// every public IPv4 address, and every IPv6 address in 2000::/3, becomes a stand-in the same within one call's map
+static string mask_line(const string& in, std::map<string, string>& seen) {
+    string out;
+    size_t i = 0, n = in.size();
+    auto isw = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_'; };
+    while (i < n) {
+        char c = in[i];
+        bool start = (i == 0 || !isw(in[i - 1]));
+        if (start && ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':')) {
+            // IPv4: four groups of one to three digits
+            size_t j = i; int oct[4]; int k = 0; bool ok = true;
+            for (; k < 4; k++) {
+                size_t s = j; int v = 0;
+                while (j < n && in[j] >= '0' && in[j] <= '9' && j - s < 3) { v = v * 10 + (in[j] - '0'); j++; }
+                if (j == s || v > 255) { ok = false; break; }
+                oct[k] = v;
+                if (k < 3) { if (j < n && in[j] == '.') j++; else { ok = false; break; } }
+            }
+            if (ok && k == 4 && !(j < n && ((in[j] >= '0' && in[j] <= '9') || (in[j] == '.' && j + 1 < n && in[j + 1] >= '0' && in[j + 1] <= '9')))) {
+                string a = in.substr(i, j - i);
+                out += v4_public(oct[0], oct[1]) ? stand_in(a, seen) : a;
+                i = j;
+                continue;
+            }
+            // IPv6: a run of hex digits and colons with at least two colons
+            j = i; int colons = 0;
+            while (j < n && ((in[j] >= '0' && in[j] <= '9') || (in[j] >= 'a' && in[j] <= 'f') || (in[j] >= 'A' && in[j] <= 'F') || in[j] == ':')) { if (in[j] == ':') colons++; j++; }
+            if (colons >= 2 && j - i >= 3) {
+                string a = in.substr(i, j - i);
+                while (!a.empty() && a.back() == ':' && a.size() > 2 && a[a.size() - 2] != ':') a.pop_back();
+                unsigned char x[16];
+                if (dnos::parse_ipv6(a, x)) {   // os.h (51, step 5b)
+                    bool pub = (x[0] & 0xE0) == 0x20;
+                    out += pub ? stand_in(a, seen) : a;
+                    i += a.size();
+                    continue;
+                }
+            }
+        }
+        out += c; i++;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- the engine's settings and the paths
+
+struct Paths { Path data, run, logs; };
+static Paths P;
+static bool g_test = false;
+static double g_scale = 1.0;
+static uint64_t g_log_cap = 200ull << 20;
+static uint64_t scaled(double seconds) { return (uint64_t)std::max(1.0, seconds * 1000.0 * g_scale); }
+
+// ---------------------------------------------------------------- the log (16): written before any client hears
+
+class Log {
+    std::mutex mu;
+    dnos::File f;                             // os.h's open_append (51, step 5b)
+    string day;
+    void open_today() {
+        string d = day_now();
+        if (d == day && f.ok()) return;
+        f.close();
+        day = d;
+        f.open_append(dnos::join(P.logs, W("engine-" + d + ".log")));
+    }
+public:
+    void line(const string& kind, const string& text) {
+        std::lock_guard<std::mutex> g(mu);
+        open_today();
+        string s = iso_now() + " " + kind + " " + text + "\n";
+        if (f.ok()) f.write(s.data(), s.size());
+    }
+    Path today_path() { return dnos::join(P.logs, W("engine-" + day_now() + ".log")); }
+    void close() { std::lock_guard<std::mutex> g(mu); f.close(); }
+};
+static Log LOG;
+// problem reports (reports.inc; docs/problems-spec.md part A): declared here, the faults are found before it is included
+static void report_fault(const string& kind, const string& part, const string& code);
+static string rep_part_of_child(const string& name);
+
+// 16: kept 14 days and at most the cap (200 MB) in all; the oldest go first; a file still open is left
+static bool ends_with(const string& s, const string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; }
+static void rotate_logs() {
+    struct F { Path path; uint64_t size; double t; };
+    std::vector<F> fs;
+    for (auto& e : dnos::list_dir(P.logs))   // os.h (51, step 5b)
+        if (!e.dir && ends_with(U(e.name), ".log")) fs.push_back({dnos::join(P.logs, e.name), e.size, e.mtime});
+    std::sort(fs.begin(), fs.end(), [](const F& a, const F& b) { return a.t < b.t; });
+    double now = unix_now(), age = 14.0 * 24 * 3600;
+    uint64_t total = 0; for (auto& x : fs) total += x.size;
+    int removed = 0;
+    for (auto& x : fs) {
+        bool old = now > x.t && now - x.t > age;
+        if (old || total > g_log_cap) {
+            if (dnos::remove(x.path)) { total -= x.size; removed++; }
+        }
+    }
+    if (removed) LOG.line("LOGS", "removed " + std::to_string(removed) + " old files; " + std::to_string(total >> 10) + " KB kept");
+}
+
+// ---------------------------------------------------------------- the state and the clients
+
+enum class ES { STARTING, READY, DEGRADED, STOPPING };
+static const char* es_name(ES s) { return s == ES::STARTING ? "STARTING" : s == ES::READY ? "READY" : s == ES::DEGRADED ? "DEGRADED" : "STOPPING"; }
+
+struct Client;
+static std::mutex g_mu;                       // the engine's state, the children, the settings, the client list
+static std::condition_variable g_cv;
+static ES g_state = ES::STARTING;
+static string g_since = iso_now();
+static string g_what;                         // what is wrong, when DEGRADED
+static J g_settings = J::obj();               // engine.json
+static J g_first = J::obj();                  // the first run (section 29), kept in state.json
+static std::vector<std::shared_ptr<Client>> g_clients;
+static std::atomic<bool> g_stop{false};
+static string g_token, g_pipe;
+static std::mutex g_stopped_mu;               // the stop is complete (the system's end of session waits on it)
+static std::condition_variable g_stopped_cv;
+static bool g_stopped = false;
+
+struct LegalDoc { const char* id; const char* version; };
+static const LegalDoc LEGAL[] = {{"terms", "0.1"}, {"privacy", "0.1"}, {"aup", "0.1"}};   // drafts (decision 183)
+
+// ---------------------------------------------------------------- the start at sign-in (section 37)
+// our entries: the system's start entries (Windows' Run values in HKCU) whose command starts the frame from the
+// engine's own folder (AS-I1)
+static std::vector<string> start_entries() {   // os.h (51, step 5): this user's entries that start dn-shell from our folder
+    dnos::Path self = dnos::self_path();
+    return dnos::autostart_entries(dnos::join(dnos::parent(self), dnos::frame_name()));   // its name: os.h (M5a)
+}
+static bool start_approved(const string& name) { return dnos::autostart_on(name); }
+static bool start_set(const string& name, bool on) { return dnos::autostart_set(name, on); }
+
+static J prefs_obj() {
+    J p = J::obj();
+    const J* s = g_settings.get("prefs");
+    p.set("language", s ? s->str("language", "en") : "en");
+    p.set("theme", s ? s->str("theme", "system") : "system");
+    // the switch is Windows' own when the entry exists (AS-I2); else what the owner chose is only stored
+    auto es = start_entries();
+    bool on = s ? s->flag("autostart", true) : true;
+    if (!es.empty()) { on = true; for (auto& e : es) if (!start_approved(e)) on = false; }
+    p.set("autostart", on);
+    p.set("autostart_entry", !es.empty());
+    p.set("reports", s ? s->flag("reports", true) : true);   // problems-spec 4: on unless turned off
+    p.set("updates", s && s->str("updates", "auto") == "ask" ? "ask" : "auto");   // section 42.4
+    return p;
+}
+static bool legal_agreed() {
+    const J* a = g_settings.get("legal");
+    if (!a) return false;
+    for (auto& d : LEGAL) if (a->str(d.id) != d.version) return false;
+    return true;
+}
+static bool save_settings(const J& s) { return write_atomic(dnos::join(P.data, DN_T("engine.json")), dn::dump(s) + "\n"); }
+
+// ---------------------------------------------------------------- the children (5.2; runner-spec 3-6, 11)
+
+enum class CS { WAITING, STARTING, UP, STOPPING, BACKOFF, REFUSED, REFUSED_STOPPED, CRASH_LOOP, STOPPED };
+static const char* cs_name(CS s) {
+    switch (s) {
+        case CS::WAITING: return "waiting"; case CS::STARTING: return "starting"; case CS::UP: return "up";
+        case CS::STOPPING: return "stopping"; case CS::BACKOFF: return "backoff"; case CS::REFUSED: return "refused";
+        case CS::REFUSED_STOPPED: return "refused_stopped"; case CS::CRASH_LOOP: return "crash_loop"; default: return "stopped";
+    }
+}
+
+// a child's standard output, read on a thread of its own (section 52, P35): every line to its log; the machine lines
+// (mt-node's "EV1 ") kept for the supervisor, which takes them under g_mu (the thread never takes it)
+struct Feed {
+    std::unique_ptr<dnos::Pipe> pipe;
+    dnos::File log;
+    bool machine = false;
+    bool json = false;                        // part 3: head-serve's events (7z): kept, never written to its log (AS-I3)
+    std::mutex mu;
+    std::deque<string> lines;
+    std::thread t;
+};
+static void feed_run(Feed* f) {
+    string buf; char b[4096]; size_t k = 0;
+    auto line = [&](const string& l) {
+        if (f->json) {   // its output is the channel alone (HS-I1): an event a line, carrying the words; none is logged
+            if (!l.empty() && l[0] == '{') { std::lock_guard<std::mutex> g(f->mu); if (f->lines.size() < 100000) f->lines.push_back(l); }
+            else { string n = "[a line that is not an event: " + std::to_string(l.size()) + " bytes, not written here]\n"; f->log.write(n.data(), n.size()); }
+            return;
+        }
+        f->log.write(l.data(), l.size()); f->log.write("\n", 1);
+        if (f->machine && (l.compare(0, 4, "EV1 ") == 0 || l.compare(0, 7, "PLACES ") == 0)) { std::lock_guard<std::mutex> g(f->mu); if (f->lines.size() < 10000) f->lines.push_back(l); }   // section 66: a member's PLACES line (member-offer-spec 12)
+    };
+    while (f->pipe->read(b, sizeof b, k)) {
+        buf.append(b, k);
+        size_t e;
+        while ((e = buf.find('\n')) != string::npos) { string l = buf.substr(0, e); if (!l.empty() && l.back() == '\r') l.pop_back(); line(l); buf.erase(0, e + 1); }
+        if (buf.size() > (1u << 20)) { line(buf); buf.clear(); }   // a line past 1 MiB: written as it is
+    }
+    if (!buf.empty()) line(buf);
+}
+
+// section 52, part 2: a run this computer holds whole (held.json's runs, section 47), the member's source; models.inc
+// publishes them under g_runs_mu at each write of held.json (a leaf lock: nothing is taken inside it)
+struct HeldRun {
+    string model, name, key;              // key: "<model>-<A>-<B>"
+    int a = 0, b = 0, first = 0, end = 0;  // its units [A, B) and its layers [first, end)
+    int k = 0, s0 = 0, last = 0;          // part 3: its model's template: K units tiling [s0, last) (units-spec 8c)
+    int u = 0;                            // section 72 (UT-E1): its units' layers when all are U wide (the last may be shorter), else 0
+    double positions = 0;                 // part 3: the catalogue's positions (0: not said)
+    Path file;
+    double mb = 0, mem_mb = 0;            // its MB (the common entry and its units), and section 48's memory estimate (x 1.1)
+};
+static std::mutex g_runs_mu;
+static std::vector<HeldRun> g_runs;
+static std::set<string> g_runs_bad;           // section 66 (RM-E2): the keys of runs model.check dropped (a bad file): their members go at once
+// section 79 (CC): a catalogue model's template, for every model with a head entry, so a model of which this computer holds
+// no run can still be asked by the head's own slices; models.inc publishes them beside the runs, under g_runs_mu
+struct RunTmpl { int k = 0, s0 = 0, last = 0, u = 0; double positions = 0; };   // HeldRun's k, s0, last, u and positions
+static std::map<string, RunTmpl> g_tmpls;
+
+// part 3: the engine's end of a head's standard input, written on a thread of its own (AS-I4): a line waits in the
+// queue, never the engine; the pipe is closed by that thread once the queue is empty and the end was asked
+struct HeadIn {
+    std::unique_ptr<dnos::Pipe> pipe;
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<string> q;
+    bool closing = false;
+    std::thread t;
+    void put(const string& l) { { std::lock_guard<std::mutex> g(mu); if (closing) return; q.push_back(l); } cv.notify_all(); }
+    void end() { { std::lock_guard<std::mutex> g(mu); closing = true; } cv.notify_all(); }
+    ~HeadIn() { end(); if (t.joinable()) t.join(); }
+};
+static void head_in_run(HeadIn* w) {
+    for (;;) {
+        string l;
+        {
+            std::unique_lock<std::mutex> g(w->mu);
+            w->cv.wait(g, [w] { return !w->q.empty() || w->closing; });
+            if (w->q.empty()) break;
+            l = std::move(w->q.front()); w->q.pop_front();
+        }
+        if (!w->pipe->write(l.data(), l.size())) break;   // its end closed: the head is gone
+    }
+    w->pipe->close();   // its input's end: 7z's close
+}
+
+struct Child {
+    string name;
+    // section 52 (P35): a child of the release profile (role null: SC-2's --children, a test's)
+    const J* role = nullptr;
+    string role_name, kind = "server", check_kind = "tcp", out = "lines", version, degraded, ctl_token;
+    std::vector<string> env, stop_ops;
+    std::map<string, string> exits;
+    double stop_wait_s = 10;
+    int stop_phase = 0;                       // 1: its own channel asked; 2: the signal sent
+    bool version_seen = false;
+    std::unique_ptr<Feed> feed;
+    Path log_path; size_t log_off = 0;        // its log, and where it ended at this start (an exit 4's line, part 1b)
+    std::future<void> quitting;
+    HeldRun run;                              // part 2: a member's run
+    bool hold = false, retire = false;        // part 2: not started while held (a removal); dropped once stopped
+    bool for_ask = false;                     // section 56 (LA-E1): a member for this computer's asking, not kept
+    bool guard_said = false, file_said = false; uint64_t guard_next = 0; int ngl = 0;
+    J mev = J::obj();                         // part 2: a member's EV1 states (block-layer-spec 8j): counts and states only
+    double place_mb = 0; bool place_said = false; // section 66 (PL-E1): its PLACES line's MB a place (0: not measured)
+    int target = 1, cut = 0;                  // PL-E1: its entry in places_runs before the paging watch's cuts (PW-E1)
+    bool leaving = false; uint64_t leave_end = 0;   // RM-E1: going by notice; stopped at its sessions' 0 or then
+    bool card_restart = false;                // section 67 (CK-E3): started again with the card switch's new values
+    const char* card_why = "the owner's graphics card switch";   // what the restart is for: the switch, or the card's set (97.5a)
+    uint64_t asked_at = 0, ask_loaded_at = 0, gave_at = 0, last_session_at = 0;   // section 70 (LK-E7): an ask, a load on it, a room asked of another
+    bool ask_wait_said = false;
+    string stop_why, stop_which;              // section 69 (NS-E1): mt-node's EV1 stop of this start (port_held, which)
+    std::unique_ptr<HeadIn> in;               // part 3: a head's input (head-serve's ops)
+    std::vector<string> cmd;
+    string cwd, check_host, stop_how = "ctrl-break";
+    int check_port = 0;
+    double start_s = 60;
+    std::set<int> exit_ok;
+    CS st = CS::WAITING;
+    dnos::Proc proc;                          // os.h (51, step 4): the process, its group, its pid
+    uint64_t started = 0, next_start = 0, next_check = 0, stop_deadline = 0;
+    int fails = 0;
+    double backoff = 1;
+    std::deque<uint64_t> starts;              // the crash loop's window
+    bool restart_after_stop = false;
+    J last_exit;
+    std::future<bool> probe;
+    bool probing = false;
+};
+static std::vector<std::unique_ptr<Child>> g_children;
+static int g_udp_port = 0;                    // mt-node's UDP port (section 52): drawn once, kept in state.json
+static std::map<string, int> g_member_ports;  // part 2: each run's door, drawn once and kept in state.json
+static std::vector<double> g_start_rates;     // section 68 (SR-E2): the MB/s of the last three members' starts, kept in state.json
+static std::map<string, string> g_block_ids;  // section 70 (LK-E5): a held run's field 6 ("HEX FIRST LAST WIDTH") by its key, kept in state.json
+static std::map<string, std::vector<string>> g_want_blocks;   // section 72 (CS-E3): a model's head's blocks ("HEX FIRST LAST"), kept in state.json
+static double start_rate() {                  // SR-E2: the slowest kept, or 100 MB/s before any (named)
+    if (g_start_rates.empty()) return 100.0;
+    double r = g_start_rates[0];
+    for (double x : g_start_rates) r = std::min(r, x);
+    return r;
+}
+static string start_rate_said() {
+    return g_start_rates.empty() ? string("100 MB/s, not yet measured")
+                                 : std::to_string((long long)std::llround(start_rate())) + " MB/s, this computer's slowest of its last " + std::to_string(g_start_rates.size()) + " starts";
+}
+static bool g_offer_public = true;
+static std::atomic<bool> g_use_card{true};    // section 67 (CK-E1): the owner's graphics card used; read by the planner too (g_md_mu's side)            // section 56 (LA-E2): what the offer says now (7.4's PRIVATE)
+static Path g_test_runs;                      // part 2: --test-runs FILE (a test's runs as if held)
+static J member_obj(const Child& c);          // profile.inc (section 52, part 2)
+static void members_share(J& n);
+static bool members_any();
+static bool members_guarded();
+static bool members_kept();                   // section 56 (LA-E1)
+static string ask_members_model();           // ask.inc (section 56): the model whose members run for asking
+static bool member_may_start(Child& c);
+static void member_door_held(Child& c);
+static void members_look();
+static J places_runs_now(bool zero, int& least);   // profile.inc (section 66, PL-E1): the offer's places_runs
+static bool paging_cuts();                    // PW-E1: places given back for the system's paging (7.4's MEMORY)
+static void card_switch_changed(bool on);     // section 67 (CK-E3)
+static void card_kick();                      // check.inc (97.5a): the card's set looked at again (the switch, the line's metering, the first run)
+static void card_keep_for_rollback();         // check.inc (97.5b R2): the card's set kept aside before the rollback's removal
+static int g_card_metered = -1;               // 97.5a: the offer's metered last seen by share_look, -1 before the first look
+static J head_card_of(const Child& c);        // ask.inc (CK-E4): where its head put itself, or null
+static void head_event(Child& c, const string& line);   // ask.inc (section 52, part 3)
+static void head_exited(Child& c, int code);
+static bool head_values(Child& c, std::map<string, string>& v, string& why);
+static void head_stop_ops(Child& c);
+static bool sys_children_ok();                 // syspkg.inc (99.6, SY-I4): a system install's folder changing, changed or halted
+static void sys_tick(uint64_t now);            // syspkg.inc (99.6): the folder read every 5 s (supervise's, g_mu held)
+static bool child_may_start(Child& c) {        // part 2: a member waits for its node and the guard; none while held
+    if (c.hold || c.retire) return false;
+    if (!sys_children_ok()) return false;
+    if (c.kind != "server") return false;      // part 3 (E4): a once or conversation child is started by its owner alone
+    return c.role_name == "member" ? member_may_start(c) : true;
+}
+static J net_obj();                            // profile.inc (section 52)
+static J g_profile;                            // section 52: the profile in use (null: none, or refused)
+static string g_profile_why;                   // why it was refused ("" when it was not)
+static Path g_bin;                             // the release's programs' folder: the engine's own, or --bin in a test
+static Path g_profile_file;                    // --profile FILE in a test; else {bin}/profile.json
+static J g_check;                              // section 97.4: the install check's result (null until this start's ended)
+static bool check_blocks();                    // check.inc (section 97): failed or waiting, no child of the network (IC-I1)
+static string check_what();
+static void check_forget();                    // check.inc: exit 7 clears the record (E6)
+static bool help_fake_check(J& c);             // help.inc: a test's stand-in for state.get's check (97.4, MW24; --test only, HP-I4)
+static string exit_action(const Child& c, int code);
+
+static J children_obj() {
+    J a = J::arr();
+    uint64_t now = mono_ms();
+    for (auto& c : g_children) {
+        J o = J::obj();
+        o.set("name", c->name);
+        o.set("state", cs_name(c->st));
+        o.set("up_s", (c->st == CS::UP || c->st == CS::STARTING) ? (double)((now - c->started) / 1000) : 0.0);
+        o.set("last_exit", c->last_exit);
+        if (c->role_name == "member") o.set("member", member_obj(*c));   // part 2
+        if (c->role_name == "head-serve") o.set("card", head_card_of(*c));   // section 67 (CK-E4)
+        a.push(o);
+    }
+    return a;
+}
+// ---------------------------------------------------------------- the identity (10.3, 10.8; round P8: section 30)
+
+static unsigned char g_rec_seed[32];
+static bool g_rec_held = false;                // the recovery seed, in memory only until confirmed or skipped (P-I26)
+static string g_rec_state = "none";            // none, unconfirmed, confirmed, skipped (kept in state.json)
+static Path keyp(const dnos::Char* name) { return dnos::join(P.data, DN_T("keys"), name); }
+static bool owner_exists() { return dnos::exists(keyp(DN_T("owner.key"))); }
+static bool leave_pending();    // leave.inc (section 96, P86): a join instead under way (keys/left)
+static bool leave_offered();    // id.get's `instead`
+static J leave_moving_obj();    // id.get's `moving`
+static void leave_startup();    // 96.5, before the node starts
+static string recovery_state() { return g_rec_state; }
+static void rec_wipe() { dnos::wipe(g_rec_seed, sizeof g_rec_seed); g_rec_held = false; }
+
+static string keys_form();   // E.9: "protected", "file" or "none" (below, beside the device key)
+// a key file's name, for the log (the path itself names the user's folder)
+static string key_name(const Path& path) { string s = U(path); size_t k = s.find_last_of("\\/"); return k == string::npos ? s : s.substr(k + 1); }
+// a seed in the protected form of section 29 (Windows' "DNK1" 'D'; Linux's 'S', or the plain form where no keyring
+// answers: E.9), never over another file
+static bool write_protected_seed(const Path& path, const unsigned char seed[32]) {   // os.h's seal_key (51, step 3; E.9)
+    string b, note;
+    dnos::Seal s = dnos::seal_key(seed, "DeepNile key", b, &note);
+    if (s == dnos::Seal::REFUSED) return false;
+    if (!note.empty()) LOG.line("KEYS", "this computer's TPM did not seal it (" + note + ")");   // 102.2: then plain
+    dnos::File f;
+    if (!f.open_new(path)) { if (!b.empty()) dnos::wipe(&b[0], b.size()); return false; }   // one there already: never touched
+    bool ok = f.write(b.data(), b.size()) && f.flush();
+    f.close();
+    if (!b.empty()) dnos::wipe(&b[0], b.size());   // a plain key's bytes are its secret
+    if (!ok) { dnos::remove(path); return false; }   // a key file is whole or not there (the one this call made)
+    if (s == dnos::Seal::PLAIN) LOG.line("KEYS", key_name(path) + " is in a file only this user can read: no keyring answers on this computer");
+    if (s == dnos::Seal::TPM) LOG.line("KEYS", key_name(path) + " is sealed by this computer's TPM: no keyring answers on this computer");   // 102.2
+    return true;
+}
+// a protected key file back to its key pair (the engine is the one process that reads a key: P-I1)
+static bool read_protected_key(const Path& path, mtid::DevKey& k) {
+    string raw;
+    if (!read_file(path, raw, 1 << 14)) return false;
+    uint8_t seed[32];
+    std::string bad = mtid::seed_from_bytes(raw, seed, "key");
+    dnos::wipe(&raw[0], raw.size());
+    if (!bad.empty()) return false;
+    mtid::ed25519_keypair(seed, k.sk, k.pk);
+    dnos::wipe(seed, 32);
+    return true;
+}
+// section 94.2: this device's static link secret, from its seed (mt-id.h's link_secret, as mt-node's --device-key)
+static bool device_link_secret(unsigned char out[32]) {
+    string raw;
+    if (!read_file(keyp(DN_T("device.key")), raw, 1 << 14)) return false;
+    uint8_t seed[32];
+    std::string bad = mtid::seed_from_bytes(raw, seed, "key");
+    if (!raw.empty()) dnos::wipe(&raw[0], raw.size());
+    if (!bad.empty()) { dnos::wipe(seed, 32); return false; }
+    mtid::link_secret(seed, out);
+    dnos::wipe(seed, 32);
+    return true;
+}
+static string hexs(const std::string& b) { return mtid::hex((const uint8_t*)b.data(), b.size()); }
+// section 94.4 (DP-I8): joined, one of the owner's computers that is not its home: no owner key here, and a .owner
+// (field 13 and the OWNREC, written by the node at the owner's step) that checks over this device's own key
+static bool g_joined = false;
+static int g_joined_said = -1;                 // the last state logged, so a .owner that stops checking is said once
+static string g_joined_why;
+static string g_joined_fp = "-";               // the key files' sizes and times when it was last read ("-": never read)
+static string joined_fp() {   // owner.key, device.key and its .owner: names, sizes, times, sorted
+    std::map<string, string> m;
+    for (auto& e : dnos::list_dir(dnos::join(P.data, DN_T("keys")))) {
+        string n = U(e.name);
+        if (!e.dir && (n == "owner.key" || n == "device.key" || n == "device.key.owner")) m[n] = std::to_string(e.size) + ":" + std::to_string(e.mtime);
+    }
+    string fp;
+    for (auto& kv : m) fp += kv.first + "=" + kv.second + ";";
+    return fp;
+}
+static void joined_refresh() {
+    g_joined_fp = joined_fp();   // read before the files, so a change during the read is seen at the next look
+    bool ok = false; string why;
+    if (dnos::exists(keyp(DN_T("owner.key")))) why = "home";
+    else {
+        string raw;
+        if (!read_file(keyp(DN_T("device.key.owner")), raw, 4096)) why = "no .owner";
+        else {
+            size_t nl = raw.find('\n');
+            string l1 = nl == string::npos ? raw : raw.substr(0, nl), l2 = nl == string::npos ? "" : raw.substr(nl + 1);
+            while (!l2.empty() && (l2.back() == '\n' || l2.back() == '\r' || l2.back() == ' ')) l2.pop_back();
+            while (!l1.empty() && (l1.back() == '\r' || l1.back() == ' ')) l1.pop_back();
+            string f13(mtcard::OWNF_B, '\0'), rec(mtcard::OWNREC_B, '\0');
+            mtid::DevKey d;
+            if (!mtid::unhex(l1, (uint8_t*)&f13[0], f13.size()) || !mtid::unhex(l2, (uint8_t*)&rec[0], rec.size())) why = "a .owner of another form";
+            else if (!read_protected_key(keyp(DN_T("device.key")), d)) why = "the device key unread";
+            else {
+                string dev((const char*)d.pk, 32), o1, o2, rk;
+                dnos::wipe(d.sk, sizeof d.sk);
+                string e1 = mtcard::owner_field_check(f13, dev, o1), e2 = mtcard::ownrec_check(rec, o2, rk);
+                ok = e1.empty() && e2.empty() && o1 == o2;
+                if (!ok) why = !e1.empty() ? e1 : !e2.empty() ? e2 : "field 13 and the OWNREC name two owners";
+            }
+        }
+    }
+    if (ok && g_joined_said != 1) LOG.line("IDENTITY", "this computer is one of its owner's (its .owner checks)");
+    else if (!ok && why != "home" && why != "no .owner" && why != g_joined_why)
+        LOG.line("IDENTITY", "this computer's .owner does not check (" + why + "): not joined");
+    g_joined = ok; g_joined_said = ok ? 1 : 0; g_joined_why = ok ? "" : why;
+}
+static bool has_identity() {   // 94.4: home or joined; read again whenever a key file changed (DP-I8)
+    if (joined_fp() != g_joined_fp) joined_refresh();
+    return dnos::exists(keyp(DN_T("owner.key"))) || g_joined;
+}
+
+// BIP 39: 256 bits, then the first 8 bits of their SHA-256, read as 24 groups of 11 bits (section 30)
+static std::vector<string> bip39_words(const unsigned char ent[32]) {
+    dnos::Hash hh; hh.add(ent, 32); string hs = hh.raw();   // os.h; the secret itself never copied, its hash wiped after
+    unsigned char bits[33]; memcpy(bits, ent, 32); bits[32] = (unsigned char)hs[0]; dnos::wipe(&hs[0], hs.size());
+    std::vector<string> out;
+    for (int w = 0; w < 24; w++) {
+        int v = 0;
+        for (int b = 0; b < 11; b++) { int i = w * 11 + b; v = (v << 1) | ((bits[i / 8] >> (7 - i % 8)) & 1); }
+        out.push_back(BIP39[v]);
+    }
+    dnos::wipe(bits, sizeof bits);
+    return out;
+}
+
+// a new recovery key for the owner: its seed held in memory, a new OWNREC signed, this device's pairing written again
+// the OWNREC for a recovery seed, signed now, and this device's pairing written again with it
+static bool write_ownrec(const mtid::DevKey& owner, const unsigned char rs[32]) {
+    mtid::DevKey r; mtid::ed25519_keypair(rs, r.sk, r.pk); dnos::wipe(r.sk, sizeof r.sk);
+    const std::string rec = mtcard::ownrec_make(owner, r.pk, (uint64_t)time(nullptr));
+    mtid::DevKey dev;
+    if (!read_protected_key(keyp(DN_T("device.key")), dev)) { LOG.line("IDENTITY", "the device key cannot be read: no pairing written"); return false; }
+    const std::string f13 = mtcard::owner_field(owner, dev.pk);
+    dnos::wipe(dev.sk, sizeof dev.sk);
+    if (!write_atomic(keyp(DN_T("owner.key.ownrec")), hexs(rec) + "\n") || !write_atomic(keyp(DN_T("device.key.owner")), hexs(f13) + "\n" + hexs(rec) + "\n")) {
+        LOG.line("IDENTITY", "the owner's record could not be written (F07)"); return false;
+    }
+    return true;
+}
+static bool new_recovery(const mtid::DevKey& owner) {
+    unsigned char rs[32];
+    if (!random_bytes(rs, 32)) return false;
+    mtid::DevKey r; mtid::ed25519_keypair(rs, r.sk, r.pk); dnos::wipe(r.sk, sizeof r.sk);
+    const std::string rec = mtcard::ownrec_make(owner, r.pk, (uint64_t)time(nullptr));
+    mtid::DevKey dev;
+    if (!read_protected_key(keyp(DN_T("device.key")), dev)) { dnos::wipe(rs, 32); LOG.line("IDENTITY", "the device key cannot be read: no pairing written"); return false; }
+    const std::string f13 = mtcard::owner_field(owner, dev.pk);
+    dnos::wipe(dev.sk, sizeof dev.sk);
+    if (!write_atomic(keyp(DN_T("owner.key.ownrec")), hexs(rec) + "\n") || !write_atomic(keyp(DN_T("device.key.owner")), hexs(f13) + "\n" + hexs(rec) + "\n")) {
+        dnos::wipe(rs, 32); LOG.line("IDENTITY", "the owner's record could not be written (F07)"); return false;
+    }
+    memcpy(g_rec_seed, rs, 32); dnos::wipe(rs, 32); g_rec_held = true;
+    g_rec_state = "unconfirmed";
+    LOG.line("IDENTITY", "a recovery key made and the owner's record signed; this device paired to its owner (words held in memory only)");
+    return true;
+}
+// at the start: an owner whose words were neither confirmed nor skipped gets a new recovery key (10.8)
+static void identity_at_start() {
+    if (!owner_exists() || g_rec_state != "unconfirmed" || g_rec_held) return;
+    mtid::DevKey o;
+    if (!read_protected_key(keyp(DN_T("owner.key")), o)) { LOG.line("IDENTITY", "the owner key cannot be read here"); return; }
+    LOG.line("IDENTITY", "the last recovery words were not confirmed before a stop: a new recovery key");
+    new_recovery(o);
+    dnos::wipe(o.sk, sizeof o.sk);
+}
+// ---------------------------------------------------------------- new recovery words (section 38)
+// the new seed lives in memory only until the new words are confirmed; only then is the OWNREC signed (ID-I2)
+static unsigned char g_renew_seed[32];
+static bool g_renew_held = false;
+static void renew_wipe() { dnos::wipe(g_renew_seed, sizeof g_renew_seed); g_renew_held = false; }
+// 24 BIP 39 words back to their 32 bytes; false when a word is not the list's or the checksum is wrong
+static bool bip39_seed(const J& words, unsigned char out[32]) {
+    std::vector<string> ws;
+    if (words.is_arr()) for (auto& w : words.a) if (w.is_str()) ws.push_back(w.s);
+    if (words.is_str()) { string s = words.s, cur; for (char ch : s + " ") { if (isspace((unsigned char)ch)) { if (!cur.empty()) ws.push_back(cur); cur.clear(); } else cur += ch; } }
+    if (ws.size() != 24) return false;
+    unsigned char bits[33] = {0};
+    for (int i = 0; i < 24; i++) {
+        string w = ws[i];
+        for (auto& ch : w) ch = (char)tolower((unsigned char)ch);
+        while (!w.empty() && isspace((unsigned char)w.back())) w.pop_back();
+        while (!w.empty() && isspace((unsigned char)w.front())) w.erase(0, 1);
+        int v = -1;
+        for (int k = 0; k < 2048; k++) if (w == BIP39[k]) { v = k; break; }
+        dnos::wipe(&w[0], w.size());
+        if (v < 0) { dnos::wipe(bits, sizeof bits); return false; }
+        for (int b = 0; b < 11; b++) { int pos = i * 11 + b; if (v & (1 << (10 - b))) bits[pos / 8] |= (unsigned char)(0x80 >> (pos % 8)); }
+    }
+    dnos::Hash hh; hh.add(bits, 32); string hs = hh.raw();   // os.h; its hash wiped after
+    bool ok = (unsigned char)hs[0] == bits[32]; dnos::wipe(&hs[0], hs.size());
+    if (ok) memcpy(out, bits, 32);
+    dnos::wipe(bits, sizeof bits);
+    for (auto& w : ws) dnos::wipe(&w[0], w.size());
+    return ok;
+}
+// the recovery key the OWNREC names ("DNOK1" | owner (32) | recovery (32) | made | sig), from its hex line
+static bool ownrec_recovery(unsigned char out[32]) {
+    string hex;
+    if (!read_file(keyp(DN_T("owner.key.ownrec")), hex, 4096)) return false;
+    while (!hex.empty() && (hex.back() == '\n' || hex.back() == '\r' || hex.back() == ' ')) hex.pop_back();
+    if (hex.size() < (5 + 64) * 2) return false;
+    for (int i = 0; i < 32; i++) {
+        unsigned v = 0;
+        if (sscanf(hex.c_str() + (5 + 32 + i) * 2, "%2x", &v) != 1) return false;
+        out[i] = (unsigned char)v;
+    }
+    return true;
+}
+
+static J id_obj() {
+    J r = J::obj();
+    J d = J::obj(); d.set("name", J()); d.set("since", J()); d.set("keys", keys_form()); r.set("device", d);   // keys: E.9
+    J o = J::obj(); o.set("state", owner_exists() ? "home" : g_joined ? "joined" : "none");   // 94.4: joined
+    o.set("recovery", owner_exists() ? g_rec_state : "none");
+    o.set("renewing", g_renew_held); r.set("owner", o);
+    r.set("instead", leave_offered());                 // section 96.1
+    if (leave_pending()) r.set("moving", leave_moving_obj());   // 96.5
+    return r;
+}
+
+static J first_obj() {
+    J f = g_first;
+    if (!f.get("done")) f.set("done", false);
+    bool agreed = legal_agreed();
+    if (!f.flag("done")) f.set("step", !agreed ? "legal" : !has_identity() ? "identity" : recovery_state() == "unconfirmed" ? "words"
+                                       : f.get("measures") ? "ready" : "measure");
+    else f.set("step", "done");
+    J owed = J::arr(); for (auto k : {"join", "plan", "fetch", "test"}) owed.push(k);   // sections 29, 30: built later
+    f.set("owed", owed);
+    return f;
+}
+static bool save_state(bool clean) {
+    J s = J::obj(); s.set("version", VERSION); s.set("clean_stop", clean); s.set(clean ? "stopped" : "started", iso_now());
+    s.set("first_run", g_first);
+    s.set("recovery", g_rec_state);
+    if (g_udp_port) s.set("udp_port", (double)g_udp_port);   // section 52
+    if (!g_member_ports.empty()) { J mp = J::obj(); for (auto& kv : g_member_ports) mp.set(kv.first, (double)kv.second); s.set("member_ports", mp); }   // part 2
+    if (!g_start_rates.empty()) { J a = J::arr(); for (double r : g_start_rates) a.push(r); s.set("start_rates", a); }   // section 68
+    if (!g_block_ids.empty()) { J b = J::obj(); for (auto& kv : g_block_ids) b.set(kv.first, kv.second); s.set("block_ids", b); }   // section 70
+    if (!g_want_blocks.empty()) { J w = J::obj(); for (auto& kv : g_want_blocks) { J a = J::arr(); for (auto& b : kv.second) a.push(b); w.set(kv.first, a); } s.set("want_blocks", w); }   // section 72
+    return write_atomic(dnos::join(P.data, DN_T("state.json")), dn::dump(s) + "\n");
+}
+static J state_obj() {
+    J s = J::obj();
+    J e = J::obj();
+    e.set("state", es_name(g_state)); e.set("since", g_since); e.set("version", VERSION);
+    if (g_state == ES::DEGRADED) e.set("what", g_what);
+    s.set("engine", e);
+    s.set("children", children_obj());
+    s.set("first_run", first_obj());
+    s.set("net", net_obj());                   // section 52: mt-node's events, counts and states
+    J fake;
+    s.set("check", help_fake_check(fake) ? fake : g_check);   // section 97.4: the install check (null while it runs at the start)
+    return s;
+}
+
+// ---------------------------------------------------------------- a client of the channel (4)
+
+struct Client : std::enable_shared_from_this<Client> {
+    std::unique_ptr<dnos::Conn> conn;         // os.h's connection (51, step 4)
+    int num = 0;
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<string> q;
+    size_t events_queued = 0, lost = 0;
+    bool closing = false, hello_ok = false;
+    bool ending = false;                      // stop reading; what is queued is still written, then the end
+    bool writing = false;                     // a line taken from the queue is being written
+    int bad_tokens = 0;
+    std::map<double, string> subs;            // the request id that asked for events -> what it watches
+    std::map<double, uint64_t> seq;
+
+    void close() {
+        std::lock_guard<std::mutex> g(mu);
+        if (closing) return;
+        closing = true;
+        if (conn) conn->cancel();
+        cv.notify_all();
+    }
+    void put(const string& line, bool is_event) {
+        std::lock_guard<std::mutex> g(mu);
+        if (closing) return;
+        if (is_event) {
+            if (events_queued >= EVENT_QUEUE) { lost++; return; }
+            events_queued++;
+        }
+        q.push_back(line + "\n");
+        cv.notify_all();
+    }
+    void reply(const J& re, const J& r) {
+        J m = J::obj(); m.set("v", MAJOR); m.set("re", re); m.set("ok", true); m.set("r", r);
+        put(dn::dump(m), false);
+    }
+    void error(const J& re, const char* code, const string& key, const J& d = J::obj()) {
+        J m = J::obj(); m.set("v", MAJOR); m.set("re", re); m.set("ok", false);
+        J e = J::obj(); e.set("code", code); e.set("key", key); e.set("d", d);
+        m.set("err", e);
+        put(dn::dump(m), false);
+    }
+    void event(double sub, const char* ev, const J& d) {
+        uint64_t s;
+        { std::lock_guard<std::mutex> g(mu); s = ++seq[sub]; }
+        J m = J::obj(); m.set("v", MAJOR); m.set("ev", ev); m.set("sub", sub); m.set("seq", (double)s); m.set("d", d);
+        put(dn::dump(m), true);
+    }
+};
+
+// P-I11: whoever calls this has already logged the change
+static void notify(const char* section, const J& value) {
+    std::vector<std::shared_ptr<Client>> cs;
+    { cs = g_clients; }
+    for (auto& c : cs) {
+        std::vector<double> subs;
+        { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "state") subs.push_back(s.first); }
+        for (double s : subs) { J d = J::obj(); d.set(section, value); c->event(s, "state.changed", d); }
+    }
+}
+// both called with g_mu held
+static void set_state(ES s, const string& what = "") {
+    if (s == g_state && what == g_what) return;
+    g_state = s; g_what = what; g_since = iso_now();
+    LOG.line("STATE", string(es_name(s)) + (what.empty() ? "" : " (" + what + ")"));
+    J e = J::obj(); e.set("state", es_name(s)); e.set("since", g_since); e.set("version", VERSION);
+    if (s == ES::DEGRADED) e.set("what", what);
+    notify("engine", e);
+}
+static void children_changed() { notify("children", children_obj()); }
+
+// ---------------------------------------------------------------- starting and stopping a child
+
+static bool child_prepare(Child& c, string& why);   // profile.inc (section 52)
+static void node_port_held(Child& c);              // profile.inc (section 52, part 1b)
+static void feed_drain(Child& c);
+static bool start_child(Child& c) {
+    // the child's output goes to its own log; only that handle is inherited (os.h's Proc, 51 step 4). A child of the
+    // profile (section 52): its command line and its whole environment made now, its standard output to a pipe
+    Path lp = dnos::join(P.logs, W(c.name + "-" + day_now() + ".log"));
+    string why;
+    if (!sys_children_ok()) { LOG.line("START-FAILED", c.name + ": the program's folder is being changed by the system, or this version was halted (99.6)"); return false; }   // SY-I4: a head's start too
+    if (c.role && !child_prepare(c, why)) { LOG.line("START-FAILED", c.name + ": " + why); return false; }
+    std::unique_ptr<dnos::Pipe> out, in;
+    dnos::ProcIo io;
+    if (c.role) { io.env = &c.env; io.out = &out; }
+    if (c.role && c.role_name == "head-serve") io.in = &in;   // part 3: its ops (7z)
+    if (c.role) { string had; c.log_path = lp; c.log_off = dnos::read_file(lp, had) ? had.size() : 0; }
+    if (!c.proc.start(c.cmd, c.cwd, lp, why, io)) { LOG.line("START-FAILED", c.name + ": " + why); return false; }
+    if (out) {
+        c.feed = std::make_unique<Feed>();
+        c.feed->pipe = std::move(out); c.feed->machine = c.out == "EV1"; c.feed->json = c.out == "json-events";
+        c.feed->log.open_append(lp);
+        c.feed->t = std::thread(feed_run, c.feed.get());
+    }
+    if (in) {
+        c.in = std::make_unique<HeadIn>();
+        c.in->pipe = std::move(in);
+        c.in->t = std::thread(head_in_run, c.in.get());
+    }
+    c.started = mono_ms(); c.fails = 0; c.probing = false; c.version_seen = false; c.stop_phase = 0;
+    c.next_check = c.started + std::min(scaled(c.start_s), scaled(1));   // section 68 (SR-E4): checked from its start, failures within its start time not counted
+    c.starts.push_back(c.started);
+    c.st = (c.check_kind != "none" && c.check_port) ? CS::STARTING : CS::UP;
+    LOG.line("START", c.name + " pid " + std::to_string(c.proc.pid()));
+    return true;
+}
+
+static void ask_stop(Child& c, bool restart) {
+    if (!c.proc.running()) return;
+    c.restart_after_stop = restart;
+    c.st = CS::STOPPING;
+    c.stop_deadline = mono_ms() + scaled(c.stop_wait_s);
+    if (c.role_name == "node" && std::find(c.stop_ops.begin(), c.stop_ops.end(), "quit") != c.stop_ops.end() && c.check_port) {
+        string host = c.check_host, tok = c.ctl_token; int port = c.check_port;   // section 52: `quit` after auth first
+        c.quitting = std::async(std::launch::async, [host, port, tok] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\nquit\n", got, 2000); });
+        c.stop_phase = 1;
+        LOG.line("STOP", c.name + ": asked on its control port (quit)");
+        return;
+    }
+    if (c.role_name == "head-serve" && c.in) {   // part 3: its stop.ops on its input (stop, close), the signal after the wait
+        head_stop_ops(c);
+        c.stop_phase = 1;
+        LOG.line("STOP", c.name + ": asked on its input (close)");
+        return;
+    }
+    bool asked = false;
+    if (c.stop_how != "kill") asked = c.proc.ask_stop();
+    c.stop_phase = 2;
+    LOG.line("STOP", c.name + (asked ? ": asked (Ctrl+Break)" : ": could not be asked; killed at the deadline"));
+}
+
+// one exit, read (Proc::ended gave its code and let its handles go); called with g_mu held
+static void on_exit(Child& c, int code) {
+    if (c.feed) { if (c.feed->t.joinable()) c.feed->t.join(); feed_drain(c); c.feed.reset(); }   // its output's end came with it
+    uint64_t now = mono_ms(), up = now - c.started;
+    J le = J::obj(); le.set("code", (double)code); le.set("at", iso_now()); c.last_exit = le;
+    bool asked = c.st == CS::STOPPING;
+    LOG.line("EXIT", c.name + " pid " + std::to_string(c.proc.pid()) + " code " + std::to_string((int)code) + (asked ? " (asked to stop)" : ""));
+    if (c.role && c.kind != "server") {               // part 3 (E4): its end is its owner's; never started again (RP10)
+        if (c.role_name == "head-serve") head_exited(c, code);
+        string act = exit_action(c, code);
+        if (!g_stop && ((asked && !c.degraded.empty()) || (!asked && act == "stop"))) {   // another version, or its start refused
+            c.st = CS::REFUSED_STOPPED;
+            if (c.degraded.empty()) c.degraded = c.name + " refused its own start (exit " + std::to_string(code) + ")";
+            LOG.line("REFUSED", c.degraded + "; no head starts until the engine starts again");
+            return;
+        }
+        c.st = CS::STOPPED; c.retire = true;
+        LOG.line("END", c.name + ": " + (asked ? string("closed") : act));
+        return;
+    }
+    if (g_stop) { c.st = CS::STOPPED; return; }
+    if (asked && c.restart_after_stop) {               // a hang, stopped on purpose: started again at once
+        c.st = CS::BACKOFF; c.next_start = now; return;
+    }
+    if (asked && !c.degraded.empty()) { c.st = CS::REFUSED_STOPPED; return; }   // stopped for its version (RP-I5)
+    if (asked) { c.st = CS::STOPPED; return; }
+    if (c.role) {                                      // section 52: the profile's exits map names the action
+        string act = exit_action(c, code);
+        if (act == "end" || act == "end-failed" || act == "end-unavailable") { c.st = CS::STOPPED; LOG.line("END", c.name + ": " + act); return; }
+        if (act == "stop") {
+            c.st = CS::REFUSED_STOPPED;
+            if (!c.starts.empty()) c.starts.pop_back();
+            c.degraded = c.name + " refused its own start (exit " + std::to_string(code) + ")";
+            LOG.line("REFUSED", c.degraded + "; stopped until the engine starts again");
+            return;
+        }
+        if (act == "repair") code = 7;                 // E6: exit 7's rule; the record cleared below (section 97)
+        else if (act == "refused") c.exit_ok.insert(code);
+        if (c.role_name == "node" && code == 4) node_port_held(c);   // part 1b: a held port (link-spec 13)
+        if (c.role_name == "member" && code == 4) member_door_held(c);   // part 2: its door held (block-layer-spec 8i)
+    }
+    if (code == 7) {                                   // runner-spec 11b: its backends cannot wipe: no restart
+        check_forget();                                // E6 (section 97.3): the next start's check hashes every file
+        c.st = CS::REFUSED_STOPPED;
+        if (!c.starts.empty()) c.starts.pop_back();
+        LOG.line("REFUSED", c.name + ": exit 7, it cannot wipe what it served; stopped until the install check repairs it");
+        return;
+    }
+    if (c.exit_ok.count((int)code)) {                  // runner-spec 11: a refusal is no crash
+        c.st = CS::REFUSED;
+        if (!c.starts.empty()) c.starts.pop_back();
+        c.next_start = now + scaled(60);
+        LOG.line("REFUSED", c.name + ": code " + std::to_string((int)code) + " is a refusal; started again in 60 s, not counted as a crash");
+        return;
+    }
+    while (!c.starts.empty() && now - c.starts.front() > scaled(600)) c.starts.pop_front();
+    if (c.starts.size() >= 5) {                        // R4: five starts in ten minutes
+        c.st = CS::CRASH_LOOP;
+        c.next_start = now + scaled(1800);
+        LOG.line("CRASH-LOOP", c.name + ": 5 starts in 10 minutes; stopped for 30 minutes");
+        report_fault("child.crash_loop", rep_part_of_child(c.name), std::to_string((unsigned long)code));
+        return;
+    }
+    if (up >= scaled(600)) c.backoff = 1;
+    c.st = CS::BACKOFF;
+    c.next_start = now + scaled(c.backoff);
+    LOG.line("AGAIN", c.name + ": started again in " + std::to_string((int)c.backoff) + " s");
+    c.backoff = std::min(60.0, c.backoff * 2);
+}
+
+// every 100 ms; called with g_mu held
+static void supervise() {
+    uint64_t now = mono_ms();
+    bool changed = false;
+    sys_tick(now);   // 99.6: a system install's folder, every 5 s
+    for (auto& cp : g_children) {
+        Child& c = *cp;
+        CS before = c.st;
+        int code = 0;
+        feed_drain(c);
+        if (c.proc.ended(code)) { on_exit(c, code); changed = true; continue; }
+        switch (c.st) {
+            case CS::WAITING:
+                if (!g_stop && child_may_start(c) && !start_child(c)) { c.st = CS::BACKOFF; c.next_start = now + scaled(c.backoff); c.backoff = std::min(60.0, c.backoff * 2); }
+                break;
+            case CS::BACKOFF: case CS::REFUSED:
+                if (!g_stop && now >= c.next_start && child_may_start(c) && !start_child(c)) { c.st = CS::BACKOFF; c.next_start = now + scaled(c.backoff); c.backoff = std::min(60.0, c.backoff * 2); }
+                break;
+            case CS::CRASH_LOOP:
+                if (!g_stop && now >= c.next_start && child_may_start(c)) { c.starts.clear(); LOG.line("AGAIN", c.name + ": the 30 minutes are over; tried again"); start_child(c); }
+                break;
+            case CS::STARTING: case CS::UP:
+                if (c.check_port && c.probing && c.probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    bool ok = c.probe.get(); c.probing = false;
+                    if (ok) { c.fails = 0; if (c.st == CS::STARTING) { c.st = CS::UP; LOG.line("UP", c.name + ": its check answers"); } }
+                    else if (c.st == CS::STARTING && now < c.started + scaled(c.start_s)) {
+                        // section 68 (SR-E4): a check brought forward that fails within its start time is not counted
+                    } else {
+                        c.fails++;
+                        LOG.line("CHECK-FAILED", c.name + ": " + std::to_string(c.fails) + " of 3");
+                        if (c.fails >= 3) { LOG.line("HUNG", c.name + ": three checks failed; stopped and started again"); report_fault("child.hung", rep_part_of_child(c.name), "check"); ask_stop(c, true); }
+                    }
+                }
+                if (c.check_port && !c.probing && c.st != CS::STOPPING && now >= c.next_check) {
+                    c.next_check = now + scaled(5);
+                    c.probing = true;
+                    string host = c.check_host; int port = c.check_port; uint64_t to = std::max<uint64_t>(200, scaled(2));
+                    if (c.check_kind == "ctl-status") {   // section 52: auth, then status, an answer within 2 s
+                        string tok = c.ctl_token;
+                        c.probe = std::async(std::launch::async, [host, port, tok, to] { string got; return dnos::tcp_talk(host, port, "auth " + tok + "\nstatus\n", got, to) && !got.empty(); });
+                    } else c.probe = std::async(std::launch::async, [host, port, to] { return dnos::tcp_probe(host, port, to); });
+                }
+                break;
+            case CS::STOPPING:
+                if (now >= c.stop_deadline && c.proc.running()) {
+                    if (c.stop_phase == 1 && c.stop_how != "kill") {   // its own channel was asked: now the signal
+                        bool asked = c.proc.ask_stop(); c.stop_phase = 2;
+                        LOG.line("STOP", c.name + (asked ? ": still there; asked (Ctrl+Break)" : ": still there; could not be asked"));
+                        c.stop_deadline = now + scaled(c.stop_wait_s);
+                        break;
+                    }
+                    LOG.line("KILL", c.name + ": it did not stop within " + std::to_string((int)c.stop_wait_s) + " s");
+                    c.proc.kill();
+                    c.stop_deadline = now + scaled(10);
+                }
+                break;
+            default: break;
+        }
+        if (c.st != before) changed = true;
+    }
+    for (size_t i = 0; i < g_children.size();) {   // part 2: a retired member, once stopped, is dropped
+        Child& c = *g_children[i];
+        if (c.retire && !c.proc.running() && c.st != CS::STOPPING) {
+            LOG.line("DROPPED", c.name + (c.kind == "server" ? ": its run is not served now" : ": its conversation's head ended"));
+            g_children.erase(g_children.begin() + (long)i); changed = true;
+        }
+        else i++;
+    }
+    if (changed) {
+        children_changed();
+        bool loop = false; string what;
+        for (auto& c : g_children) if (c->st == CS::CRASH_LOOP) { loop = true; what = c->name + " keeps stopping"; }
+        for (auto& c : g_children) if (!c->degraded.empty() && c->st == CS::REFUSED_STOPPED) { loop = true; what = c->degraded; }   // section 52
+        if (!g_profile_why.empty()) { loop = true; what = "the profile: " + g_profile_why; }
+        if (check_blocks()) { loop = true; what = check_what(); }   // section 97: CHECK, no child of the network (IC-I1)
+        if (!g_stop) {
+            if (loop && g_state == ES::READY) set_state(ES::DEGRADED, what);
+            else if (!loop && g_state == ES::DEGRADED) set_state(ES::READY);
+        }
+    }
+}
+
+static bool load_children(const Path& path, string& err) {
+    string text; J j;
+    if (!read_file(path, text) || !dn::parse(text, j, &err)) { if (err.empty()) err = "cannot read it"; return false; }
+    const J* list = j.is_arr() ? &j : j.get("servers");
+    if (!list || !list->is_arr()) { err = "no list of servers"; return false; }
+    for (auto& s : list->a) {
+        if (s.flag("off")) continue;
+        auto c = std::make_unique<Child>();
+        c->name = s.str("name");
+        bool okname = !c->name.empty() && c->name.size() <= 40 && c->name != "engine";
+        for (char ch : c->name) if (!isalnum((unsigned char)ch) && ch != '-' && ch != '_') okname = false;
+        if (!okname) { err = "a bad name: " + c->name; return false; }
+        const J* cmd = s.get("cmd");
+        if (!cmd || !cmd->is_arr() || cmd->a.empty()) { err = c->name + ": no command"; return false; }
+        for (auto& a : cmd->a) c->cmd.push_back(a.s);
+        c->cwd = s.str("cwd");
+        string chk = s.str("check", "none");
+        if (chk.rfind("tcp ", 0) == 0) {
+            string hp = chk.substr(4); size_t k = hp.rfind(':');
+            if (k == string::npos) { err = c->name + ": a bad check"; return false; }
+            c->check_host = hp.substr(0, k); c->check_port = atoi(hp.c_str() + k + 1);
+        } else if (chk != "none") { err = c->name + ": a bad check"; return false; }
+        c->start_s = s.num("start_s", 60);
+        c->stop_how = s.str("stop", "ctrl-break");
+        if (const J* eo = s.get("exit_ok")) for (auto& x : eo->a) c->exit_ok.insert((int)x.n);
+        g_children.push_back(std::move(c));
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- sharing (7.1, 7.2, 7.4, 7.5; round P3: section 25)
+
+static Path g_fake_sensors;                   // --fake-sensors (a test switch)
+static uint64_t g_offer_seq = 0;
+static std::atomic<double> g_share_held_mb{0};   // section 76 (SH): what the models hold here, MB, kept by md_later_look (the models' lock)
+static string g_offer_body;                   // the last file's fields but seq: a write happens only on a change
+static J g_why = J::obj();                    // offer.why's answer, from the last look
+static J g_share_sent;                        // the last share.now sent, without its age
+static uint64_t g_share_sent_at = 0;
+static bool g_share_pending = false;
+static uint64_t g_next_look = 0;
+
+static string iso_of(double unix_s) {
+    dnos::Utc t = dnos::utc_parts(unix_s);   // os.h (51, step 5b)
+    char b[96]; snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02dZ", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    return b;
+}
+static double next_local_midnight() { return dnos::next_local_midnight(); }
+
+static J share_defaults() {                   // 7.1: the founder's answers of 24 Nov
+    J s = J::obj();
+    s.set("on", true); s.set("idle_only", false); s.set("idle_min", 5); s.set("mains_only", false);
+    s.set("battery_floor_pct", 20); s.set("hours", J()); s.set("pause_full_screen", false); s.set("heat_c", J());
+    s.set("card_mb", 0); s.set("ram_mb", 0); s.set("disk_gb", J()); s.set("up_kbit", 0); s.set("month_mb", 0);
+    s.set("metered", false); s.set("roles", "block,relay,verifier"); s.set("load_on_ask", 0);
+    s.set("peers_may_fetch", false); s.set("disk_as_memory", false); s.set("portmap", false); s.set("updates", "auto");
+    s.set("use_card", true);   // section 67 (CK-E1): decision 232
+    return s;
+}
+static J share_obj() {
+    J d = share_defaults();
+    if (const J* s = g_settings.get("share")) for (auto& kv : s->o) if (d.get(kv.first)) d.set(kv.first, kv.second);
+    return d;
+}
+
+struct Sensors { bool power_known = false, on_battery = false, idle_known = false, fs_known = false, full_screen = false; int battery_pct = -1; double idle_s = 0; int minutes = 0; };
+static Sensors read_sensors() {
+    Sensors s;
+    dnos::Power pw = dnos::power();   // os.h (51, step 5)
+    s.power_known = pw.known; s.on_battery = pw.on_battery; s.battery_pct = pw.battery_pct;
+    s.idle_known = dnos::idle_seconds(s.idle_s);
+    s.fs_known = dnos::full_screen(s.full_screen);
+    s.minutes = dnos::local_minutes();
+    if (!g_fake_sensors.empty()) {           // a test switch: a key it holds replaces the system's reading
+        string text; J f;
+        if (read_file(g_fake_sensors, text) && dn::parse(text, f) && f.is_obj()) {
+            if (f.get("on_battery")) { s.power_known = true; s.on_battery = f.flag("on_battery"); }
+            if (f.get("battery_pct")) s.battery_pct = (int)f.num("battery_pct", -1);
+            if (f.get("idle_s")) { s.idle_known = f.get("idle_s")->is_num(); s.idle_s = f.num("idle_s"); }
+            if (f.get("full_screen")) { s.fs_known = f.get("full_screen")->is_bool(); s.full_screen = f.flag("full_screen"); }
+            string lt2 = f.str("local_time");
+            if (lt2.size() == 5) s.minutes = atoi(lt2.c_str()) * 60 + atoi(lt2.c_str() + 3);
+        }
+    }
+    return s;
+}
+static int hhmm(const string& x) {
+    if (x.size() != 5 || x[2] != ':' || !isdigit((unsigned char)x[0]) || !isdigit((unsigned char)x[1]) || !isdigit((unsigned char)x[3]) || !isdigit((unsigned char)x[4])) return -1;
+    int h = atoi(x.c_str()), m = atoi(x.c_str() + 3);
+    return h < 24 && m < 60 ? h * 60 + m : -1;
+}
+static bool card_present() {
+    if (g_test && !g_fake_sensors.empty()) {
+        string text; J f;
+        if (read_file(g_fake_sensors, text) && dn::parse(text, f) && f.is_obj() && f.get("card_free_mb")) return f.num("card_free_mb", -1) >= 0;
+    }
+    std::vector<dnos::Card> cs = dnos::cards();
+    return !cs.empty() && (cs[0].free_known || cs[0].own_bytes > 0);
+}
+static J unavailable(const Sensors& s) {
+    J u = J::arr();
+    auto add = [&](const char* f, const char* k) { J o = J::obj(); o.set("field", f); o.set("key", k); u.push(o); };
+    add("heat_c", "err.no_temperature");     // no temperature reading is read in this build (7.4's last rule)
+    if (!card_present()) add("use_card", "err.no_card");   // section 67: nothing to leave
+    if (!s.idle_known) add("idle_only", "err.no_idle_time");
+    if (!s.fs_known) add("pause_full_screen", "err.no_full_screen_state");
+    return u;
+}
+static bool is_unavailable(const J& u, const string& field) { for (auto& x : u.a) if (x.str("field") == field) return true; return false; }
+
+static void share_notify(const J& now) {
+    std::vector<std::shared_ptr<Client>> cs = g_clients;
+    for (auto& c : cs) {
+        std::vector<double> subs;
+        { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "share") subs.push_back(s.first); }
+        for (double s : subs) c->event(s, "share.now", now);
+    }
+}
+static J share_now_obj(const Sensors& s) {   // 7.5, what the engine knows without a member (section 25)
+    J n = J::obj();
+    n.set("working", false); n.set("since", J()); n.set("role", J()); n.set("reason", g_why.get("reason") ? *g_why.get("reason") : J());
+    n.set("sessions", J::arr()); n.set("flows", J::arr());
+    J u = J::obj();
+    for (auto k : {"card_mb", "card_pct", "ram_mb", "cpu_pct", "up_kbit", "down_kbit", "temp_c"}) u.set(k, J());
+    u.set("on_battery", s.power_known ? J(s.on_battery) : J());
+    u.set("battery_pct", s.battery_pct >= 0 ? J(s.battery_pct) : J());
+    n.set("uses", u);
+    J b = J::obj(); b.set("today_mb", J()); b.set("month_mb", J()); b.set("ceiling_mb", share_obj().num("month_mb", 0));
+    n.set("bytes", b);
+    n.set("earned", J());
+    members_share(n);   // part 2: what the members say (8j)
+    return n;
+}
+
+// one look at the conditions (7.4), then the offer file if anything changed; called with g_mu held
+// section 76 (SH): the planner's share for the adviser's fill, MB of parts: the memory's room (the card's or the RAM's,
+// the larger, from the totals and the owner's limits, a tenth for the member's buffers) and the disk's, the smaller of
+// the two; with load on ask the disk's alone; a whole 1024 MB down; 1 when under 1024 (0 would be "unknown")
+static double share_mb_of(const J& sh) {
+    static bool have = false; static double card_total = -1, ram_total = 0; static bool unified = false;
+    if (!have) {
+        std::vector<dnos::Card> cs = dnos::cards();
+        if (!cs.empty() && cs[0].own_bytes > 0) { card_total = (double)(cs[0].own_bytes >> 20); unified = cs[0].unified; }
+        ram_total = (double)(dnos::memory().total >> 20);
+        have = true;
+    }
+    double ct = card_total, rt = ram_total, disk_free = -1; bool un = unified;
+    if (g_test && !g_fake_sensors.empty()) {   // a test's totals (--fake-sensors)
+        string text; J f;
+        if (read_file(g_fake_sensors, text) && dn::parse(text, f) && f.is_obj()) {
+            if (f.get("card_total_mb")) ct = f.num("card_total_mb", -1);
+            if (f.get("ram_total_mb")) rt = f.num("ram_total_mb", 0);
+            if (f.get("card_unified")) un = f.flag("card_unified");
+            if (f.get("disk_free_mb")) disk_free = f.num("disk_free_mb", -1);
+        }
+    }
+    double ram_margin = std::max(2816.0, g_profile.is_obj() ? g_profile.num("guard_margin_mb", 0) : 0.0);   // section 69
+    auto lim = [](double total, double set) { return set > 0 && set < total ? set : total; };
+    double ram_room = lim(rt, sh.num("ram_mb", 0)) - ram_margin;
+    double card_room = -1;
+    if (sh.flag("use_card", true) && ct >= 0) { card_room = lim(ct, sh.num("card_mb", 0)) - 1024.0; if (un) card_room = std::min(card_room, ram_room); }
+    double mem = std::max(card_room, ram_room) / 1.10;
+    if (disk_free < 0) { dnos::Disk d = dnos::disk(P.data); disk_free = d.known ? (double)(d.free >> 20) : 0; }
+    const J* dg = sh.get("disk_gb");
+    double disk = dg && dg->is_num() ? dg->n * 1024.0 : disk_free - 2048.0 + g_share_held_mb.load();
+    double share = sh.num("load_on_ask", 0) >= 1 ? disk : std::min(mem, disk);
+    return share < 1024.0 ? 1.0 : std::floor(share / 1024.0) * 1024.0;
+}
+static bool node_meter_full();   // profile.inc (section 84.3)
+// section 84.3: the offer's stop_why, every condition that holds now in member-offer-spec 12's words and order (pause, battery,
+// meter, schedule, idle, full_screen; this engine reads no temperature and has no window condition); [] when none
+static J stop_why_of(const std::vector<std::pair<string, string>>& why) {
+    auto has = [&](const char* r) { for (auto& w : why) if (w.first == r) return true; return false; };
+    bool meter = node_meter_full();   // profile.inc: the node's meter line says full, the month's ceiling reached
+    J a = J::arr();
+    if (has("OWNER")) a.push(J("pause"));
+    if (has("BATTERY")) a.push(J("battery"));
+    if (meter) a.push(J("meter"));
+    if (has("HOURS")) a.push(J("schedule"));
+    if (has("BUSY")) a.push(J("idle"));
+    if (has("FULL_SCREEN")) a.push(J("full_screen"));
+    return a;
+}
+static void share_look(bool force) {
+    uint64_t now = mono_ms();
+    if (!force && now < g_next_look && !g_share_pending) return;
+    if (!legal_agreed()) return;              // no offer before the agreement (section 25)
+    if (force || now >= g_next_look) {
+        g_next_look = now + 500;
+        J sh = share_obj();
+        Sensors s = read_sensors();
+        bool uc = sh.flag("use_card", true);   // section 67 (CK-E3): a change of the owner's card switch
+        if (uc != g_use_card.load()) { g_use_card = uc; card_switch_changed(uc); }
+        const int me = sh.flag("metered") ? 1 : 0;   // 97.5a: the card's set asks, or fetches, by the line's new word
+        if (me != g_card_metered) { const bool seen = g_card_metered >= 0; g_card_metered = me; if (seen) card_kick(); }
+        std::vector<std::pair<string, string>> why;   // (reason, what it limits)
+        bool stop_now = false, places0 = false, pub = true;
+        double until = 0;
+        if (const J* pz = g_settings.get("pause")) {
+            double u = pz->num("until_unix", 0);
+            if (pz->flag("on") && (u == 0 || unix_now() < u)) { stop_now = true; why.push_back({"OWNER", "stop_now"}); until = u; }
+        }
+        if (s.power_known && s.on_battery && (sh.flag("mains_only") || (s.battery_pct >= 0 && s.battery_pct < sh.num("battery_floor_pct", 20)))) { stop_now = true; why.push_back({"BATTERY", "stop_now"}); }
+        if (!sh.flag("on", true) || sh.flag("disk_as_memory")) { pub = false; why.push_back({"PRIVATE", "public"}); }
+        if (const J* hs = sh.get("hours")) if (hs->is_arr() && !hs->a.empty()) {
+            bool inside = false;
+            for (auto& w : hs->a) {
+                if (!w.is_arr() || w.a.size() != 2) continue;
+                int a = hhmm(w.a[0].s), b = hhmm(w.a[1].s);
+                if (a < 0 || b < 0) continue;
+                inside |= a <= b ? (s.minutes >= a && s.minutes < b) : (s.minutes >= a || s.minutes < b);
+            }
+            if (!inside) { places0 = true; why.push_back({"HOURS", "places"}); }
+        }
+        if (sh.flag("idle_only") && s.idle_known && s.idle_s < sh.num("idle_min", 5) * 60) { places0 = true; why.push_back({"BUSY", "places"}); }
+        if (sh.flag("pause_full_screen") && s.fs_known && s.full_screen) { places0 = true; why.push_back({"FULL_SCREEN", "places"}); }
+        bool members = members_any();           // part 2: a member kept for a run held here (or one for asking: section 56)
+        if (members_guarded() || paging_cuts()) why.push_back({"MEMORY", "places"});   // 7.3's guard: a member waits for room; section 66's paging watch
+        if (!members) why.push_back({"PLAN", "places"});   // no run held here: nothing to serve
+        g_offer_public = pub;   // section 56's P42: no LA-E3 (mt-block v2.145 serves its own computer's head past 7.4's limits)
+        int places = members ? 1 : 0, least = -1;   // section 66 (PL-E1): the smallest entry; 1 while no member has one
+        J runs_pl = places_runs_now(places0, least);
+        if (least >= 0) places = least;
+        if (places0) places = 0;
+        string runs_said;
+        for (auto& kv : runs_pl.o) runs_said += (runs_said.empty() ? " (runs " : ", ") + kv.first + ": " + std::to_string((int)kv.second.n);
+        if (!runs_said.empty()) runs_said += ")";
+        J w = J::obj();
+        if (why.empty()) { w.set("limit", J()); w.set("reason", J()); w.set("until", J()); }
+        else {
+            w.set("limit", why.front().second); w.set("reason", why.front().first);
+            w.set("until", why.front().first == "OWNER" && until > 0 ? J(iso_of(until)) : J());
+        }
+        g_why = w;
+
+        J o = J::obj();
+        o.set("v", 1); o.set("seq", 0); o.set("stop_now", stop_now); o.set("places", places);
+        o.set("card_mb", sh.num("card_mb", 0)); o.set("ram_mb", sh.num("ram_mb", 0)); o.set("roles", sh.str("roles", "block,relay,verifier"));
+        o.set("up_kbit", sh.num("up_kbit", 0)); o.set("month_mb", sh.num("month_mb", 0)); o.set("metered", sh.flag("metered"));
+        o.set("load_on_ask", sh.num("load_on_ask", 0)); o.set("public", pub); o.set("updates", sh.str("updates", "auto"));
+        if (!runs_pl.o.empty()) o.set("places_runs", runs_pl);   // section 66: absent while no member runs (OFF-I8: today's bytes)
+        o.set("stop_why", stop_why_of(why));   // section 84.3 (SW-I1): every condition holding, for head-serve's decoy gate
+        o.set("share_mb", share_mb_of(sh));   // section 76 (SH): the adviser's share (directory-spec 12b.4)
+        string body = dn::dump(o);
+        if (body != g_offer_body) {
+            o.set("seq", (double)(g_offer_seq + 1));
+            dnos::make_dir(dnos::join(P.data, DN_T("keys")));
+            if (write_atomic(keyp(DN_T("device.key.offer")), dn::dump(o) + "\n")) {
+                g_offer_seq++; g_offer_body = body;
+                LOG.line("OFFER", "seq " + std::to_string(g_offer_seq) + ": stop_now " + (stop_now ? "yes" : "no") + ", places " + std::to_string(places) + runs_said +
+                         ", public " + (pub ? "yes" : "no") + " (" + (why.empty() ? string("nothing limits it") : why.front().first) + ")");
+            } else LOG.line("OFFER", "not written: the old file stays (F07)");
+        }
+        J n = share_now_obj(s);
+        if (dn::dump(n) != dn::dump(g_share_sent)) g_share_pending = true;
+        if (g_share_pending) g_share_sent = n;
+    }
+    if (g_share_pending && now - g_share_sent_at >= 1000) {   // at each change, and never more than one a second
+        g_share_pending = false; g_share_sent_at = now;
+        J n = g_share_sent; n.set("age_ms", 0);
+        share_notify(n);
+    }
+}
+
+static bool check_share_key(const string& k, const J& v, string& why) {
+    auto num_in = [&](double lo, double hi) { return v.is_num() && v.n >= lo && v.n <= hi && std::floor(v.n) == v.n; };
+    if (k == "on" || k == "idle_only" || k == "mains_only" || k == "pause_full_screen" || k == "metered" || k == "peers_may_fetch" || k == "disk_as_memory" || k == "portmap" || k == "use_card") return v.is_bool();
+    if (k == "idle_min") return num_in(1, 1440);
+    if (k == "battery_floor_pct") return num_in(0, 100);
+    if (k == "heat_c") return v.is_null() || num_in(40, 110);
+    if (k == "card_mb" || k == "ram_mb" || k == "up_kbit" || k == "month_mb") return num_in(0, 1e9);
+    if (k == "disk_gb") return v.is_null() || (v.is_num() && v.n >= 0 && v.n <= 1e5);
+    if (k == "load_on_ask") return num_in(0, 1) || v.is_bool();   // section 70 (LK-E1): the window's switch sends true or false
+    if (k == "updates") return v.is_str() && (v.s == "auto" || v.s == "ask");
+    if (k == "roles") {
+        if (!v.is_str()) return false;
+        std::set<string> seen; size_t s = 0;
+        while (s <= v.s.size()) {
+            size_t e = v.s.find(',', s); if (e == string::npos) e = v.s.size();
+            string r = v.s.substr(s, e - s);
+            if (r != "block" && r != "relay" && r != "verifier") return false;
+            if (!seen.insert(r).second) return false;
+            s = e + 1;
+        }
+        return true;
+    }
+    if (k == "hours") {
+        if (v.is_null()) return true;
+        if (!v.is_arr() || v.a.size() > 8) return false;
+        for (auto& w : v.a) if (!w.is_arr() || w.a.size() != 2 || !w.a[0].is_str() || !w.a[1].is_str() || hhmm(w.a[0].s) < 0 || hhmm(w.a[1].s) < 0 || w.a[0].s == w.a[1].s) return false;
+        return true;
+    }
+    why = "unknown";
+    return true;
+}
+
+// ---------------------------------------------------------------- the diagnostics file (16; round P4: section 26)
+
+struct Diag { string text; uint64_t made; };
+static std::map<string, Diag> g_diags;
+
+static string system_lines() {   // os.h's readings (51, step 5), the same lines as before
+    string s;
+    s += "[system] " + dnos::os_text() + "\n";   // os.h (M5a): Windows' line as it was
+    s += "[processor] " + dnos::processor() + ", " + std::to_string(dnos::logical_processors()) + " logical processors\n";
+    dnos::Memory m = dnos::memory();
+    char b[160];
+    snprintf(b, sizeof b, "[memory] %.1f GB, %.1f GB free\n", m.total / 1073741824.0, m.free / 1073741824.0);
+    s += b;
+    for (auto& c : dnos::cards()) {   // the adapters' names and drivers only: nothing runs on a card
+        snprintf(b, sizeof b, ": %.1f GB of its own memory, driver %s\n", c.own_bytes / 1073741824.0, c.driver.c_str());
+        s += "[graphics] " + c.name + b;
+    }
+    if (!dnos::cards_read()) s += "[graphics] not read on this system yet\n";   // Linux until M5's readings (M5a)
+    if (keys_form() == "file") s += "[keys] in files only this user can read: no keyring on this computer\n";   // E.9; never on Windows
+    return s;
+}
+// whole: a hit counts only where a path part ends after it (the end, or a character no name goes on with)
+static string replace_all_ci(string s, const string& what, const string& with, bool whole = false) {
+    if (what.empty()) return s;
+    string lw = what; for (auto& ch : lw) ch = (char)tolower((unsigned char)ch);
+    string out; size_t i = 0;
+    while (i < s.size()) {
+        bool hit = i + lw.size() <= s.size();
+        for (size_t k = 0; hit && k < lw.size(); k++) if ((char)tolower((unsigned char)s[i + k]) != lw[k]) hit = false;
+        if (hit && whole && i + lw.size() < s.size()) {
+            unsigned char n = (unsigned char)s[i + lw.size()];
+            if (isalnum(n) || n == '.' || n == '_' || n == '-' || n >= 0x80) hit = false;   // "/root" is not "/rootfs"
+        }
+        if (hit) { out += with; i += lw.size(); } else out += s[i++];
+    }
+    return out;
+}
+// the data folder's path, then any "\Users\<name>", then the home folder itself on any system (16: the user's name in
+// a path becomes <user>; M5a: Linux's /home/<name> was left as it was)
+static string hide_paths(string s) {
+    s = replace_all_ci(s, U(P.data), "<data>");
+    string fwd = U(P.data); for (auto& ch : fwd) if (ch == '\\') ch = '/';
+    s = replace_all_ci(s, fwd, "<data>");
+    dnos::Path prof = dnos::home();   // os.h (51, step 5)
+    if (!prof.empty()) {
+        string home = dnos::to_utf8(prof); size_t k = home.find_last_of("\\/");
+        string name = k == string::npos ? "" : home.substr(k + 1);
+        if (!name.empty()) {
+            s = replace_all_ci(s, "\\Users\\" + name, "\\Users\\<user>"); s = replace_all_ci(s, "/Users/" + name, "/Users/<user>");
+            s = replace_all_ci(s, home, home.substr(0, k + 1) + "<user>", true);   // after them: Windows' text as it was
+        }
+    }
+    return s;
+}
+static string make_diag() {                       // called with g_mu held
+    string t = "DeepNile diagnostics, made " + iso_now() + " on this computer. Nothing in it was sent, and the program never sends it.\n";
+    t += string("[program] dn-engine ") + VERSION + " (round " + ROUND + "), channel major " + std::to_string(MAJOR) + "\n";
+    t += system_lines();
+    t += string("[engine] ") + es_name(g_state) + " since " + g_since + (g_state == ES::DEGRADED ? " (" + g_what + ")" : "") + "\n";
+    for (auto& c : g_children) t += "[child] " + c->name + ": " + cs_name(c->st) + (c->last_exit.is_null() ? "" : ", last exit " + dn::dump(c->last_exit)) + "\n";
+    t += "[settings] share " + dn::dump(share_obj()) + "\n";
+    t += "[settings] prefs " + dn::dump(prefs_obj()) + "\n";
+    t += string("[settings] legal ") + (legal_agreed() ? "agreed" : "not agreed yet") + "\n";
+    t += "[log] the engine's own lines of the last 24 hours\n";
+    string from = iso_of(unix_now() - 86400);
+    std::vector<string> lines;
+    for (double back : {86400.0, 0.0}) {
+        string day = iso_of(unix_now() - back).substr(0, 10), text;
+        if (!read_file(dnos::join(P.logs, W("engine-" + day + ".log")), text)) continue;
+        size_t s = 0;
+        for (size_t i = 0; i < text.size(); i++) if (text[i] == '\n') { string ln = text.substr(s, i - s); s = i + 1; if (ln.substr(0, 20) >= from.substr(0, 20)) lines.push_back(ln); }
+    }
+    size_t total = 0, keep = lines.size();
+    while (keep > 0 && total + lines[keep - 1].size() < (2u << 20)) { total += lines[keep - 1].size() + 1; keep--; }
+    std::map<string, string> seen;
+    string body;
+    for (size_t i = keep; i < lines.size(); i++) body += lines[i] + "\n";
+    string all = t + body, out;
+    size_t s = 0;
+    for (size_t i = 0; i < all.size(); i++) if (all[i] == '\n') { out += mask_line(all.substr(s, i - s), seen) + "\n"; s = i + 1; }
+    out = hide_paths(out);
+    if (!g_token.empty()) out = replace_all_ci(out, g_token, "<token>");   // never there; a second guard
+    return out;
+}
+
+// ---------------------------------------------------------------- the first run's measures (15's step 4; section 29)
+
+static J measure_cards() {   // os.h (51, step 5)
+    J a = J::arr();
+    for (auto& c : dnos::cards()) { J o = J::obj(); o.set("name", c.name); o.set("mb", (double)(c.own_bytes >> 20)); a.push(o); }
+    return a;
+}
+static J measure_memory() {
+    dnos::Memory m = dnos::memory();
+    J r = J::obj(); r.set("total_mb", (double)(m.total >> 20)); r.set("free_mb", (double)(m.free >> 20));
+    return r;
+}
+static J measure_disk() {
+    dnos::Disk d = dnos::disk(P.data);
+    J r = J::obj();
+    if (d.known) { r.set("free_gb", (double)(d.free >> 30)); r.set("total_gb", (double)(d.total >> 30)); }
+    return r;
+}
+
+// the device key (10.1, 10.2; link-security-spec 9d): a seed from the system's source, written once in the form
+// mt-id.h's load_key reads ("DNK1" 'D' and a DPAPI blob of the user's scope), never over another file, wiped after
+static void make_device_key() {
+    dnos::make_dir(dnos::join(P.data, DN_T("keys")));
+    Path path = keyp(DN_T("device.key"));
+    if (dnos::exists(path)) return;
+    unsigned char seed[32];
+    if (!random_bytes(seed, sizeof seed)) { LOG.line("KEYS", "no random bytes: the device key was not made"); return; }
+    string b, note;
+    dnos::Seal s = dnos::seal_key(seed, "DeepNile device key", b, &note);   // os.h (51, step 3; E.9; 102)
+    dnos::wipe(seed, sizeof seed);
+    if (s == dnos::Seal::REFUSED) { LOG.line("KEYS", "the system's protection failed: the device key was not made"); return; }
+    if (!note.empty()) LOG.line("KEYS", "this computer's TPM did not seal it (" + note + ")");   // 102.2: then plain
+    dnos::File h;
+    if (!h.open_new(path)) { if (!b.empty()) dnos::wipe(&b[0], b.size()); LOG.line("KEYS", "the device key file exists or cannot be made; left as it is"); return; }
+    bool wrote = h.write(b.data(), b.size()) && h.flush();
+    h.close();
+    if (!b.empty()) dnos::wipe(&b[0], b.size());   // a plain key's bytes are its secret
+    LOG.line("KEYS", !wrote ? "the device key could not be written"
+                     : s == dnos::Seal::PLAIN ? "the device key was made now, in a file only this user can read: no keyring answers on this computer"
+                     : s == dnos::Seal::TPM ? "the device key was made now, sealed by this computer's TPM: no keyring answers on this computer"
+                                              : "the device key was made now, in the system's protected form");
+}
+
+// E.9 (link-security-spec 9e): "protected" when every key file here is in a system's form, "file" when one is plain
+// (a Linux computer with no keyring, decision 217), "none" before the first is made; read from each file's first bytes
+static string keys_form() {
+    bool any = false, plain = false;
+    for (auto& e : dnos::list_dir(dnos::join(P.data, DN_T("keys")))) {
+        if (e.dir) continue;
+        string n = U(e.name);
+        if (n != "device.key" && n != "owner.key" && n != "history.key") continue;   // the seeds' files (section 29)
+        string head;
+        dnos::File f; size_t got = 0; char b[5];
+        if (!f.open_read(keyp(e.name.c_str())) || !f.read(b, 5, got)) continue;
+        head.assign(b, got);
+        any = true;
+        if (head.compare(0, 4, "DNK1") != 0) plain = true;
+    }
+    return !any ? "none" : plain ? "file" : "protected";
+}
+// E.9: every 'S' key file's keyring item unlocked once at the start, before any child (mt-id.h's keyring_unlock: it may
+// show the system's own unlock dialog to the owner; a child never does, SEC-I4). Off Linux it does nothing.
+static void keys_unlock() {
+    for (auto& e : dnos::list_dir(dnos::join(P.data, DN_T("keys")))) {
+        if (e.dir) continue;
+        string raw;
+        if (!dnos::read_file(keyp(e.name.c_str()), raw, 4096) || raw.compare(0, 5, "DNK1S") != 0) continue;
+        string why = mtid::keyring_unlock(raw, U(e.name).c_str());
+        if (!why.empty()) LOG.line("KEYS", "the keyring stays locked: " + why);
+    }
+}
+
+// ---------------------------------------------------------------- the history on this computer (13; round P10: section 34)
+
+static Path hist_dir() { return dnos::join(P.data, DN_T("history")); }
+static uint64_t now_ms() { return (uint64_t)(unix_now() * 1000.0); }
+#include "reports.inc"
+#include "update.inc"   // signed updates (section 42)
+#include "syspkg.inc"   // a system package's install, its check of a new package, its folder (section 99, P99)
+#include "check.inc"    // the install check (section 97, P89)
+#include "help.inc"     // Help's check (section 44)
+#include "models.inc"   // models: the catalogue, the fetch, the parts held (section 46)
+#include "plan.inc"     // the planner for one computer (section 48)
+#include "profile.inc"  // the children from the release profile (section 52)
+static bool history_key(unsigned char out[32]);   // below (section 34)
+static string hist_keep(const unsigned char k[32]);   // below (section 94.3)
+static string leave_begin();           // leave.inc (section 96)
+static bool leave_after_fail();
+static void leave_to_moving(bool adopt);
+static bool leave_leaving();
+static bool leave_has_computers();
+static bool ask_any_open();      // ask.inc (section 96.1)
+#include "pair.inc"     // adding a computer by its 9-digit code, the engine's half (section 92, P83)
+static bool hist_has_files() {   // a conversation's file, or one set aside (the "*.dnh*" it always looked for)
+    for (auto& e : dnos::list_dir(hist_dir())) { string n = U(e.name); size_t k = n.find(".dnh"); if (k != string::npos) return true; }
+    return false;
+}
+// made with the owner; for an owner of an earlier round only while no conversation exists: a lost key never gets a
+// silent new one over the conversations it sealed
+static bool ensure_history_key() {
+    if (dnos::exists(keyp(DN_T("history.key")))) return true;
+    if (leave_pending()) return false;   // 96.5: no key is made while a join instead is under way
+    if (has_identity() && hist_has_files()) report_fault("engine.degraded", "history", "key_lost");   // problems-spec 2 (94.4: a joined one too)
+    if (!owner_exists() || hist_has_files()) return false;
+    unsigned char k[32];
+    if (!random_bytes(k, 32)) return false;
+    dnos::make_dir(dnos::join(P.data, DN_T("keys")));
+    bool ok = write_protected_seed(keyp(DN_T("history.key")), k);
+    dnos::wipe(k, 32);
+    LOG.line("HISTORY", ok ? "the history key was made, in the system's protected form" : "the history key could not be written");
+    return ok;
+}
+static bool history_key(unsigned char out[32]) {
+    string raw;
+    if (!read_file(keyp(DN_T("history.key")), raw, 1 << 14)) return false;
+    std::string bad = mtid::seed_from_bytes(raw, out, "key");
+    if (!raw.empty()) dnos::wipe(&raw[0], raw.size());
+    if (!bad.empty()) { dnos::wipe(out, 32); return false; }
+    return true;
+}
+// section 94.3: a joined computer keeps the history key its owner's step brought; "" when kept (or the same one was
+// here), else why not. Never over a different key while conversation files exist (DP-I10)
+static string hist_keep(const unsigned char k[32]) {
+    Path p = keyp(DN_T("history.key"));
+    if (dnos::exists(p)) {
+        unsigned char cur[32];
+        bool same = false;
+        if (history_key(cur)) { same = crypto_verify32(cur, k) == 0; dnos::wipe(cur, 32); }
+        if (same) return "";
+        if (hist_has_files()) return "a different history key is here, with conversations: kept as it is";
+        Path tmp = keyp(DN_T("history.key.new"));
+        dnos::remove(tmp);
+        if (!write_protected_seed(tmp, k)) return "it could not be written";
+        if (!dnos::rename_over(tmp, p)) { dnos::remove(tmp); return "it could not be put in place"; }
+        return "";
+    }
+    dnos::make_dir(dnos::join(P.data, DN_T("keys")));
+    return write_protected_seed(p, k) ? "" : "it could not be written";
+}
+static void set_aside_file(const string& hexid) {
+    report_fault("history.damaged", "history", "set_aside");
+    Path p = dnh::path_of(hist_dir(), hexid);
+    dnos::rename_over(p, p + DN_T(".bad"));
+    LOG.line("HISTORY", "a conversation's file did not open whole: set aside as " + hexid + ".dnh.bad (H-I3)");
+}
+enum class Got { OK, NO_KEY, NOT_FOUND, SET_ASIDE };
+static Got open_conv(const string& hexid, unsigned char id[16], std::vector<J>& recs) {
+    if (!dnh::unhex(hexid, id, 16)) return Got::NOT_FOUND;
+    unsigned char hk[32];
+    if (!history_key(hk)) return Got::NO_KEY;
+    uint64_t whole = 0;
+    dnh::Open o = dnh::read_conv(dnh::path_of(hist_dir(), hexid), hk, id, recs, whole);
+    dnos::wipe(hk, 32);
+    if (o == dnh::Open::MISSING) return Got::NOT_FOUND;
+    if (o == dnh::Open::DAMAGED) { set_aside_file(hexid); return Got::SET_ASIDE; }
+    return Got::OK;
+}
+static bool rec_before(const J& a, const J& b) {
+    double ta = a.num("time"), tb = b.num("time");
+    if (ta != tb) return ta < tb;
+    return a.str("id") < b.str("id");
+}
+// the conversation as the newest records say: title, model, reach, pinned, in the bin or not (13); sorts the records
+static J conv_meta(std::vector<J>& recs) {
+    std::sort(recs.begin(), recs.end(), rec_before);
+    J m = J::obj();
+    m.set("title", ""); m.set("model", ""); m.set("reach", ""); m.set("project", ""); m.set("pinned", false); m.set("binned", false);
+    double t = 0, bin_at = 0;
+    for (auto& r : recs) {
+        string k = r.str("t");
+        t = std::max(t, r.num("time"));
+        if (k == "meta") {
+            for (const char* f : {"title", "model", "reach", "project"}) if (r.get(f) && r.get(f)->is_str()) m.set(f, r.str(f));   // project: section 65
+            if (r.get("pinned")) m.set("pinned", r.flag("pinned"));
+        } else if (k == "bin") { m.set("binned", r.flag("on")); bin_at = r.num("time"); }
+    }
+    double n = 0; for (auto& r : recs) if (r.str("t") != "part") n++;   // section 59 (AF-E3): an answer's parts not counted
+    m.set("time", t); m.set("bin_at", bin_at); m.set("records", n);
+    return m;
+}
+static J conv_list(bool with_bin) {
+    J convs = J::arr(), aside = J::arr();
+    std::vector<string> names;
+    for (auto& e : dnos::list_dir(hist_dir())) names.push_back(U(e.name));   // os.h (51, step 5b)
+    std::sort(names.begin(), names.end());
+    for (auto& n : names) {
+        if (ends_with(n, ".dnh.bad")) { aside.push(n); continue; }
+        if (!ends_with(n, ".dnh") || n.size() != 36) continue;
+        string hexid = n.substr(0, 32);
+        unsigned char id[16];
+        std::vector<J> recs;
+        Got g = open_conv(hexid, id, recs);
+        if (g == Got::SET_ASIDE) { aside.push(hexid + ".dnh.bad"); continue; }
+        if (g != Got::OK) continue;
+        J m = conv_meta(recs);
+        if (m.flag("binned") && !with_bin) continue;
+        m.set("conv", hexid);
+        convs.push(m);
+    }
+    std::sort(convs.a.begin(), convs.a.end(), [](const J& x, const J& y) {
+        if (x.flag("pinned") != y.flag("pinned")) return x.flag("pinned");
+        return x.num("time") > y.num("time");
+    });
+    J r = J::obj(); r.set("convs", convs); r.set("set_aside", aside);
+    return r;
+}
+static uint64_t g_bin_swept = 0;
+// a conversation thirty days in the bin is erased (13), at the start and once a day
+static void bin_sweep() {
+    g_bin_swept = now_ms();
+    if (!has_identity() || leave_pending()) return;   // 94.4; 96.5 (IJ-I2)
+    J l = conv_list(true);
+    for (auto& c : l.get("convs")->a)
+        if (c.flag("binned") && (double)g_bin_swept - c.num("bin_at") >= 30.0 * 86400 * 1000) {
+            dnos::remove(dnh::path_of(hist_dir(), c.str("conv")));
+            LOG.line("HISTORY", "a conversation thirty days in the bin was erased");
+        }
+}
+static void history_at_start() {
+    leave_startup();    // 96.5: a join instead left in the middle, gone on with or undone, before the node starts
+    joined_refresh();   // 94.4: whether this computer is one of its owner's, read once at the start
+    if (!has_identity() || leave_pending()) return;
+    ensure_history_key();
+    bin_sweep();
+}
+static string lower_ascii(string s) { for (auto& ch : s) if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32); return s; }
+static string snippet(const string& text, size_t at, size_t qn) {
+    size_t s = at > 40 ? at - 40 : 0, e = std::min(text.size(), at + qn + 40);
+    while (s > 0 && ((unsigned char)text[s] & 0xC0) == 0x80) s--;
+    while (e < text.size() && ((unsigned char)text[e] & 0xC0) == 0x80) e++;
+    return (s ? "\xE2\x80\xA6" : "") + text.substr(s, e - s) + (e < text.size() ? "\xE2\x80\xA6" : "");
+}
+// a record appended to a conversation: 0 written (rec gets its id, unless keep_id and it has one, and its time), 1 no
+// history key, 2 no such conversation, 3 not written (the file stays as it was); all: every record after it
+static int conv_write(const string& hexid, J& rec, bool keep_id, std::vector<J>* all = nullptr) {
+    unsigned char cid[16];
+    std::vector<J> recs;
+    Got g = open_conv(hexid, cid, recs);
+    if (g == Got::NO_KEY) return 1;
+    if (g != Got::OK) return 2;
+    // a record's time: the later of the clock and one millisecond after the newest record already here (34, H-I5),
+    // so two actions in one millisecond, or a clock set back, never reorder a conversation's records
+    double newest = 0;
+    for (auto& x : recs) newest = std::max(newest, x.num("time"));
+    if (!keep_id || rec.str("id").empty()) rec.set("id", dnh::rec_id());
+    rec.set("time", std::max((double)now_ms(), newest + 1));
+    if (!rec.get("parent")) rec.set("parent", "");
+    unsigned char hk[32];
+    if (!history_key(hk)) return 1;
+    bool ok = dnh::append(dnh::path_of(hist_dir(), hexid), hk, cid, rec, false);
+    dnos::wipe(hk, 32);
+    if (!ok) { LOG.line("HISTORY", "a record could not be written: the file stays as it was"); return 3; }
+    recs.push_back(rec);
+    if (all) all->swap(recs);
+    return 0;
+}
+static bool ask_open_answer(const string& aid);   // ask.inc (section 59)
+// section 59 (AF-E2): an answer a stop cut (its parts, no record of its own, no head of this engine writing it) gets its
+// record when its conversation is read: failed, interrupted, its text the parts applied in their order (AF-I2)
+static void conv_settle(const string& hexid, std::vector<J>& recs) {
+    std::map<string, string> model_of;   // a turn's model
+    std::map<string, double> recorded;   // an answer's latest record (its own or a replacing one): its time
+    std::vector<string> order;
+    std::map<string, std::vector<J>> parts;
+    for (auto& r : recs) {
+        string k = r.str("t");
+        if (k == "turn") model_of[r.str("id")] = r.str("model");
+        else if (k == "answer") { string a = r.get("replaces") ? r.str("replaces") : r.str("id"); recorded[a] = std::max(recorded.count(a) ? recorded[a] : 0.0, r.num("time")); }
+        else if (k == "part") { string a = r.str("answer"); if (!parts.count(a)) order.push_back(a); parts[a].push_back(r); }
+    }
+    std::vector<J> made;
+    for (auto& aid : order) {
+        if (aid.empty() || ask_open_answer(aid)) continue;
+        auto& ps = parts[aid];
+        std::sort(ps.begin(), ps.end(), rec_before);
+        bool after = recorded.count(aid) && ps.back().num("time") > recorded[aid];   // section 64 (CT-E3): a continuation a stop cut
+        if (recorded.count(aid) && !after) continue;
+        string text, turn; double n = 0;
+        for (auto& p : ps) {
+            size_t at = (size_t)std::max(0.0, p.num("at", 0)), i = 0, ch = 0;
+            while (i < text.size() && ch < at) { i++; while (i < text.size() && ((unsigned char)text[i] & 0xC0) == 0x80) i++; ch++; }
+            text = text.substr(0, i) + p.str("text");
+            n = p.num("n", n); turn = p.str("turn");
+        }
+        J rec = J::obj();
+        rec.set("t", "answer"); rec.set(after ? "replaces" : "id", aid); rec.set("parent", turn); rec.set("text", text);
+        rec.set("reason", "failed"); rec.set("code", "interrupted"); rec.set("words", n); rec.set("ms", 0.0);
+        J pos = J::obj(); pos.set("used", 0.0); pos.set("limit", J()); rec.set("positions", pos);
+        rec.set("model", model_of.count(turn) ? model_of[turn] : string());
+        made.push_back(rec);
+    }
+    for (auto& rec : made) {
+        std::vector<J> all;
+        if (conv_write(hexid, rec, true, &all) == 0) {
+            recs.swap(all);
+            LOG.line("HISTORY", "an answer a stop cut closed from its parts (" + std::to_string((long long)rec.num("words", 0)) + " words; section 59)");   // a count only (AS-I3)
+        }
+    }
+}
+static void conv_append(const std::shared_ptr<Client>& c, const J& id, const string& hexid, J rec) {
+    std::vector<J> recs;
+    int e = conv_write(hexid, rec, false, &recs);
+    if (e == 1) { c->error(id, "not_available", "err.history_key"); return; }
+    if (e == 2) { c->error(id, "not_found", "err.no_conv"); return; }
+    if (e == 3) { c->error(id, "internal", "err.history_write"); return; }
+    J m = conv_meta(recs); m.set("conv", hexid);
+    c->reply(id, m);
+}
+static J ask_streaming(const string& conv);   // ask.inc (section 53)
+#include "projects.inc"   // projects (section 65)
+#include "leave.inc"      // "Join my other computers instead" (section 96, P86)
+static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a) {
+    if (leave_pending()) { J d = J::obj(); d.set("why", "moving"); c->error(id, "not_ready", "err.not_ready", d); return; }   // 96.5 (IJ-I2): before any file is opened
+    if (!has_identity()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return; }   // 94.4: home or joined
+    if (!ensure_history_key()) { c->error(id, "not_available", "err.history_key"); return; }
+    if (op == "conv.list") {
+        if (now_ms() - g_bin_swept > 86400000ull) bin_sweep();
+        c->reply(id, conv_list(a.flag("bin")));
+        return;
+    }
+    if (op == "conv.new") {
+        unsigned char cid[16], hk[32];
+        if (!dnh::rnd(cid, 16) || !history_key(hk)) { c->error(id, "not_available", "err.history_key"); return; }
+        dnos::make_dir(hist_dir());
+        J rec = J::obj();
+        rec.set("t", "meta"); rec.set("id", dnh::rec_id()); rec.set("parent", ""); rec.set("time", (double)now_ms());
+        rec.set("title", a.str("title")); rec.set("model", a.str("model")); rec.set("reach", a.str("reach", "mine")); rec.set("pinned", false);
+        if (!a.str("project").empty()) {   // section 65: made in a project
+            std::vector<J> prs;
+            if (pj_read(prs) != Got::OK || !pj_map(prs).count(a.str("project"))) { dnos::wipe(hk, 32); J d = J::obj(); d.set("why", "project"); c->error(id, "bad_request", "err.bad_request", d); return; }
+            rec.set("project", a.str("project"));
+        }
+        string hexid = dnh::hex(cid, 16);
+        bool ok = dnh::append(dnh::path_of(hist_dir(), hexid), hk, cid, rec, true);
+        dnos::wipe(hk, 32);
+        if (!ok) { c->error(id, "internal", "err.history_write"); return; }
+        J r = J::obj(); r.set("conv", hexid);
+        c->reply(id, r);
+        return;
+    }
+    if (op == "conv.search") {
+        string q = lower_ascii(a.str("q"));
+        if (q.empty() || q.size() > 200) { c->error(id, "bad_request", "err.bad_request"); return; }
+        J hits = J::arr(), l = conv_list(false);
+        for (auto& cv : l.get("convs")->a) {
+            unsigned char cid[16];
+            std::vector<J> recs;
+            if (open_conv(cv.str("conv"), cid, recs) != Got::OK) continue;
+            std::sort(recs.begin(), recs.end(), rec_before);
+            for (auto& r : recs) {
+                string k = r.str("t");
+                if (k != "turn" && k != "answer" && k != "edit") continue;
+                string text = r.str("text");
+                size_t at = lower_ascii(text).find(q);
+                if (at == string::npos) continue;
+                J h = J::obj(); h.set("conv", cv.str("conv")); h.set("turn", r.str("id")); h.set("snippet", snippet(text, at, q.size()));
+                hits.push(h);
+                if (hits.a.size() >= 50) break;
+            }
+            if (hits.a.size() >= 50) break;
+        }
+        J r = J::obj(); r.set("hits", hits);
+        c->reply(id, r);                                   // opened in memory only: no index on disk (H-I1)
+        return;
+    }
+    string hexid = a.str("conv");
+    if (op == "conv.rename" || op == "conv.pin") {
+        J rec = J::obj(); rec.set("t", "meta");
+        if (op == "conv.rename") {
+            string tt = a.str("title");
+            if (tt.size() > 300) { c->error(id, "bad_request", "err.bad_request"); return; }
+            rec.set("title", tt);
+        } else rec.set("pinned", a.flag("on"));
+        conv_append(c, id, hexid, rec);
+        return;
+    }
+    if (op == "conv.move") {   // section 65 (PJ-E2): into a project, or "" for none; a waiting head of it is closed (PJ-E3)
+        string pid = a.str("project");
+        if (!pid.empty()) {
+            std::vector<J> prs;
+            if (pj_read(prs) != Got::OK || !pj_map(prs).count(pid)) { J d = J::obj(); d.set("why", "project"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        }
+        J rec = J::obj(); rec.set("t", "meta"); rec.set("project", pid);
+        ask_conv_changed(hexid);
+        conv_append(c, id, hexid, rec);
+        return;
+    }
+    if (op == "conv.delete" || op == "conv.restore") {
+        J rec = J::obj(); rec.set("t", "bin"); rec.set("on", op == "conv.delete");
+        conv_append(c, id, hexid, rec);
+        return;
+    }
+    unsigned char cid[16];
+    std::vector<J> recs;
+    Got g = open_conv(hexid, cid, recs);
+    if (g == Got::NO_KEY) { c->error(id, "not_available", "err.history_key"); return; }
+    if (g != Got::OK) { c->error(id, "not_found", "err.no_conv"); return; }
+    if (op == "conv.get" || op == "conv.export") conv_settle(hexid, recs);   // section 59 (AF-E2)
+    J meta = conv_meta(recs);
+    if (op == "conv.get") {
+        J arr = J::arr(); for (auto& r : recs) if (r.str("t") != "part") { J x = r; if (x.get("rec")) x.set("rec", J()); arr.push(x); }   // AF-E3; section 79: no head's record
+        J r = J::obj(); r.set("conv", hexid); r.set("meta", meta); r.set("records", arr);
+        r.set("streaming", ask_streaming(hexid));   // section 53 (9.4): the answer in flight, from its head
+        c->reply(id, r);
+        return;
+    }
+    if (op == "conv.export") {
+        string fmt = a.str("format", "md");
+        string text;
+        if (fmt == "json") {
+            J arr = J::arr(); for (auto& r : recs) if (r.str("t") != "part") { J x = r; if (x.get("rec")) x.set("rec", J()); arr.push(x); }   // AF-E3; section 79
+            J o = J::obj(); o.set("conv", hexid); o.set("meta", meta); o.set("records", arr);
+            text = dn::dump(o);
+        } else if (fmt == "md") {
+            text = "# " + (meta.str("title").empty() ? string("Conversation") : meta.str("title")) + "\n\n";
+            std::map<string, string> newest;   // part 3 (AS-E4): an answer a later record replaces is shown as that record says
+            for (auto& r : recs) if (r.str("t") == "answer" && r.get("replaces")) newest[r.str("replaces")] = r.str("text");
+            for (auto& r : recs) {
+                string k = r.str("t");
+                if (k == "turn") text += "**You:** " + r.str("text") + "\n\n";
+                else if (k == "edit") text += "**You (edited):** " + r.str("text") + "\n\n";
+                else if (k == "answer" && !r.get("replaces")) text += "**DeepNile:** " + (newest.count(r.str("id")) ? newest[r.str("id")] : r.str("text")) + "\n\n";
+            }
+        } else { c->error(id, "bad_request", "err.bad_request"); return; }
+        if (a.get("path")) {   // section 61 (CA-E5): written where the owner chose in the frame's save window, never over a file
+            Path path = W(a.str("path"));
+            if (path.size() < 3 || !dnos::is_full(path)) { J d = J::obj(); d.set("why", "not a full path"); c->error(id, "bad_request", "err.bad_request", d); return; }
+            dnos::File h;
+            if (!h.open_new(path)) {
+                J d = J::obj(); d.set("why", dnos::exists(path) ? "exists" : "cannot write");
+                c->error(id, "bad_request", "err.bad_request", d);
+                return;
+            }
+            bool ok = h.write(text.data(), text.size()) && h.flush();
+            h.close();
+            if (!ok) { dnos::remove(path); J d = J::obj(); d.set("why", "cannot write"); c->error(id, "bad_request", "err.bad_request", d); return; }
+            LOG.line("HISTORY", "a conversation exported (" + fmt + ", " + std::to_string((long long)text.size()) + " bytes) where the user chose");   // counts only
+            J r = J::obj(); r.set("path", a.str("path")); r.set("bytes", (double)text.size());
+            c->reply(id, r);
+            return;
+        }
+        J r = J::obj(); r.set("text", text);
+        c->reply(id, r);
+        return;
+    }
+    c->error(id, "bad_request", "err.bad_request");
+}
+
+#include "ask.inc"      // asking: the engine's client of head-serve (section 52, part 3)
+
+// ---------------------------------------------------------------- the ops (4.5; this round: section 24)
+
+static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "prefs.get", "prefs.set", "legal.get", "legal.agree", "engine.quit", "log.tail",
+                            "offer.get", "offer.set", "offer.why", "offer.preview", "share.pause", "share.resume", "share.watch",
+                            "diag.make", "diag.save", "diag.drop", "first.measure", "first.finish", "check.card_yes", "notices.get",
+                            "id.get", "id.owner.new", "id.recovery.show", "id.recovery.check", "id.recovery.skip", "id.recovery.renew", "id.recovery.cancel",
+                            "conv.new", "conv.list", "conv.get", "conv.rename", "conv.pin", "conv.delete", "conv.restore", "conv.search", "conv.export", "conv.move",
+                            "project.list", "project.new", "project.set", "project.delete",
+                            "ask.quote", "ask.send", "ask.stop", "ask.watch", "ask.continue",
+                            "reports.get", "report.note", "update.get", "update.check", "update.yes", "update.apply", "help.check",
+                            "model.list", "model.fetch", "model.pause", "model.resume", "model.peer_yes", "model.remove", "model.watch", "model.assemble", "model.plan", "model.check",
+                            "advice.get", "advice.decline",
+                            "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get"};
+static void request_stop(const string& why);
+
+static J tail_lines(int n) {
+    string text; J out = J::arr();
+    if (!read_file(LOG.today_path(), text)) return out;
+    std::vector<string> lines; size_t s = 0;
+    for (size_t i = 0; i < text.size(); i++) if (text[i] == '\n') { lines.push_back(text.substr(s, i - s)); s = i + 1; }
+    std::map<string, string> seen;
+    size_t from = lines.size() > (size_t)n ? lines.size() - n : 0;
+    for (size_t i = from; i < lines.size(); i++) out.push(mask_line(lines[i], seen));
+    return out;
+}
+
+static void handle(const std::shared_ptr<Client>& c, const string& line) {
+    J m; string perr;
+    if (!dn::parse(line, m, &perr) || !m.is_obj()) { J d = J::obj(); d.set("why", perr.empty() ? "not an object" : perr); c->error(J(), "bad_request", "err.bad_request", d); return; }
+    J id = m.get("id") ? *m.get("id") : J();
+    string op = m.str("op");
+    const J* av = m.get("a");
+    J a = av && av->is_obj() ? *av : J::obj();
+    if (!id.is_num()) { c->error(id, "bad_request", "err.bad_request", J::obj()); return; }
+    if (m.get("v") && m.num("v", -1) != MAJOR && op != "hello") { c->error(id, "needs_update", "err.f05"); return; }
+
+    if (!c->hello_ok) {
+        if (op != "hello") {
+            c->error(id, "bad_token", "err.bad_token");
+            if (++c->bad_tokens >= 3) c->ending = true;
+            return;
+        }
+        if (!ct_equal(a.str("token"), g_token)) {
+            LOG.line("CHANNEL", "client " + std::to_string(c->num) + ": a wrong token");
+            c->error(id, "bad_token", "err.bad_token");
+            if (++c->bad_tokens >= 3) c->ending = true;
+            return;
+        }
+        bool ours = false;
+        if (const J* mj = a.get("majors")) for (auto& x : mj->a) if (x.is_num() && x.n == MAJOR) ours = true;
+        if (!ours) { J d = J::obj(); d.set("major", MAJOR); c->error(id, "needs_update", "err.f05", d); return; }
+        c->hello_ok = true;
+        LOG.line("CHANNEL", "client " + std::to_string(c->num) + ": hello from " + a.str("client", "?") + " " + a.str("client_version", "?"));
+        J r = J::obj();
+        r.set("engine_version", VERSION); r.set("release", VERSION); r.set("major", MAJOR); r.set("minor", MINOR);
+        J ops = J::arr(); for (auto o : OPS) if (string(o) != "hello") ops.push(o);
+        if (g_test) ops.push("test.noise");
+        r.set("ops", ops); r.set("stage", "A");
+        c->reply(id, r);
+        return;
+    }
+
+    std::unique_lock<std::mutex> g(g_mu);
+    static const std::set<string> before_agree = {"hello", "state.get", "state.watch", "unwatch", "prefs.get", "prefs.set", "legal.get", "legal.agree", "engine.quit", "log.tail",
+                                                  "diag.make", "diag.save", "diag.drop", "reports.get", "report.note", "reports.kick",
+                                                  "update.get", "update.check", "update.yes", "update.apply", "help.check"};
+    bool known = std::find_if(std::begin(OPS), std::end(OPS), [&](const char* o) { return op == o; }) != std::end(OPS) || (g_test && (op == "test.noise" || op == "reports.kick"));
+    if (!known) { J d = J::obj(); d.set("op", op); c->error(id, "unknown_op", "err.unknown_op", d); return; }
+    if (!legal_agreed() && !before_agree.count(op)) { J d = J::obj(); d.set("for", "legal.agree"); c->error(id, "not_ready", "err.not_ready", d); return; }
+
+    if (op == "hello") { c->error(id, "bad_request", "err.bad_request"); return; }
+    if (op == "state.get") { c->reply(id, state_obj()); return; }
+    if (op == "state.watch") {
+        { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "state"; }
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "unwatch") {
+        double sub = a.num("sub", -1);
+        bool had;
+        { std::lock_guard<std::mutex> cg(c->mu); had = c->subs.erase(sub) > 0; }
+        if (!had) { c->error(id, "not_found", "err.not_found"); return; }
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "prefs.get") { c->reply(id, prefs_obj()); return; }
+    if (op == "reports.get") { g.unlock(); c->reply(id, reports_get()); return; }   // problems-spec 4
+    if (op == "help.check") { g.unlock(); c->reply(id, help_check()); return; }     // section 44: read here, nothing sent
+    // models (section 46): g_mu let go first, then the models' lock (the order models.inc keeps)
+    if (op == "model.list") { g.unlock(); c->reply(id, model_list()); return; }
+    if (op == "advice.get") { bool on = share_obj().flag("on"); g.unlock(); c->reply(id, advice_get(on)); return; }   // section 76 (AD)
+    if (op == "advice.decline") { g.unlock(); advice_decline(); c->reply(id, J::obj()); return; }
+    if (op == "model.fetch") {
+        J sh = share_obj(); const J* dg = sh.get("disk_gb");
+        double ceiling = dg && dg->is_num() ? dg->n : -1;
+        g.unlock();
+        string code; J d; J r = model_fetch(a, ceiling, code, d);
+        if (!code.empty()) { if (d.is_obj()) c->error(id, code.c_str(), "err." + code, d); else c->error(id, code.c_str(), "err." + code); return; }
+        c->reply(id, r); return;
+    }
+    if (op == "model.pause" || op == "model.resume" || op == "model.peer_yes") {
+        g.unlock(); string code = model_job_op(op, a);
+        if (!code.empty()) { c->error(id, code.c_str(), "err." + code); return; }
+        c->reply(id, J::obj()); return;
+    }
+    if (op == "model.remove") {   // part 2 (MB-E2): each member whose run holds a removed unit is stopped first, then the remove
+        std::vector<string> keys;
+        if (const J* ps = a.get("parts")) if (ps->is_arr()) for (auto& cp : g_children) {
+            Child& mc = *cp;
+            if (mc.role_name != "member" || mc.retire || mc.run.model != a.str("model")) continue;
+            bool hit = false; for (auto& p : ps->a) if (p.is_num() && (int)p.n >= mc.run.a && (int)p.n < mc.run.b) hit = true;
+            if (!hit) continue;
+            mc.hold = true; keys.push_back(mc.run.key);
+            if (mc.proc.running() && mc.st != CS::STOPPING) { LOG.line("STOP", mc.name + ": a unit of its run is being removed"); ask_stop(mc, false); }
+        }
+        g.unlock();
+        auto mine = [&](const Child& x) { return x.role_name == "member" && std::find(keys.begin(), keys.end(), x.run.key) != keys.end(); };
+        for (uint64_t until = mono_ms() + scaled(30) + 3000; !keys.empty() && mono_ms() < until;) {
+            bool any = false;
+            { std::lock_guard<std::mutex> l(g_mu); for (auto& cp : g_children) if (mine(*cp) && cp->proc.running()) any = true; }
+            if (!any) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        string code = model_remove(a);
+        if (!keys.empty()) { std::lock_guard<std::mutex> l(g_mu); members_look(); for (auto& cp : g_children) if (mine(*cp)) cp->hold = false; }
+        if (!code.empty()) { c->error(id, code.c_str(), "err." + code); return; }
+        c->reply(id, J::obj()); return;
+    }
+    if (op == "model.check") {   // section 49
+        g.unlock(); string code; J r = model_check(a, code);
+        if (!code.empty()) { c->error(id, code.c_str(), "err." + code); return; }
+        c->reply(id, r); return;
+    }
+    if (op == "model.plan") {   // section 48: it proposes; it never fetches (PL-I1)
+        J sh = share_obj(); g.unlock(); string code; J r = model_plan(a, sh, code);
+        if (!code.empty()) { c->error(id, code.c_str(), "err." + code); return; }
+        c->reply(id, r); return;
+    }
+    if (op == "model.assemble") {   // section 47
+        g.unlock(); string code, why; J r = model_assemble(a, code, why);
+        if (!code.empty()) { J d = J::obj(); if (!why.empty()) d.set("why", why); c->error(id, code.c_str(), "err." + code, d); return; }
+        c->reply(id, r); return;
+    }
+    if (op == "model.watch") { { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "model"; } c->reply(id, J::obj()); return; }
+    // signed updates (42.5): g_mu let go first, then the update lock (the order update.inc keeps)
+    if (op == "update.get") { g.unlock(); std::lock_guard<std::mutex> u(g_up_mu); c->reply(id, up_obj()); return; }
+    if (op == "update.check") {
+        g.unlock();
+        std::lock_guard<std::mutex> u(g_up_mu);
+        if (g_up_first_done && !g_up_mirrors.empty()) up_check_locked();
+        c->reply(id, up_obj());
+        return;
+    }
+    if (op == "update.apply") {   // 42.4b: the frame's runner gets the plan; the state is saved before the answer
+        g.unlock();
+        std::lock_guard<std::mutex> u(g_up_mu);
+        string why; J plan = up_apply(why);
+        if (!plan.is_obj()) { J d = J::obj(); d.set("why", why); c->error(id, "not_ready", "err.update_apply", d); return; }
+        up_changed();
+        c->reply(id, plan);
+        return;
+    }
+    if (op == "check.card_yes") {   // 97.5a (CS-I2): the owner's yes to the card's set, naming the figure shown
+        const J* fig = a.get("mb");
+        if (!fig || !fig->is_num() || fig->n < 0 || fig->n != (double)(uint64_t)fig->n) { c->error(id, "bad_request", "err.bad_request"); return; }
+        g.unlock();
+        J d; string err = card_yes((uint64_t)fig->n, d);
+        if (!err.empty()) { c->error(id, err.c_str(), "err.bad_request", d); return; }
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "notices.get") {   // 97.5a (CR4): the card's set's licence texts while it is in place
+        g.unlock();
+        c->reply(id, card_notices());
+        return;
+    }
+    if (op == "update.yes") {   // UT-I9: a yes names the staged version and is used once
+        string v = a.str("version");
+        g.unlock();
+        std::lock_guard<std::mutex> u(g_up_mu);
+        if (sys_install()) { J d = J::obj(); d.set("why", "system"); c->error(id, "not_ready", "err.update_yes", d); return; }   // 99.6
+        const J* staged = g_up.get("available");
+        if (g_up.str("state", "") != "STAGED" || !staged || staged->str("version") != v || g_up.str("yes", "") == v) {   // used once
+            J d = J::obj(); d.set("state", g_up.str("state", "")); c->error(id, "bad_request", "err.update_yes", d); return;
+        }
+        g_up.set("yes", v);
+        LOG.line("UPDATE", "the owner said yes to " + v);
+        up_changed();
+        c->reply(id, up_obj());
+        return;
+    }
+    if (op == "reports.kick" && g_test) {   // tests only: try a send now instead of in the hour
+        { std::lock_guard<std::mutex> k(g_rep_mu); g_rep_kick = true; }
+        g_rep_cv.notify_all();
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "report.note") {   // the frame's two faults and the page's one (problems-spec 2); any other kind is refused
+        string k = a.str("kind");
+        double cd = a.num("code", -1);
+        string pg = a.str("part"), pc = a.str("code");   // "" when absent or not a string (json.h's str)
+        if (k == "frame.unclean") report_fault(k, "frame", "start");
+        else if (k == "frame.webview" && cd >= 0 && cd < 1000 && cd == (double)(int)cd) report_fault(k, "frame", std::to_string((int)cd));
+        else if (k == "page.unknown_why" && pg == "pair" && (pc == "home" || pc == "new"))
+            report_fault(k, "pair", pc);   // round P91 (E.20 (e)): the side alone, never the word (PR-I3)
+        else { c->error(id, "bad_request", "err.bad_request"); return; }
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "prefs.set") {
+        J p = prefs_obj();
+        for (auto& kv : a.o) {
+            const string& k = kv.first; const J& v = kv.second;
+            bool ok = (k == "language" && v.is_str() && (v.s == "en" || v.s == "ar")) ||
+                      (k == "theme" && v.is_str() && (v.s == "system" || v.s == "light" || v.s == "dark")) ||
+                      ((k == "autostart" || k == "reports") && v.is_bool()) ||
+                      (k == "updates" && v.is_str() && (v.s == "auto" || v.s == "ask"));
+            if (k != "language" && k != "theme" && k != "autostart" && k != "reports" && k != "updates") continue;   // 4.2: an unknown field is ignored
+            if (!ok) { J d = J::obj(); d.set("field", k); c->error(id, "bad_request", "err.bad_request", d); return; }
+            p.set(k, v);
+        }
+        p.erase("autostart_entry");
+        if (const J* as = a.get("autostart")) {
+            for (auto& e : start_entries())
+                if (!start_set(e, as->b)) { LOG.line("SETTINGS", "the start at sign-in could not be changed"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        }
+        J s = g_settings; s.set("prefs", p);
+        if (!save_settings(s)) { LOG.line("SETTINGS", "not saved: the old file stays (F07)"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        g_settings = s;
+        reports_sync();
+        const bool was_ask = g_up_ask;
+        up_sync();
+        if (was_ask != g_up_ask.load() && g_first.flag("done")) card_kick();   // 97.5a: the card's set by the updates' new setting
+        if (!g_rep_on) reports_clear();   // PR-I1: off empties the queue at once
+        LOG.line("SETTINGS", "prefs saved");
+        c->reply(id, prefs_obj());
+        return;
+    }
+    if (op == "legal.get") {
+        J r = J::obj(), docs = J::arr();
+        for (auto& d : LEGAL) { J o = J::obj(); o.set("id", d.id); o.set("version", d.version); o.set("url", J()); docs.push(o); }
+        r.set("docs", docs);
+        const J* ag = g_settings.get("legal");
+        r.set("agreed", ag ? *ag : J());
+        c->reply(id, r);
+        return;
+    }
+    if (op == "legal.agree") {
+        const J* v = a.get("versions");
+        bool ok = v && v->is_obj();
+        if (ok) for (auto& d : LEGAL) if (v->str(d.id) != d.version) ok = false;
+        if (!ok) {
+            J cur = J::obj(); for (auto& d : LEGAL) cur.set(d.id, d.version);
+            J d = J::obj(); d.set("current", cur);
+            c->error(id, "bad_request", "err.legal_versions", d);
+            return;
+        }
+        const J* rp = a.get("reports");
+        if (rp && !rp->is_bool()) { J d = J::obj(); d.set("field", "reports"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        J ag = J::obj(); for (auto& d : LEGAL) ag.set(d.id, d.version); ag.set("at", iso_now());
+        J s = g_settings; s.set("legal", ag);
+        if (rp) { J pr = prefs_obj(); pr.erase("autostart_entry"); pr.set("reports", rp->b); s.set("prefs", pr); }   // problems-spec 4
+        if (!save_settings(s)) { LOG.line("SETTINGS", "the agreement was not saved: the old file stays (F07)"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        g_settings = s;
+        reports_sync();
+        LOG.line("LEGAL", "agreed to terms, privacy and aup " + string(LEGAL[0].version) + (g_rep_on ? "; problem reports on" : "; problem reports off"));
+        notify("first_run", first_obj());
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "engine.quit") {
+        c->reply(id, J::obj());
+        g.unlock();
+        request_stop("asked by a client");
+        return;
+    }
+    if (op == "log.tail") {
+        int n = (int)std::max(1.0, std::min(1000.0, a.num("lines", 200)));
+        g.unlock();
+        J r = J::obj(); r.set("lines", tail_lines(n));
+        c->reply(id, r);
+        return;
+    }
+    if (op == "offer.get") { J r = share_obj(); r.set("unavailable", unavailable(read_sensors())); c->reply(id, r); return; }
+    if (op == "offer.set") {
+        J cur = share_obj(), un = unavailable(read_sensors());
+        for (auto& kv : a.o) {
+            if (kv.first == "f39_shown") continue;
+            string why;
+            if (!check_share_key(kv.first, kv.second, why)) { J d = J::obj(); d.set("field", kv.first); c->error(id, "bad_request", "err.bad_request", d); return; }
+            if (why == "unknown") continue;    // 4.2: an unknown field is ignored
+            bool turning_on = kv.first != "use_card" && (kv.second.is_bool() ? kv.second.b : !kv.second.is_null());   // section 67: no refusal for the card switch
+            if (turning_on && is_unavailable(un, kv.first)) { J d = J::obj(); d.set("field", kv.first); c->error(id, "not_available", "err.not_available", d); return; }
+            if (kv.first == "disk_as_memory" && kv.second.is_bool() && kv.second.b && !cur.flag("disk_as_memory") && !a.flag("f39_shown")) {
+                J d = J::obj(); d.set("field", "disk_as_memory"); c->error(id, "bad_request", "err.f39_first", d); return;
+            }
+            if (kv.first == "load_on_ask" && kv.second.is_bool()) cur.set(kv.first, kv.second.b ? 1.0 : 0.0);   // kept as 1 or 0 (the offer's form)
+            else cur.set(kv.first, kv.second);
+        }
+        J s = g_settings; s.set("share", cur);
+        if (!save_settings(s)) { LOG.line("SETTINGS", "sharing not saved: the old file stays (F07)"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        g_settings = s;
+        LOG.line("SETTINGS", "sharing saved");
+        share_look(true);
+        J r = cur; r.set("unavailable", un);
+        c->reply(id, r);
+        return;
+    }
+    if (op == "offer.why") { share_look(true); c->reply(id, g_why); return; }
+    if (op == "offer.preview") { J sh = share_obj(); g.unlock(); c->reply(id, offer_preview(a, sh)); return; }   // 7.6, section 48
+    if (op == "share.pause") {
+        J pz = J::obj(); pz.set("on", true);
+        double until = 0;
+        if (a.get("for_s")) { double f = a.num("for_s", -1); if (f <= 0 || f > 366 * 86400.0) { J d = J::obj(); d.set("field", "for_s"); c->error(id, "bad_request", "err.bad_request", d); return; } until = unix_now() + f; }
+        else if (a.get("until")) { if (a.str("until") != "tomorrow") { J d = J::obj(); d.set("field", "until"); c->error(id, "bad_request", "err.bad_request", d); return; } until = next_local_midnight(); }
+        pz.set("until_unix", until);
+        J s = g_settings; s.set("pause", pz);
+        bool saved = save_settings(s);
+        g_settings = s;                        // P-I25: the pause holds at once, saved or not
+        if (!saved) LOG.line("SETTINGS", "the pause not saved (F07); it holds until the engine stops");
+        LOG.line("PAUSE", until > 0 ? "until " + iso_of(until) : "until resumed");
+        share_look(true);
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "share.resume") {
+        J s = g_settings; s.erase("pause");
+        if (!save_settings(s)) { LOG.line("SETTINGS", "the resume not saved (F07)"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        g_settings = s;
+        LOG.line("PAUSE", "resumed");
+        share_look(true);
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "share.watch") {
+        { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "share"; }
+        c->reply(id, J::obj());
+        J n = share_now_obj(read_sensors()); n.set("age_ms", 0);
+        c->event(id.n, "share.now", n);
+        return;
+    }
+    if (op == "diag.make" || op == "diag.save" || op == "diag.drop") {
+        uint64_t now = mono_ms();
+        for (auto it = g_diags.begin(); it != g_diags.end();) it = now - it->second.made > 600000 ? g_diags.erase(it) : std::next(it);
+        if (op == "diag.make") {
+            while (g_diags.size() >= 3) {
+                auto old = std::min_element(g_diags.begin(), g_diags.end(), [](auto& x, auto& y) { return x.second.made < y.second.made; });
+                g_diags.erase(old);
+            }
+            unsigned char rb[8]; random_bytes(rb, sizeof rb);
+            string did = hex(rb, sizeof rb), text = make_diag();
+            g_diags[did] = {text, now};
+            LOG.line("DIAG", "made " + did + ", " + std::to_string(text.size()) + " bytes; shown, not saved");
+            J r = J::obj(); r.set("id", did); r.set("text", text);
+            c->reply(id, r);
+            return;
+        }
+        auto it = g_diags.find(a.str("id"));
+        if (it == g_diags.end()) { c->error(id, "not_found", "err.not_found"); return; }
+        if (op == "diag.drop") { g_diags.erase(it); c->reply(id, J::obj()); return; }
+        Path path = W(a.str("path"));
+        if (path.size() < 3 || !dnos::is_full(path)) { J d = J::obj(); d.set("why", "not a full path"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        dnos::File h;                          // os.h (51, step 5b): never over another file
+        if (!h.open_new(path)) {
+            J d = J::obj(); d.set("why", dnos::exists(path) ? "exists" : "cannot write");
+            c->error(id, "bad_request", "err.bad_request", d);
+            return;
+        }
+        const string& tx = it->second.text;
+        bool ok = h.write(tx.data(), tx.size()) && h.flush();
+        h.close();
+        if (!ok) { dnos::remove(path); c->error(id, "internal", "err.settings_not_saved"); return; }
+        LOG.line("DIAG", "saved " + it->first + " where the user chose");
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op.compare(0, 5, "conv.") == 0) { conv_op(c, id, op, a); return; }
+    if (op.compare(0, 4, "ask.") == 0) { ask_op(c, id, op, a); return; }   // part 3
+    if (op.compare(0, 8, "project.") == 0) { project_op(c, id, op, a); return; }   // section 65
+    if (op == "id.get") { joined_refresh(); c->reply(id, id_obj()); return; }   // 94.4: read again, so an edited .owner is seen
+    if (pair_op(c, id, op, a, g)) return;              // section 92 (P83)
+    if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
+        if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
+        unsigned char os[32];
+        if (!random_bytes(os, 32)) { c->error(id, "internal", "err.internal"); return; }
+        mtid::DevKey o; mtid::ed25519_keypair(os, o.sk, o.pk);
+        dnos::make_dir(dnos::join(P.data, DN_T("keys")));
+        bool wrote = write_protected_seed(keyp(DN_T("owner.key")), os);
+        dnos::wipe(os, 32);
+        if (!wrote) { dnos::wipe(o.sk, sizeof o.sk); LOG.line("IDENTITY", "the owner key could not be written"); c->error(id, "internal", "err.settings_not_saved"); return; }
+        LOG.line("IDENTITY", "the owner key was made, in the system's protected form; this is its home device");
+        joined_refresh();
+        if (Child* n = node_child()) if (n->proc.running() && n->st != CS::STOPPING) {   // 94.1: its --owner-key comes at a start
+            LOG.line("IDENTITY", n->name + " started again, so it runs with the owner key (section 94.1)");
+            ask_stop(*n, true);
+        }
+        bool ok = new_recovery(o);
+        dnos::wipe(o.sk, sizeof o.sk);
+        ensure_history_key();                          // section 34: the history key is made with the owner
+        save_state(false);
+        notify("first_run", first_obj());
+        if (!ok) { c->error(id, "internal", "err.settings_not_saved"); return; }
+        c->reply(id, id_obj());
+        return;
+    }
+    if (op == "id.recovery.renew") {                   // section 38: new words, held until they are confirmed
+        if (!owner_exists()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return; }
+        if (g_renew_held || g_rec_state == "unconfirmed") { c->error(id, "busy", "err.busy"); return; }
+        const J* ws = a.get("words");
+        if (g_rec_state == "confirmed") {
+            if (!ws) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
+            unsigned char given[32], rec[32];
+            bool match = false;
+            if (bip39_seed(*ws, given) && ownrec_recovery(rec)) {
+                mtid::DevKey k; mtid::ed25519_keypair(given, k.sk, k.pk);
+                match = memcmp(k.pk, rec, 32) == 0;
+                dnos::wipe(k.sk, sizeof k.sk);
+            }
+            dnos::wipe(given, sizeof given);
+            if (!match) { LOG.line("IDENTITY", "new words asked for with words that are not this identity's: nothing changed"); J r = J::obj(); r.set("ok", false); r.set("why", "words"); c->reply(id, r); return; }
+        } else if (ws) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
+        if (!random_bytes(g_renew_seed, 32)) { c->error(id, "internal", "err.internal"); return; }
+        g_renew_held = true;
+        LOG.line("IDENTITY", "new recovery words made, held in memory until they are confirmed (the current ones stay until then)");
+        J r = J::obj(); r.set("ok", true);
+        c->reply(id, r);
+        return;
+    }
+    if (op == "id.recovery.cancel") {
+        bool was = g_renew_held;
+        renew_wipe();
+        if (was) LOG.line("IDENTITY", "the new recovery words were dropped: nothing changed");
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "id.recovery.show" && g_renew_held) {
+        J w = J::arr(); for (auto& x : bip39_words(g_renew_seed)) w.push(x);
+        J r = J::obj(); r.set("words", w); r.set("renewing", true);
+        c->reply(id, r);                               // the screen only (P-I26, P-I37)
+        return;
+    }
+    if (op == "id.recovery.check" && g_renew_held) {
+        const J* at = a.get("at"); const J* ws = a.get("words");
+        if (!at || !ws || !at->is_arr() || !ws->is_arr() || at->a.size() != 2 || ws->a.size() != 2 || !at->a[0].is_num() || !at->a[1].is_num() ||
+            at->a[0].n == at->a[1].n || at->a[0].n < 1 || at->a[0].n > 24 || at->a[1].n < 1 || at->a[1].n > 24) { J d = J::obj(); d.set("field", "at"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        auto words = bip39_words(g_renew_seed);
+        bool ok = true;
+        for (int k = 0; k < 2; k++) {
+            string given = ws->a[k].is_str() ? ws->a[k].s : "";
+            for (auto& ch : given) ch = (char)tolower((unsigned char)ch);
+            while (!given.empty() && given.back() == ' ') given.pop_back();
+            while (!given.empty() && given.front() == ' ') given.erase(0, 1);
+            if (given != words[(size_t)at->a[k].n - 1]) ok = false;
+        }
+        for (auto& x : words) dnos::wipe(&x[0], x.size());
+        if (ok) {                                      // only now: the new OWNREC, this device's pairing again (ID-I2)
+            mtid::DevKey o;
+            if (!read_protected_key(keyp(DN_T("owner.key")), o)) { c->error(id, "internal", "err.internal"); return; }
+            bool wrote = write_ownrec(o, g_renew_seed);
+            dnos::wipe(o.sk, sizeof o.sk);
+            if (!wrote) { c->error(id, "internal", "err.settings_not_saved"); return; }
+            renew_wipe(); g_rec_state = "confirmed"; save_state(false);
+            LOG.line("IDENTITY", "the new recovery words were confirmed: the owner's record names their key now; the old words stopped");
+        }
+        J r = J::obj(); r.set("ok", ok);
+        c->reply(id, r);
+        return;
+    }
+    if (op == "id.recovery.show") {
+        if (!owner_exists() || g_rec_state != "unconfirmed" || !g_rec_held) { c->error(id, "bad_request", "err.recovery_done"); return; }
+        J w = J::arr(); for (auto& x : bip39_words(g_rec_seed)) w.push(x);
+        J r = J::obj(); r.set("words", w);
+        c->reply(id, r);                               // the words go to the screen only: never logged (P-I26, P-I37)
+        return;
+    }
+    if (op == "id.recovery.check") {
+        if (!g_rec_held || g_rec_state != "unconfirmed") { c->error(id, "bad_request", "err.recovery_done"); return; }
+        const J* at = a.get("at"); const J* ws = a.get("words");
+        if (!at || !ws || !at->is_arr() || !ws->is_arr() || at->a.size() != 2 || ws->a.size() != 2 || !at->a[0].is_num() || !at->a[1].is_num() ||
+            at->a[0].n == at->a[1].n || at->a[0].n < 1 || at->a[0].n > 24 || at->a[1].n < 1 || at->a[1].n > 24) { J d = J::obj(); d.set("field", "at"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        auto words = bip39_words(g_rec_seed);
+        bool ok = true;
+        for (int k = 0; k < 2; k++) {
+            string given = ws->a[k].is_str() ? ws->a[k].s : "";
+            for (auto& ch : given) ch = (char)tolower((unsigned char)ch);
+            while (!given.empty() && given.back() == ' ') given.pop_back();
+            while (!given.empty() && given.front() == ' ') given.erase(0, 1);
+            if (given != words[(size_t)at->a[k].n - 1]) ok = false;
+        }
+        for (auto& x : words) dnos::wipe(&x[0], x.size());
+        if (ok) { rec_wipe(); g_rec_state = "confirmed"; LOG.line("IDENTITY", "the recovery words were confirmed; the seed is forgotten"); save_state(false); notify("first_run", first_obj()); }
+        J r = J::obj(); r.set("ok", ok);
+        c->reply(id, r);
+        return;
+    }
+    if (op == "id.recovery.skip") {
+        if (!g_rec_held || g_rec_state != "unconfirmed") { c->error(id, "bad_request", "err.recovery_done"); return; }
+        if (a.num("warned", 0) < 2) { J d = J::obj(); d.set("field", "warned"); c->error(id, "bad_request", "err.f24_twice", d); return; }
+        rec_wipe(); g_rec_state = "skipped";
+        LOG.line("IDENTITY", "the recovery words were skipped after both warnings; no recovery later");
+        save_state(false); notify("first_run", first_obj());
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "first.measure") {                       // section 29: the card, the memory, the disk; the line waits
+        if (g_first.flag("done")) { c->error(id, "bad_request", "err.first_done"); return; }
+        { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "first"; }
+        c->reply(id, J::obj());
+        J ms = J::obj();
+        auto one = [&](const char* name, const J& result) {
+            ms.set(name, result);
+            J d = J::obj(); d.set("measure", name); d.set("state", "done"); d.set("result", result);
+            c->event(id.n, "first.progress", d);
+        };
+        one("card", measure_cards());
+        one("memory", measure_memory());
+        one("disk", measure_disk());
+        J d = J::obj(); d.set("measure", "line"); d.set("state", "waits"); d.set("result", J());
+        ms.set("line", J());
+        c->event(id.n, "first.progress", d);
+        g_first.set("measures", ms);
+        LOG.line("FIRST", "measured: " + std::to_string(ms.get("card")->a.size()) + " cards, the memory, the disk; the line waits");
+        save_state(false);
+        notify("first_run", first_obj());
+        return;
+    }
+    if (op == "first.finish") {
+        if (!g_first.get("measures")) { J d = J::obj(); d.set("for", "first.measure"); c->error(id, "not_ready", "err.not_ready", d); return; }
+        g_first.set("done", true); g_first.set("done_at", iso_now());
+        reports_sync();
+        up_sync(); g_up_kick = true; g_up_cv.notify_all();   // the first check soon after the first run
+        card_kick();   // 97.5a: the card's set, waiting for the first run (42.4), looked at again
+        LOG.line("FIRST", "done; owed to later releases: identity, plan, fetch, test");
+        save_state(false);
+        notify("first_run", first_obj());
+        c->reply(id, J::obj());
+        return;
+    }
+    if (op == "test.noise") {                          // a test switch (section 24): n events for CC6
+        int n = (int)std::max(0.0, std::min(100000.0, a.num("n", 0)));
+        { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "noise"; }
+        c->reply(id, J::obj());
+        g.unlock();
+        for (int i = 0; i < n; i++) { J d = J::obj(); d.set("i", i); c->event(id.n, "test.noise", d); }
+        return;
+    }
+}
+
+// ---------------------------------------------------------------- the pipe (4.1)
+
+static dnos::Listener g_listener;            // the channel's name, this user alone (os.h, 51 step 4)
+
+static void client_writer(std::shared_ptr<Client> c) {
+    while (true) {
+        string s;
+        {
+            std::unique_lock<std::mutex> g(c->mu);
+            c->cv.wait(g, [&] { return c->closing || !c->q.empty() || (c->lost && c->events_queued == 0); });
+            if (c->closing) break;
+            if (c->q.empty() && c->lost) {             // 4.2: the queue drained; say how many events were lost
+                J m = J::obj(); m.set("v", MAJOR); m.set("ev", "lost"); m.set("sub", J()); m.set("seq", 0);
+                J d = J::obj(); d.set("count", (double)c->lost); m.set("d", d);
+                c->lost = 0;
+                s = dn::dump(m) + "\n";
+            } else {
+                s = std::move(c->q.front()); c->q.pop_front();
+                if (s.find("\"ev\":") != string::npos && c->events_queued) c->events_queued--;
+            }
+            c->writing = true;
+        }
+        bool ok = c->conn->write(s.data(), s.size());
+        { std::lock_guard<std::mutex> g(c->mu); c->writing = false; c->cv.notify_all(); }
+        if (!ok) { c->close(); break; }
+    }
+}
+
+static void client_reader(std::shared_ptr<Client> c) {
+    std::thread wr(client_writer, c);
+    std::vector<char> buf(1 << 16);
+    string acc;
+    while (true) {
+        size_t n = 0;
+        if (!c->conn->read(buf.data(), buf.size(), n) || n == 0) break;
+        acc.append(buf.data(), n);
+        size_t s = 0, k;
+        while ((k = acc.find('\n', s)) != string::npos) {
+            string line = acc.substr(s, k - s);
+            s = k + 1;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.size() > MAX_LINE) { c->error(J(), "too_large", "err.too_large"); goto out; }
+            if (!line.empty()) handle(c, line);
+            if (c->closing || c->ending) goto out;
+        }
+        acc.erase(0, s);
+        if (acc.size() > MAX_LINE) {                   // CC7: a line past 4 MiB: said, then the connection ends
+            J d = J::obj(); d.set("max", (double)MAX_LINE);
+            c->error(J(), "too_large", "err.too_large", d);
+            LOG.line("CHANNEL", "client " + std::to_string(c->num) + ": a line over 4 MiB; closed");
+            break;
+        }
+        if (c->closing || c->ending) break;
+    }
+out:
+    // what is queued is written before the end (a refusal's reply, a too_large), for at most 2 s
+    { std::unique_lock<std::mutex> g(c->mu); c->cv.wait_for(g, std::chrono::milliseconds(2000), [&] { return c->closing || (c->q.empty() && !c->writing); }); }
+    c->close();
+    wr.join();
+    c->conn->close();   // the last bytes flushed, then let go
+    {
+        std::lock_guard<std::mutex> g(g_mu);
+        g_clients.erase(std::remove(g_clients.begin(), g_clients.end(), c), g_clients.end());
+    }
+    LOG.line("CHANNEL", "client " + std::to_string(c->num) + ": gone");
+}
+
+static void acceptor() {
+    int num = 0;
+    while (!g_stop) {
+        std::unique_ptr<dnos::Conn> conn = g_listener.accept(g_stop);   // os.h (51, step 4); nullptr once stopping
+        if (!conn) break;
+        size_t count;
+        { std::lock_guard<std::mutex> g(g_mu); count = g_clients.size(); }
+        if ((int)count >= MAX_CLIENTS) {               // 4.2: at most 8 clients
+            conn->close();
+            LOG.line("CHANNEL", "a ninth client refused");
+            continue;
+        }
+        auto c = std::make_shared<Client>();
+        c->conn = std::move(conn); c->num = ++num;
+        { std::lock_guard<std::mutex> g(g_mu); g_clients.push_back(c); }
+        LOG.line("CHANNEL", "client " + std::to_string(c->num) + ": connected");
+        std::thread(client_reader, c).detach();
+    }
+}
+
+// ---------------------------------------------------------------- stopping: quit, the console, the system's end
+
+static void request_stop(const string& why) {
+    bool was = g_stop.exchange(true);
+    if (!was) {   // every worker sees the stop now (a wake missed costs it a second at most)
+        LOG.line("QUIT", why); g_cv.notify_all();
+        g_md_cv.notify_all(); g_up_cv.notify_all(); g_rep_cv.notify_all();
+    }
+}
+// the system's end of the session (os.h, 51 step 5b): the stop asked on its thread, which then waits for it to be done
+static void end_stop(const char* why) { request_stop(why); }
+static void end_wait(unsigned ms) {
+    std::unique_lock<std::mutex> g(g_stopped_mu);
+    g_stopped_cv.wait_for(g, std::chrono::milliseconds(ms), [] { return g_stopped; });
+}
+
+// ---------------------------------------------------------------- the self-test
+
+static int g_st_bad = 0;
+static void st_check(bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) g_st_bad++; }
+static int selftest() {
+    g_st_bad = 0;
+    auto check = [](bool ok, const char* what) { st_check(ok, what); };
+    printf("dn-engine %s (round %s), channel major %d\n", VERSION, ROUND, MAJOR);
+    J j; string err;
+    check(dn::parse("{\"a\":[1,2.5,-3e2,true,false,null],\"s\":\"\\u0639\\ud83d\\ude00\\n\"}", j, &err) && j.get("a")->a.size() == 6, "JSON reads a mixed object");
+    check(dn::dump(j) == "{\"a\":[1,2.5,-300,true,false,null],\"s\":\"\xd8\xb9\xf0\x9f\x98\x80\\n\"}", "JSON writes it back exactly");
+    check(!dn::parse("{\"a\":1,}", j), "a trailing comma is refused");
+    check(!dn::parse("\"\x01\"", j), "a control character in a string is refused");
+    check(!dn::parse("\"\\ud800\"", j), "a lone surrogate is refused");
+    check(!dn::parse("\"\xc0\xaf\"", j), "an overlong UTF-8 form is refused");
+    string deep(65, '['); deep += string(65, ']');
+    check(!dn::parse(deep, j), "nesting past 64 is refused");
+    check(!dn::parse("1 2", j), "something after the value is refused");
+    std::map<string, string> seen;
+    check(mask_line("to 203.0.113.5:5000 via 192.168.1.2 and 203.0.113.5", seen) == "to addr-1:5000 via 192.168.1.2 and addr-1", "a public IPv4 is masked, the same twice; a private one kept");
+    check(mask_line("v0.1.0 at 10.0.0.1 and 100.70.1.1", seen) == "v0.1.0 at 10.0.0.1 and 100.70.1.1", "versions and private and carrier addresses are kept");
+    check(mask_line("[2a01:4f8::1]:443 and fe80::1 and ::1 at 18:50:01", seen) == "[addr-2]:443 and fe80::1 and ::1 at 18:50:01", "a public IPv6 is masked; link-local, loopback and times kept");
+    dnos::os_selftest(st_check);   // this system's own lines (Windows: the arguments' quoting)
+    dnder::selftest(st_check);     // section 74: macOS's key reader, checked on every system
+    {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
+        const string w = mtid::tpm_form_selftest();
+        check(w.empty(), w.empty() ? "102: a 'T' key file's parts read; five damaged ones refused as damaged, no TPM asked; off Linux a whole one cannot be read here" : ("102: the 'T' form: " + w).c_str());
+    }
+    {   // section 92 (P83): the names shown to the owner, the percent form, the log's mask
+        check(dnos::name_fit("Taha\x01's\x7f PC", 64, "Computer") == "Taha's PC", "a name: control bytes left out");
+        string ar; for (int i = 0; i < 40; i++) ar += "\xd8\xb9";   // 40 Arabic letters, 80 bytes
+        check(dnos::name_fit(ar, 64, "Computer") == ar.substr(0, 64), "a name: cut to 64 bytes at a letter's boundary");
+        check(dnos::name_fit("a\xd8" "b\xc0\xaf" "c", 64, "Computer") == "abc", "a name: broken UTF-8 left out");
+        check(dnos::name_fit("  \x02 ", 64, "Computer") == "Computer", "a name: empty becomes Computer");
+        string cn = dnos::name_fit(dnos::computer_name(), 64, "Computer"), sn = dnos::name_fit(dnos::system_name(), 32, "Computer");
+        check(!cn.empty() && cn.size() <= 64 && dnos::name_fit(cn, 64, "") == cn, "this computer's name: not empty, at most 64 bytes, valid UTF-8");
+        check(!sn.empty() && sn.size() <= 32 && sn != "Computer", "this system's name: read, at most 32 bytes");
+        check(pair_pct("Taha's PC \xd8\xb9") == "Taha%27s%20PC%20%D8%B9" && pair_unpct(pair_pct("Taha's PC \xd8\xb9")) == "Taha's PC \xd8\xb9", "the percent form, and back");
+        check(pair_masked("err the code 428913705 is not pending, tries 4") == "err the code [digits] is not pending, tries 4", "a code in a node's words is masked for the log");
+    }
+    {   // section 97.3 step 3 (P89): the libraries a check moves aside by their names alone
+        check(ck_library("ggml-extra.dll") && ck_library("GGML-base.DLL") && ck_library("llama.dll") && ck_library("cudart64_12.dll") && ck_library("cublasLt64_12.dll"),
+              "97.3: ggml*, llama* and cu*64_* libraries are a backend's or llama's by their names");
+        check(ck_library("libggml-cpu.so") && ck_library("libllama.dylib") && ck_library("libggml-base.so.1"), "97.3: libggml* and libllama* with .so or .dylib too");
+        check(!ck_library("notes.txt") && !ck_library("nvcuda.dll") && !ck_library("mt-block") && !ck_library("ggml.txt") && !ck_library("libggml.a") && !ck_library("cudart.dll"),
+              "97.3: any other file is never a stray library");
+    }
+    {   // section 81.5: the release's exam-share.txt rule
+        string why, cal40;
+        for (int i = 0; i < 40; i++) cal40 += (i ? ",1000" : "1000");
+        string good = "150:50:50:5000:" + cal40;
+        check(exam_share_clean(good, why) == good && why.empty(), "an exam share of 40 cells is kept as it is");
+        check(exam_share_clean(" 150:50:50:5000:1500\r\n", why) == "150:50:50:5000:1500", "spaces and a line end around it are dropped");
+        check(exam_share_clean("150:50:x:5000:1500", why) == "0" && !why.empty(), "a letter gives 0");
+        check(exam_share_clean(" \n", why) == "0" && why == "empty", "an empty text gives 0");
+        check(exam_share_clean(string(601, '1'), why) == "0" && exam_share_clean(string(600, '1'), why) == string(600, '1'), "601 characters give 0, 600 are kept");
+    }
+    {   // section 84: the offer's stop_why (SW-I1) and the open's tag key (TK-I2); the node's meter unread here (none)
+        std::vector<std::pair<string, string>> w;
+        check(dn::dump(stop_why_of(w)) == "[]", "stop_why: nothing holds, an empty list");
+        w = {{"FULL_SCREEN", "places"}, {"OWNER", "stop_now"}, {"HOURS", "places"}};
+        check(dn::dump(stop_why_of(w)) == "[\"pause\",\"schedule\",\"full_screen\"]", "stop_why: three conditions, in member-offer-spec 12's order");
+        w = {{"BATTERY", "stop_now"}, {"BUSY", "places"}, {"MEMORY", "places"}, {"PLAN", "places"}, {"PRIVATE", "public"}};
+        check(dn::dump(stop_why_of(w)) == "[\"battery\",\"idle\"]", "stop_why: battery and idle; memory, plan and private are no such words");
+        unsigned char k1[32], tk[32]; memset(k1, 1, 32);
+        crypto_blake2b_keyed(tk, 32, k1, 32, (const uint8_t*)"DNILE-EXTAG1", 12);
+        check(hex(tk, 32) == "5c61ce7745c63413ad674cce43a4d974dd2a57dbd8c12299035a431d1f9c5bb2", "the tag key: BLAKE2b-256 keyed by 32 bytes of 0x01 over DNILE-EXTAG1 (Python's hashlib gives the same)");
+    }
+    {   // section 94.2 (P84): the history key's seal, against the suite's tools/engine/test/histseal_ref.py (its VECTOR)
+        uint8_t hs[32], ns[32], e[32], key[32], hsk[32], nsk[32], hl[32], nl[32], blob[histseal::BLOB], back[32], low[histseal::BLOB];
+        for (int i = 0; i < 32; i++) { hs[i] = (uint8_t)i; ns[i] = (uint8_t)(32 + i); e[i] = (uint8_t)(64 + i); key[i] = (uint8_t)(96 + i); }
+        mtid::link_secret(hs, hsk); mtid::link_secret(ns, nsk);
+        crypto_x25519_public_key(hl, hsk); crypto_x25519_public_key(nl, nsk);
+        check(hex(hl, 32) == "9fec60b901a19b6582e1fc6a1205f37c5b8706eb0b00ce4d0aef5a1e33532a33" && hex(nl, 32) == "d4b877b2098f05c83e8f5d8ea8af97848a3de9acf902188bed25af4d49d17f31", "the seal: the link keys of seeds 0..31 and 32..63 (the suite's Python gives the same)");
+        check(histseal::seal(blob, e, hsk, nl, key) && hex(blob, sizeof blob) == "444e484b3179a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a103808068c570c84017959090790174a63272be04d34d59d024ca73aca78e6edd962e4d11295769940d24312050203ec", "the seal: fixed seeds and e give the suite's 85 bytes");
+        check(histseal::open(back, blob, sizeof blob, nsk, hl) && memcmp(back, key, 32) == 0, "the seal: opened with N's link secret and H's link key, the history key back");
+        bool all_refused = true;
+        for (size_t i = 0; i < sizeof blob; i += 7) { blob[i] ^= 0x20; all_refused = all_refused && !histseal::open(back, blob, sizeof blob, nsk, hl) && histseal::zero32(back); blob[i] ^= 0x20; }
+        check(all_refused, "the seal: any one byte changed (prefix, e_pk, ciphertext, tag) is refused, nothing given");
+        check(!histseal::open(back, blob, sizeof blob - 1, nsk, hl), "the seal: another length is refused");
+        check(!histseal::open(back, blob, sizeof blob, nsk, nl), "the seal: another H link key is refused");
+        memcpy(low, blob, sizeof low); memset(low + 5, 0, 32);
+        check(!histseal::open(back, low, sizeof low, nsk, hl), "the seal: a low-order e_pk (zero) is refused");
+        uint8_t one[32] = {1};
+        check(!histseal::seal(low, e, hsk, one, key), "the seal: no seal for a low-order N link key (u = 1)");
+        crypto_wipe(hsk, 32); crypto_wipe(nsk, 32); crypto_wipe(back, 32);
+    }
+    auto words_of = [](unsigned char fillb) { unsigned char e[32]; memset(e, fillb, 32); string s; for (auto& w : bip39_words(e)) { if (!s.empty()) s += ' '; s += w; } return s; };
+    string ab; for (int i = 0; i < 23; i++) ab += "abandon "; ab += "art";
+    check(words_of(0x00) == ab, "BIP 39: 32 bytes of 0x00 give 'abandon' x23 'art'");
+    string zz; for (int i = 0; i < 23; i++) zz += "zoo "; zz += "vote";
+    check(words_of(0xff) == zz, "BIP 39: 32 bytes of 0xff give 'zoo' x23 'vote'");
+    check(ck_stamp_time("20260101T000000Z") == 1767225600.0 && ck_stamp_time("20261204T235959Z") - ck_stamp_time("20261204T000000Z") == 86399.0 &&
+          ck_stamp_time(ck_stamp()) <= unix_now() && ck_stamp_time(ck_stamp()) > unix_now() - 5 && ck_stamp_time("20261304T000000Z") < 0 && ck_stamp_time("notes") < 0,
+          "the aside folders' stamps read back as their times (97.3 step 3, IC-I8)");
+    check(words_of(0x7f) == "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title", "BIP 39: 32 bytes of 0x7f give its vector");
+    check(words_of(0x80) == "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless", "BIP 39: 32 bytes of 0x80 give its vector");
+    return g_st_bad ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- main
+
+static string arg_after(const std::vector<string>& av, const char* name) {
+    for (size_t i = 1; i + 1 < av.size(); i++) if (av[i] == name) return av[i + 1];
+    return "";
+}
+static bool has_arg(const std::vector<string>& av, const char* name) {
+    for (size_t i = 1; i < av.size(); i++) if (av[i] == name) return true;
+    return false;
+}
+
+// section 52 and 97.3: the profile read (4.4) and the children of the network started, only after an install check that
+// passed or with none (a lab build: off); g_mu held. At the start, and after a refresh that let the check pass (check.inc)
+static void network_start() {
+    static bool started = false;   // once a run: main's start and a refresh's passed check (an update.check meanwhile) never both
+    if (started || check_blocks()) return;   // IC-I1: no child of the network from a {bin} not found equal to its signed targets
+    started = true;
+    profile_load();
+    if (const J* n = g_profile.is_obj() ? profile_role("node") : nullptr) {
+        if (n->str("state") != "ready") LOG.line("PROFILE", "mt-node not started: its role is " + n->str("state"));
+        else if (!dnos::exists(keyp(DN_T("device.key")))) LOG.line("PROFILE", "mt-node not started: no device key (3.1)");
+        else profile_child("node");
+    }
+    members_look();   // part 2: the members before the node's first start, so its open ports are theirs (MB-E4)
+}
+
+int main(int argc, char** argv) {
+    // at every return, the clean stop's and each refusal's alike: the workers told to end before the process's static
+    // objects go (glibc's condition variable waits for its waiters at its end; CC3 on Linux hung after F04: M5a)
+    struct EndWorkers { ~EndWorkers() { g_stop = true; g_md_cv.notify_all(); g_up_cv.notify_all(); g_rep_cv.notify_all(); } } end_workers;
+    dnos::console_utf8();
+    const std::vector<string> av = dnos::args(argc, argv);   // UTF-8 on every system (os.h, 51 step 5b)
+    if (has_arg(av, "--selftest")) return selftest();
+    g_test = has_arg(av, "--test");
+    string ts = arg_after(av, "--time-scale"), lc = arg_after(av, "--log-cap-mb");
+    g_fake_sensors = W(arg_after(av, "--fake-sensors"));
+    if ((!ts.empty() || !lc.empty() || !g_fake_sensors.empty()) && !g_test) { fprintf(stderr, "test switches need --test\n"); return 1; }
+    if (!ts.empty()) g_scale = std::max(0.001, atof(ts.c_str()));
+    g_help_fake = W(arg_after(av, "--help-fake"));                     // section 44, HP-I4
+    {   // section 52: the release's programs' folder and its profile; a test may name its own, and SC-2's children
+        string pf = arg_after(av, "--profile"), bd = arg_after(av, "--bin"), cf = arg_after(av, "--children"), tr = arg_after(av, "--test-runs");
+        if ((!pf.empty() || !bd.empty() || !cf.empty() || !tr.empty()) && !g_test) { fprintf(stderr, "--profile, --bin, --children and --test-runs are for --test only\n"); return 2; }
+        g_test_runs = W(tr);
+        g_profile_file = W(pf);
+        g_bin = !bd.empty() ? dnos::full_path(W(bd)) : dnos::parent(dnos::self_path());
+    }
+    if (!g_help_fake.empty() && !g_test) { fprintf(stderr, "--help-fake is for --test only\n"); return 2; }
+    {   // problems-spec 4 and PR-I8: only a test may send elsewhere, and only to this computer over plain HTTP
+        string ru = arg_after(av, "--report-url"), ru2 = arg_after(av, "--report-url2");
+        for (const string* u : {&ru, &ru2})
+            if (!u->empty() && !(g_test && u->rfind("http://127.0.0.1:", 0) == 0)) { fprintf(stderr, "--report-url is for --test and http://127.0.0.1 only\n"); return 2; }
+        if (g_test) { g_report_url = ru; g_report_url2 = ru2; }   // a test never reaches the real addresses: none given, none used
+        // section 42.8: a test names its mirrors (this computer's loopback only), its first trust, and may lift the log
+        string um = arg_after(av, "--update-mirror"), um2 = arg_after(av, "--update-mirror2"), ur = arg_after(av, "--update-root");
+        bool nolog = has_arg(av, "--update-no-log");
+        for (const string* x : {&um, &um2})
+            if (!x->empty() && !(g_test && x->rfind("http://127.0.0.1:", 0) == 0)) { fprintf(stderr, "--update-mirror is for --test and http://127.0.0.1 only\n"); return 2; }
+        if ((!ur.empty() || nolog) && !g_test) { fprintf(stderr, "--update-root and --update-no-log are for --test only\n"); return 2; }
+        {   // 128.6: a test's record of the package's check (the package's own place otherwise)
+            string sc = arg_after(av, "--sys-check-file");
+            if (!sc.empty() && !g_test) { fprintf(stderr, "--sys-check-file is for --test only\n"); return 2; }
+            g_sys_check_file = W(sc);
+        }
+        if (has_arg(av, "--update-fail-selftest")) { if (!g_test) { fprintf(stderr, "--update-fail-selftest is for --test only\n"); return 2; } g_up_fail_selftest = true; }
+        if (g_test) {   // a test never reaches the real mirrors: none given, none used
+            g_up_mirrors.clear();
+            for (const string* x : {&um, &um2}) if (!x->empty()) { string m = *x; if (m.back() != '/') m += '/'; g_up_mirrors.push_back(m); }
+            g_up_root_file = W(ur);
+            if (nolog) g_up_require_log = false;
+        }
+    }
+    if (!lc.empty()) g_log_cap = (uint64_t)std::max(0.01, atof(lc.c_str())) * (1ull << 20);
+    if (!lc.empty() && atof(lc.c_str()) < 1) g_log_cap = (uint64_t)(atof(lc.c_str()) * (1 << 20));
+    if (has_arg(av, "--verify-package")) return verify_package_main(av);   // 99.5: no data folder, no log file, no child
+    if (has_arg(av, "--verify-index")) return verify_index_main(av);       // 128.3: the same, without the files
+
+    // the data folder (3)
+    Path data = W(arg_after(av, "--data"));
+    if (data.empty()) {
+        Path la = dnos::data_root();   // os.h (51, step 5)
+        if (la.empty()) return 5;
+        data = dnos::join(la, DN_T("DeepNile"));
+    }
+    P.data = dnos::full_path(data);   // os.h (51, step 5b)
+    if (P.data.empty()) return 5;
+    if (has_arg(av, "--remove-identity")) {   // section 90.5 (round P79): the removal's identity switch, a call of its own
+        string said;
+        bool ok = dnos::forget_sealed(dnos::join(P.data, DN_T("keys")), said);
+        printf("%s\n", said.c_str());
+        return ok ? 0 : 1;
+    }
+    P.run = dnos::join(P.data, DN_T("run")); P.logs = dnos::join(P.data, DN_T("logs"));
+    for (auto& d : {P.data, P.run, P.logs}) {
+        if (!dnos::make_dir(d)) return 5;
+    }
+    // one engine a user and data folder: the lock is held for the engine's life
+    dnos::Lock lock;
+    int held = lock.hold(dnos::join(P.run, DN_T("engine.lock")));
+    if (held == 1) { LOG.line("REFUSED", "another engine holds this data folder's lock"); return 2; }
+    if (held != 0) return 5;
+    lock.write(std::to_string(dnos::pid()) + "\n");
+    dnos::net_init();
+
+    LOG.line("START", string("dn-engine ") + VERSION + " (round " + ROUND + "), pid " + std::to_string(dnos::pid()) + (g_test ? ", test switches on" : ""));
+    {   // section 100 (LIB-I2): no libcrypto, no engine (no hash or signature could be checked, and the recovery phrase's
+        // last word is a hash's: 30); no libcurl, no download (the engine works on as with no network)
+        string crypto_missing, net_missing;
+        dnos::sys_libs(crypto_missing, net_missing);
+        if (!crypto_missing.empty()) { LOG.line("REFUSED", "this system's OpenSSL could not be opened (" + crypto_missing + "): no hash or signature can be checked"); return 5; }
+        if (!net_missing.empty()) LOG.line("NOTE", "this system's libcurl could not be opened (" + net_missing + "): no download is tried");
+    }
+    rotate_logs();
+    {   // the settings and the last stop
+        string text; J s;
+        if (read_file(dnos::join(P.data, DN_T("engine.json")), text) && dn::parse(text, s) && s.is_obj()) g_settings = s;
+        J st;
+        bool unclean = false;
+        if (read_file(dnos::join(P.data, DN_T("state.json")), text) && dn::parse(text, st) && st.is_obj() && !st.flag("clean_stop")) {
+            LOG.line("NOTE", "the last stop was not clean");
+            unclean = true;
+        }
+        J of;                                   // the offer file's seq goes on from the file itself (section 25)
+        if (read_file(keyp(DN_T("device.key.offer")), text) && dn::parse(text, of) && of.is_obj()) g_offer_seq = (uint64_t)of.num("seq", 0);
+        if (st.is_obj()) if (const J* fr = st.get("first_run")) if (fr->is_obj()) g_first = *fr;
+        reports_sync();                                         // the settings and the first run both read
+        up_sync(); up_load();
+        sys_start();                                           // 99.6: installed-by beside the engine, before up_start reads the state
+        if (unclean) report_fault("engine.unclean", "engine", "start");
+        up_start(unclean);                                     // 42.4b: APPLYING, TRYING, ROLLING_BACK read first
+        models_start();                                        // 46: the catalogue kept, what is held, the jobs left open
+        if (st.is_obj() && st.get("recovery") && st.get("recovery")->is_str()) g_rec_state = st.str("recovery");
+        if (st.is_obj()) { g_udp_port = (int)st.num("udp_port", 0); if (g_udp_port < 49152 || g_udp_port > 65535) g_udp_port = 0; }   // section 52
+        if (st.is_obj()) if (const J* mp = st.get("member_ports")) if (mp->is_obj()) for (auto& kv : mp->o) if (kv.second.is_num() && kv.second.n > 1024 && kv.second.n < 65536) g_member_ports[kv.first] = (int)kv.second.n;   // part 2
+        if (st.is_obj()) if (const J* sr = st.get("start_rates")) {   // section 68 (SR-E2): numbers from 20 to 2,000, at most three
+            bool ok = sr->is_arr() && sr->a.size() <= 3;
+            if (ok) for (auto& x : sr->a) if (!x.is_num() || !(x.n >= 20 && x.n <= 2000)) ok = false;
+            if (ok) for (auto& x : sr->a) g_start_rates.push_back(x.n);
+            else LOG.line("STATE", "start_rates is not a list of rates: read as none, 100 MB/s (section 68)");
+        }
+        if (st.is_obj()) if (const J* bi = st.get("block_ids")) if (bi->is_obj())   // section 70 (LK-E5)
+            for (auto& kv : bi->o) if (kv.second.is_str() && kv.second.s.size() < 80) g_block_ids[kv.first] = kv.second.s;
+        if (st.is_obj()) if (const J* wb = st.get("want_blocks")) if (wb->is_obj())   // section 72 (CS-E3)
+            for (auto& kv : wb->o) if (kv.second.is_arr()) for (auto& b : kv.second.a) if (b.is_str() && b.s.size() < 60 && g_want_blocks[kv.first].size() < 16) g_want_blocks[kv.first].push_back(b.s);
+        keys_unlock();          // E.9: a locked keyring opened once by the owner's program, before any child
+        make_device_key();
+        identity_at_start();
+        history_at_start();
+        // section 52's profile_load is read after the install check (97.3.6): network_start, once the channel answers
+        heads_at_start();       // part 3 (E9): a head's files left in run/ by a crash
+        save_state(false);
+    }
+
+    // the channel (4.1): this user alone, a name no other program holds
+    string sid = user_sid();
+    g_pipe = dnos::channel_name(sha256_hex(sid + "|" + U(P.data)).substr(0, 16));   // os.h (51, step 4)
+    unsigned long perr = 0;
+    int opened = g_listener.open(g_pipe, MAX_CLIENTS + 1, perr);
+    if (opened == 1) { LOG.line("FAILED", "the channel's access list"); return 1; }
+    if (opened != 0) {
+        LOG.line("REFUSED", "the channel's name is held by another program (F04, error " + std::to_string(perr) + ")");
+        return opened == 2 ? 4 : 1;
+    }
+    unsigned char tb[32];
+    if (!random_bytes(tb, sizeof tb)) { LOG.line("FAILED", "no random bytes for the token"); return 1; }
+    g_token = hex(tb, sizeof tb);
+    // the channel's name first, the token last: a client that sees the token finds the channel's name already there
+    // (the other order let a fast client read before it, PR6 and PR9 on GitHub's runner, 25 Nov)
+    if (!write_atomic(dnos::join(P.run, DN_T("channel")), g_pipe) || !write_atomic(dnos::join(P.run, DN_T("token")), g_token)) { LOG.line("FAILED", "the token's file"); return 5; }
+
+    dnos::on_session_end(end_stop, end_wait);   // os.h (51, step 5b): the console's and the system's end
+    std::thread acc(acceptor);
+    check_at_start();   // section 97.3: the first trust and the install check, before the profile and any child (STARTING)
+
+    Path cf = W(arg_after(av, "--children"));
+    if (!cf.empty()) {   // SC-2 (section 24): the children from a file until the child contract is final
+        string err;
+        std::lock_guard<std::mutex> g(g_mu);
+        if (!load_children(cf, err)) { LOG.line("FAILED", "the children's file: " + err); g_children.clear(); set_state(ES::DEGRADED, "the children's file: " + err); report_fault("engine.degraded", "children", "file"); }
+    }
+    {   // section 52: the children from the profile (this round: mt-node); a refused profile starts none, nor a check
+        std::lock_guard<std::mutex> g(g_mu);   // that did not pass (section 97: CHECK)
+        network_start();
+        if (!g_profile_why.empty()) set_state(ES::DEGRADED, "the profile: " + g_profile_why);
+        if (check_blocks()) set_state(ES::DEGRADED, check_what());
+    }
+    {
+        std::lock_guard<std::mutex> g(g_mu);
+        if (g_state == ES::STARTING) set_state(ES::READY);
+    }
+    std::thread(report_sender).detach();   // problems-spec 4: a minute after READY, then once an hour
+    std::thread(update_loop).detach();     // section 42.4: a minute after READY, then every 30 minutes
+
+    uint64_t next_rotate = mono_ms() + 3600 * 1000;
+    while (!g_stop) {
+        {
+            std::unique_lock<std::mutex> g(g_mu);
+            supervise();
+            share_look(false);
+            members_look();   // part 2: one member a run held
+            heads_look();     // part 3: a head's start time, its idle time, the quotes' age
+            pair_look();      // section 92 (P83): a pairing's node gone, its backstop, confirm's status
+            leave_look();     // section 96.4 (P86): a join instead's move, 150 ms of it a turn
+            g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
+        }
+        md_later_look();   // E.15 (e): a file its reader kept, removed once free (the models' lock, never under g_mu)
+        if (mono_ms() >= next_rotate) { rotate_logs(); next_rotate = mono_ms() + 3600 * 1000; }
+    }
+
+    // STOPPING (2, the end): every child asked; none past 10 s
+    {
+        std::lock_guard<std::mutex> g(g_mu);
+        set_state(ES::STOPPING);
+        heads_at_stop();   // section 56: a turn waiting for its members ends stopped
+        for (auto& c : g_children) if (c->proc.running()) ask_stop(*c, false);
+        children_changed();
+    }
+    uint64_t hard = mono_ms() + scaled(10) + 2000;
+    while (true) {
+        bool any = false;
+        {
+            std::lock_guard<std::mutex> g(g_mu);
+            for (auto& c : g_children) {
+                int code = 0;
+                if (c->proc.ended(code)) on_exit(*c, code);
+                if (c->proc.running()) {
+                    any = true;
+                    if (mono_ms() >= c->stop_deadline) { LOG.line("KILL", c->name + ": it did not stop within 10 s"); c->proc.kill(); c->stop_deadline = mono_ms() + 1000; }
+                }
+            }
+        }
+        if (!any || mono_ms() > hard) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    {
+        std::lock_guard<std::mutex> g(g_mu);
+        for (auto& c : g_children) { c->proc.kill(); c->proc.close(); }
+        for (auto& c : g_children) if (c->feed && c->feed->t.joinable()) c->feed->t.join();   // their outputs' ends (section 52)
+        for (auto& c : g_clients) c->close();
+    }
+    acc.join();
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));   // the clients' last words
+    save_state(true);
+    dnos::remove(dnos::join(P.run, DN_T("token")));
+    dnos::remove(ctl_token_path());   // section 52: mt-node's control token, removed at the stop
+    LOG.line("STOPPED", "clean");
+    LOG.close();
+    lock.close();
+    { std::lock_guard<std::mutex> g(g_stopped_mu); g_stopped = true; }
+    g_stopped_cv.notify_all();
+    return 0;
+}

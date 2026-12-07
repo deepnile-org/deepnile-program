@@ -1,0 +1,34 @@
+/* The recovery sheet (docs/program-spec.md 32 and 38): one A4 page in the day colours, printed alone; and the
+   panel that shows it small. Shared by the first run and Settings. The kit's tokens only. */
+/* ---- the recovery sheet (program-spec 32): one A4 page, the day colours always (.dn-always-day), printed alone */
+.r-sheet { display: none; flex-direction: column; box-sizing: border-box; width: 210mm; height: 297mm; padding: 20mm 18mm 15mm; background: var(--ground); color: var(--text); font-family: var(--f-ui); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.s-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6mm; border-bottom: .3mm solid var(--rule); }
+.s-logo { display: block; height: 8.5mm; }
+.s-kind { font-family: var(--f-latin); font-size: 9pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+:root[lang="ar"] .s-kind { font-family: var(--f-arabic); font-size: 10.5pt; letter-spacing: 0; }
+.s-title { margin: 12mm 0 1.5mm; font-size: 27pt; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+.s-date { margin: 0 0 8mm; font-size: 10.5pt; color: var(--text-2); }
+.s-words { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3mm; direction: ltr; }
+.s-words li { display: flex; align-items: baseline; gap: 2.4mm; padding: 3.8mm 4mm; border-radius: 2.6mm; background: var(--ground-2); font-family: var(--f-latin); font-size: 13pt; font-weight: 600; white-space: nowrap; }
+.s-words li span { min-width: 5.5mm; font-size: 8.5pt; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.s-safe { margin-top: 11mm; padding: 6mm 7mm 6.5mm; border: .3mm solid var(--rule); border-radius: 3.6mm; }
+.s-safe h2 { margin: 0 0 4mm; font-size: 11.5pt; font-weight: 700; color: var(--brand); }
+.s-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 3mm; }
+.s-lines li { position: relative; padding-inline-start: 8.5mm; font-size: 10.5pt; line-height: 1.5; color: var(--text-2); }
+/* each line begins with a small link, the brand's own shape (as the first run's lines) */
+.s-lines li::before { content: ""; position: absolute; inset-inline-start: 0; top: .55em; width: 4.6mm; height: 2.6mm; box-sizing: border-box; border: .65mm solid var(--brand); border-radius: var(--r-link); }
+.s-foot { margin: auto 0 0; padding-top: 5mm; border-top: .3mm solid var(--rule); font-size: 8.5pt; color: var(--text-3); }
+
+/* the panel: the sheet in small beside its actions */
+.r-sheet-panel { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.r-sheet-panel[hidden] { display: none; }
+.r-sheet-thumb { position: relative; width: 175px; height: 247px; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); }
+.r-sheet-thumb .r-sheet { display: flex; position: absolute; top: 0; left: 0; transform: scale(.2205); transform-origin: 0 0; }
+.r-sheet-side { display: grid; gap: var(--sp-3); align-content: start; }
+
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { height: auto !important; overflow: visible !important; display: block !important; background: #FFFFFF !important; }
+  body > :not(#sheet-page) { display: none !important; }
+  #sheet-page { display: flex !important; }
+}

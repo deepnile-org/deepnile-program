@@ -1,0 +1,57 @@
+/* The first run's small window (design spec 9d). Colours are the kit's tokens only. */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; background: var(--ground); overflow: hidden; }
+.r-bar { background: var(--ground); }
+.r-bar dn-chain { flex: none; margin-inline-end: var(--sp-3); app-region: no-drag; -webkit-app-region: no-drag; }
+.r-main { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3) clamp(24px, 6vw, 56px) var(--sp-5); }
+.r-step { display: grid; gap: var(--sp-3); align-content: start; max-width: 660px; }
+.r-step .dn-h2 { font-size: 30px; }
+.r-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.r-top .dn-h2 { flex: 1 1 280px; }
+.r-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
+.r-lines { gap: 6px; }
+.r-lines li { position: relative; padding-inline-start: 28px; color: var(--text-2); font-size: var(--fs-control); line-height: 1.5; }
+/* each line begins with a small link, the brand's own shape */
+.r-lines li::before { content: ""; position: absolute; inset-inline-start: 0; top: .55em; width: 16px; height: 9px; border: 2.2px solid var(--brand); border-radius: var(--r-link); }
+.r-opts { display: grid; gap: var(--sp-2); }
+.r-opt { display: grid; gap: 2px; text-align: start; padding: 10px 18px; border: 0; border-radius: var(--r-panel); background: var(--ground-2); cursor: pointer; }
+.r-opt b { font-size: var(--fs-control); font-weight: 600; }
+.r-opt small { font-size: var(--fs-label); color: var(--text-2); }
+.r-opt:hover { background: color-mix(in srgb, var(--ground-2) 92%, var(--text)); }
+.r-opt[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--brand); background: var(--ground); }
+.r-opt[aria-checked="true"] b { color: var(--brand); }
+.r-report { display: grid; gap: var(--sp-2); }
+.r-rep { display: flex; align-items: flex-start; gap: 12px; }
+.r-rep .dn-switch { flex: none; margin-block-start: 2px; }
+.r-rep .dn-hint { margin: 0; max-width: 72ch; }
+.r-rep .dn-hint b { color: var(--text); font-weight: 600; }
+.r-rep-text { display: grid; gap: 4px; justify-items: start; }
+.r-exlink { display: block; min-height: 0; line-height: inherit; border: 0; background: none; padding: 0; font: inherit; color: var(--brand); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.r-example { margin: 0; width: 100%; max-height: 160px; overflow: auto; padding: 10px 14px; background: var(--ground-2); border-radius: 16px;
+  font-family: var(--f-code); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; direction: ltr; text-align: left; }
+.r-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.r-foot .r-legal { flex: 1 1 260px; max-width: 46ch; margin: 0; }
+.r-link { width: 176px; height: 88px; }
+.r-link rect { fill: none; stroke-width: 14; }
+.r-link-track { stroke: var(--ground-3); }
+.r-link-fill { stroke: var(--brand); stroke-dasharray: 0 100; transition: stroke-dasharray 420ms var(--m-ease-pass); }
+.r-rows { display: grid; }
+.r-rows .dn-setting { padding-block: 8px; }
+#s-ready dn-chain { justify-self: start; }
+/* the 24 words: numbered, in four columns, always left to right (they are English words) */
+.r-words { margin: 0; padding: 12px 16px; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 16px; background: var(--ground-2); border-radius: var(--r-panel); direction: ltr; counter-reset: w; }
+.r-words li { counter-increment: w; font-family: var(--f-latin); font-size: var(--fs-control); font-weight: 600; white-space: nowrap; }
+.r-words li::before { content: counter(w); display: inline-block; width: 22px; color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+.r-ask { display: grid; gap: var(--sp-2); }
+.r-ask-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.r-opt[aria-disabled="true"] { cursor: default; }
+.r-opt[aria-disabled="true"] b { color: var(--text-2); }
+
+/* Windows' contrast themes (design spec 9h): each option an edge, the chosen one a thick Highlight edge */
+@media (forced-colors: active) {
+  .r-opt { border: 2px solid ButtonText; }
+  .r-opt:hover { border-color: Highlight; }
+  .r-opt[aria-checked="true"] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -4px; }
+  .r-opt[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+  .r-example, .r-words { border: 1px solid CanvasText; }
+}

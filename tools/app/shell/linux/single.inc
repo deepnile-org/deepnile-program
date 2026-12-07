@@ -1,0 +1,154 @@
+// One window a user and data folder (docs/program-spec.md 75; SH8; LX-I2). Included by dn_shell.cpp.
+// <data>/run/shell.lock (flock, held for the frame's life) decides who is first; the first listens on
+// <data>/run/shell.sock and a second start asks it to show its window, then ends.
+
+static int g_lock_fd = -1, g_run_fd = -1, g_one_fd = -1;
+static guint g_one_src = 0;
+
+// the socket's address: its path, or through the run folder's own descriptor when the path is too long for sun_path
+static bool sock_addr(const string& name, int dirfd, struct sockaddr_un& a, socklen_t& len) {
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX;
+    string p = g_run + "/" + name;
+    if (p.size() >= sizeof a.sun_path) {
+        if (dirfd < 0) return false;
+        p = "/proc/self/fd/" + std::to_string(dirfd) + "/" + name;
+        if (p.size() >= sizeof a.sun_path) return false;
+    }
+    memcpy(a.sun_path, p.c_str(), p.size() + 1);
+    len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + p.size() + 1);
+    return true;
+}
+static bool peer_is_me(int fd) {
+    struct ucred uc{}; socklen_t ul = sizeof uc;
+    return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &uc, &ul) == 0 && uc.uid == getuid();
+}
+
+// 0: this frame is the first (the lock taken); 1: another frame holds it; 2: the lock cannot be used
+static int single_take() {
+    if (!make_dirs(g_run, 0700)) { log_line("FAILED", "the run folder cannot be made"); return 2; }
+    g_run_fd = open(g_run.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+    g_lock_fd = open((g_run + "/shell.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (g_lock_fd < 0) { log_line("FAILED", string("the frame's lock cannot be opened (") + strerror(errno) + ")"); return 2; }
+    if (flock(g_lock_fd, LOCK_EX | LOCK_NB) == 0) return 0;
+    if (errno == EWOULDBLOCK) return 1;
+    log_line("FAILED", string("the frame's lock cannot be taken (") + strerror(errno) + ")");
+    return 2;
+}
+
+// a second start: the first window brought forward with this start's activation token, then the end (it never makes a window)
+static string activation_token() {
+    for (const char* v : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}) {
+        const char* t = getenv(v);
+        if (!t || !*t || strlen(t) > 256) continue;
+        bool ok = true;
+        for (const char* c = t; *c; c++) if (*c < 0x21 || *c > 0x7e) ok = false;
+        if (ok) return t;
+    }
+    return "";
+}
+static int single_second() {
+    if (g_background) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
+    string line = "show";
+    string tok = activation_token();
+    if (!tok.empty()) line += " " + tok;
+    line += "\n";
+    int64_t until = mono_ms() + 5000;
+    while (mono_ms() < until) {                 // the first may still be starting: tried again for up to 5 s
+        struct sockaddr_un a; socklen_t al = 0;
+        if (!sock_addr("shell.sock", g_run_fd, a, al)) break;
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) break;
+        if (connect(fd, (struct sockaddr*)&a, al) == 0 && peer_is_me(fd)) {
+            ssize_t put = send(fd, line.data(), line.size(), MSG_NOSIGNAL);
+            string got;
+            while (put == (ssize_t)line.size() && got.find('\n') == string::npos && mono_ms() < until) {
+                struct pollfd p{fd, POLLIN, 0};
+                int r = poll(&p, 1, (int)std::max<int64_t>(1, until - mono_ms()));
+                if (r <= 0) break;
+                char b[64]; ssize_t n = recv(fd, b, sizeof b, 0);
+                if (n <= 0) break;
+                got.append(b, (size_t)n);
+            }
+            close(fd);
+            if (got == "ok\n") { log_line("SECOND", "a second start brought the first window forward"); return 0; }
+            break;
+        }
+        close(fd);
+        usleep(100000);
+    }
+    log_line("SECOND", "the first frame did not answer: nothing shown");
+    return 1;
+}
+
+// the first frame's side: a request read on the main loop, at most 512 bytes within 2 s
+struct OneConn { int fd; string buf; guint io; guint timer; };
+static void one_end(OneConn* c) {
+    if (c->io) g_source_remove(c->io);
+    if (c->timer) g_source_remove(c->timer);
+    close(c->fd);
+    delete c;
+}
+static gboolean one_timeout(gpointer p) { OneConn* c = (OneConn*)p; c->timer = 0; log_line("REFUSED", "a second start's request that never came whole"); one_end(c); return G_SOURCE_REMOVE; }
+static gboolean one_read(gint, GIOCondition, gpointer p) {
+    OneConn* c = (OneConn*)p;
+    char b[600];
+    ssize_t n = recv(c->fd, b, sizeof b, 0);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return G_SOURCE_CONTINUE;
+    if (n <= 0) { c->io = 0; one_end(c); return G_SOURCE_REMOVE; }
+    c->buf.append(b, (size_t)n);
+    size_t k = c->buf.find('\n');
+    if (k == string::npos) {
+        if (c->buf.size() > 512) { log_line("REFUSED", "a second start's request too long"); c->io = 0; one_end(c); return G_SOURCE_REMOVE; }
+        return G_SOURCE_CONTINUE;
+    }
+    string line = c->buf.substr(0, k);
+    string tok;
+    bool ok = line == "show";
+    if (!ok && line.compare(0, 5, "show ") == 0) {
+        tok = line.substr(5);
+        ok = !tok.empty() && tok.size() <= 256;
+        for (char ch : tok) if (ch < 0x21 || ch > 0x7e) ok = false;
+    }
+    if (ok) {
+        show_window(tok);
+        ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
+        (void)put;
+    } else log_line("REFUSED", "a second start's request the frame does not know");
+    c->io = 0; one_end(c);
+    return G_SOURCE_REMOVE;
+}
+static gboolean one_accept(gint fd, GIOCondition, gpointer) {
+    int c = accept4(fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (c < 0) return G_SOURCE_CONTINUE;
+    if (!peer_is_me(c)) { close(c); log_line("REFUSED", "a second start of another user"); return G_SOURCE_CONTINUE; }
+    OneConn* oc = new OneConn{c, "", 0, 0};
+    oc->io = g_unix_fd_add(c, (GIOCondition)(G_IO_IN | G_IO_HUP | G_IO_ERR), one_read, oc);
+    oc->timer = g_timeout_add(2000, one_timeout, oc);
+    return G_SOURCE_CONTINUE;
+}
+// a listening socket in the run folder, 0600, this user's; one left by an earlier frame is removed first (the lock is ours)
+static int listen_in_run(const char* name) {
+    struct sockaddr_un a; socklen_t al = 0;
+    if (!sock_addr(name, g_run_fd, a, al)) return -1;
+    unlinkat(g_run_fd, name, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    mode_t old = umask(0177);
+    int r = bind(fd, (struct sockaddr*)&a, al);
+    umask(old);
+    if (r != 0 || fchmodat(g_run_fd, name, 0600, 0) != 0 || listen(fd, 8) != 0) { close(fd); return -1; }
+    return fd;
+}
+static void single_listen() {
+    g_one_fd = listen_in_run("shell.sock");
+    if (g_one_fd < 0) { log_line("FAILED", string("the frame's socket cannot be made (") + strerror(errno) + "): a second start cannot bring this window forward"); return; }
+    g_one_src = g_unix_fd_add(g_one_fd, G_IO_IN, one_accept, nullptr);
+}
+static void single_close() {
+    if (g_one_src) g_source_remove(g_one_src);
+    if (g_one_fd >= 0) { close(g_one_fd); unlinkat(g_run_fd, "shell.sock", 0); }
+    g_one_fd = -1; g_one_src = 0;
+    if (g_lock_fd >= 0) close(g_lock_fd);       // the lock let go last
+    g_lock_fd = -1;
+}

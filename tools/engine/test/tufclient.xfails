@@ -1,0 +1,14 @@
+# tuf-conformance v2.5.0's expected failures for the program's own TUF client (tufclient.exe; docs/program-spec.md 42.2,
+# UP17). Each is a feature DeepNile's releases do not use, named in spec 42.2 before it was listed here.
+# Delegations: a targets file with delegations is read, but no delegated role is ever fetched (42.2 step 5).
+test_graph_traversal
+test_targetfile_search[targetpath matches wildcard]
+test_targetfile_search[targetpath with separators x]
+test_targetfile_search[targetpath with separators y]
+test_targetfile_search[targetpath is not delegated by all roles in the chain]
+test_targetfile_search[targetpath matches question mark wildcard]
+test_unusual_role_name
+# tuf-on-ci 0.11's static repository: its target is named only by a delegated role
+test_static_repository[tuf-on-ci-0.11]
+# ML-DSA (post-quantum) keys: not one of the key types 42.2 counts
+test_mldsa_keytype_and_scheme

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DeepNile</title>
+<link rel="stylesheet" href="../kit/fonts/fonts.css">
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/kit.css">
+<link rel="stylesheet" href="../shell/frame.css">
+<link rel="stylesheet" href="../shell/sheet.css">
+<link rel="stylesheet" href="main.css">
+<link rel="stylesheet" href="pair.css">
+</head>
+<body>
+<!-- The main window (docs/program-spec.md 28; the design: docs/program-design-spec.md 9b). Only the controls whose
+     ops the engine answers are shown. -->
+<header class="f-bar m-bar" id="bar">
+  <div class="m-brand"><dn-logo id="logo"></dn-logo></div>
+  <h1 class="m-title" id="title"></h1>
+  <span class="f-fill"></span>
+  <span class="dn-state f-state" id="eng-chip"><i class="dn-dot dn-not"></i><span id="eng-word"></span></span>
+  <button type="button" class="f-wb m-menu-btn" id="menu-btn" aria-haspopup="menu" aria-expanded="false" data-ta="w.menu" aria-label="Menu" title="Menu"><dn-icon name="menu"></dn-icon></button>
+  <nav class="f-win" data-ta="w.window" aria-label="Window">
+    <button type="button" class="f-wb" id="w-min" data-ta="w.min" aria-label="Minimize" title="Minimize"><dn-icon name="win-min"></dn-icon></button>
+    <button type="button" class="f-wb" id="w-max" data-ta="w.max" aria-label="Maximize" title="Maximize"><dn-icon name="win-max"></dn-icon></button>
+    <button type="button" class="f-wb f-close" id="w-close" data-ta="w.close" aria-label="Close" title="Close"><dn-icon name="win-close"></dn-icon></button>
+  </nav>
+</header>
+<div class="dn-menu m-pop" id="menu" role="menu" hidden>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="share"><dn-icon name="links"></dn-icon><b data-t="mn.sharing">Sharing</b><small id="mn-share-line"></small></button>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="models"><dn-icon name="layers"></dn-icon><b data-t="mo.t">Models</b><small data-t="mo.line">What this computer holds</small></button>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="settings"><dn-icon name="sliders"></dn-icon><b data-t="mn.settings">Settings</b><small data-t="mn.settings-line">Language and look</small></button>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="help"><dn-icon name="help"></dn-icon><b data-t="hp.t">Help</b><small data-t="hp.line">Answers, and a check-up</small><span class="dn-end"><span class="dn-keys"><kbd>F1</kbd></span></span></button>
+</div>
+<div class="dn-menu m-pop" id="pick" role="menu" hidden></div>
+<div class="dn-menu t-pop" id="t-pop" role="menu" hidden></div>
+
+<div class="m-app">
+  <aside class="m-list" data-ta="w.list" aria-label="Conversations">
+    <div class="t-top"><button type="button" class="dn-btn dn-main dn-wide t-new" id="t-new"><span class="dn-start"><dn-icon name="plus"></dn-icon><span data-t="tk.new">New conversation</span></span><span class="dn-keys"><kbd>Ctrl</kbd><kbd>N</kbd></span></button></div>
+    <label class="m-find"><dn-icon name="search"></dn-icon><input id="find" type="text" readonly aria-haspopup="dialog" data-ph="cm.field"><span class="dn-keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></label>
+    <div class="m-rows"></div>
+    <div class="t-note" id="t-note" role="status" hidden></div>
+    <section class="m-share" id="share-card">
+      <div class="m-share-l1"><i class="dn-dot dn-not" id="sc-dot"></i><b id="sc-state"></b></div>
+      <div class="m-share-l2"><span id="sc-line"></span><button type="button" class="dn-btn dn-second dn-small" id="sc-toggle"></button></div>
+      <button type="button" class="dn-btn dn-quiet dn-small dn-wide" id="sc-open"><span data-t="sv.open">See it working</span><dn-icon name="chevr" mirror></dn-icon></button>
+    </section>
+  </aside>
+
+  <main class="m-main" id="main">
+    <section class="dn-fits" id="down" hidden>
+      <div class="dn-notice"><b data-t="f01.t">DeepNile isn't running in the background. Start it?</b><p data-t="f01.p">Your conversations and settings stay as they are.</p><button type="button" class="dn-btn dn-main dn-small" id="start" data-t="f01.go">Start it</button></div>
+    </section>
+    <section class="dn-fits" id="update" hidden>
+      <div class="dn-notice"><b data-t="f05.t">This window is from an older version.</b><p data-t="f05.p">Close it and open DeepNile again.</p></div>
+    </section>
+
+    <!-- the conversation (docs/program-spec.md 53; design spec 9b) -->
+    <section class="t-place" id="place-talk" data-stand="on" hidden>
+      <div class="t-talk">
+        <div class="t-flow" id="t-flow">
+          <button type="button" class="dn-chip t-showstand" id="t-showstand" hidden><dn-icon name="panelr" mirror></dn-icon><span data-t="tk.stand">This conversation</span></button>
+          <div class="t-col dn-talk" id="t-col"></div>
+        </div>
+        <div class="t-foot"><div class="dn-input t-input">
+          <div class="t-atts" id="t-atts" hidden></div>
+          <textarea class="dn-input-text" id="t-in" rows="1" spellcheck="true"></textarea>
+          <input type="file" id="t-file" multiple hidden>
+          <div class="dn-input-bar">
+            <div class="dn-input-opts">
+              <button type="button" class="dn-chip t-ico" id="t-attach" data-ta="tk.at" aria-label="Attach files" title="Attach files"><dn-icon name="clip"></dn-icon></button>
+              <button type="button" class="dn-chip" id="t-reach" aria-haspopup="menu" aria-expanded="false"><dn-icon name="computer" id="t-reach-i"></dn-icon><span id="t-reach-t"></span><dn-icon name="chev"></dn-icon></button>
+              <button type="button" class="dn-chip" id="t-model" aria-haspopup="menu" aria-expanded="false"><dn-icon name="layers"></dn-icon><bdi id="t-model-t"></bdi><dn-icon name="chev"></dn-icon></button>
+              <button type="button" class="dn-chip" id="t-speed" aria-haspopup="menu" aria-expanded="false"><dn-icon name="speed"></dn-icon><span id="t-speed-t"></span><dn-icon name="chev"></dn-icon></button>
+              <span class="dn-price" id="t-cost"></span>
+            </div>
+            <button type="button" class="dn-send" id="t-send"></button>
+          </div>
+        </div><p class="t-hint" id="t-hint" hidden></p><p class="t-hint t-attwhy" id="t-attwhy" role="status" hidden></p></div>
+      </div>
+      <aside class="t-stand" id="t-stand" data-ta="tk.stand" aria-label="This conversation">
+        <div class="t-pick"><h2 class="dn-h3" data-t="tk.stand">This conversation</h2><button type="button" class="dn-chip t-ico" id="t-hidestand" data-ta="tk.hidestand" aria-label="Hide this column" title="Hide this column"><dn-icon name="panelr" mirror></dn-icon></button></div>
+        <div class="t-sec"><span class="t-k" data-t="tk.where">Where it goes</span>
+          <div class="t-pick"><b id="sd-reach"></b><button type="button" class="dn-chip" id="sd-rc" aria-haspopup="menu" aria-expanded="false" data-t="tk.change">Change</button></div>
+          <span class="t-v" id="sd-reachn"></span></div>
+        <div class="t-sec" id="sd-proj-sec" hidden><span class="t-k" data-t="tk.pj.one">Project</span><b id="sd-proj"></b></div>
+        <div class="t-sec"><span class="t-k" data-t="tk.sp">Speed</span><b id="sd-speed"></b><span class="t-v" data-t="tk.spnote">Speeds apply when the network helps.</span></div>
+        <div class="t-sec"><span class="t-k" data-t="tk.chain">The chain</span><div id="sd-chain"></div><span class="t-v" id="sd-kinds"></span>
+          <div class="t-big"><bdi id="sd-tps">0</bdi><small data-t="tk.tps">tokens a second</small></div></div>
+        <div class="t-sec"><span class="t-k" data-t="tk.len">Length</span><div class="t-meter"><i id="sd-m"></i></div><span class="t-v" id="sd-of"></span><span class="t-v" data-t="tk.lennote">At the limit, the oldest messages are dropped and the first one is kept.</span></div>
+        <div class="t-sec"><span class="t-k" data-t="tk.cost">Cost</span><span class="t-v" id="sd-cost"></span></div>
+      </aside>
+    </section>
+
+    <section class="m-place" id="place-share" hidden>
+      <div class="m-head">
+        <h2 class="dn-h2" data-t="mn.sharing">Sharing</h2>
+        <p class="dn-lead" data-t="gv.lead">You decide. The network never takes more than you set here.</p>
+      </div>
+      <div class="m-tabs" role="tablist">
+        <button type="button" class="dn-chip" role="tab" id="tab-give" aria-pressed="true" data-t="gv.give">What this computer gives</button>
+        <button type="button" class="dn-chip" role="tab" id="tab-now" aria-pressed="false" data-t="gv.now">Now</button>
+      </div>
+      <div class="dn-fits" id="wait-legal" hidden><div class="dn-notice"><b data-t="lg.t">Sharing waits for the first run.</b><p data-t="lg.p">You choose whether this computer shares, and agree to the terms, when DeepNile is first set up.</p></div></div>
+      <div class="m-cards" id="give" hidden>
+        <section class="dn-card" id="advice-card" hidden>   <!-- section 76 (AD): the adviser's parts, the owner's yes each time -->
+          <h3 class="dn-h3" data-t="ad.t">The network is short of parts this computer could hold</h3>
+          <p class="dn-lead" data-t="ad.lead">Holding them helps others get answers. They download only if you say so.</p>
+          <div id="advice-rows"></div>
+          <div class="m-advice-go"><button type="button" class="dn-btn dn-main dn-small" id="advice-hold" data-t="ad.hold">Hold them</button><button type="button" class="dn-btn dn-quiet dn-small" id="advice-not" data-t="ad.not">Not now</button></div>
+        </section>
+        <section class="dn-card" id="gauge-card"></section>   <!-- section 50: the disk for model parts -->
+        <section class="dn-card"><h3 class="dn-h3" data-t="gv.when">When it shares</h3><p class="dn-lead" id="when-lead"></p><div id="when"></div></section>
+        <section class="dn-card"><h3 class="dn-h3" data-t="gv.limits">Limits</h3><div id="limits"></div></section>
+        <section class="dn-card"><h3 class="dn-h3" data-t="gv.what">What it does</h3><div id="roles"></div></section>
+        <section class="dn-card"><h3 class="dn-h3" data-t="gv.care">Settings to think twice about</h3><div id="care"></div><div id="f39" hidden></div></section>
+      </div>
+      <div class="m-cards" id="now" hidden>
+        <section class="dn-card">
+          <h3 class="dn-h3" data-t="sv.t">This computer, working for others</h3>
+          <p class="dn-lead" data-t="sv.lead">You see the work passing through. You never see whose it is, or a word of it.</p>
+          <div class="m-now-state"><i class="dn-dot dn-not" id="now-dot"></i><b id="now-state"></b></div>
+          <p class="dn-lead" id="now-why"></p>
+          <div class="m-figs" id="now-figs"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Models (docs/program-spec.md 49; design spec 9e) -->
+    <section class="m-place" id="place-models" hidden>
+      <div class="m-head"><h2 class="dn-h2" data-t="mo.t">Models</h2><p class="dn-lead" data-t="mo.lead"></p></div>
+      <div class="m-cards" id="mo-cards"></div>
+      <p class="dn-hint" id="mo-from" data-t="mo.from"></p>
+    </section>
+
+    <!-- Help (docs/program-spec.md 44; design spec 9i): opens while the engine is down too (HP-I3) -->
+    <section class="m-place" id="place-help" hidden>
+      <div class="m-head">
+        <h2 class="dn-h2" data-t="hp.t">Help</h2>
+        <p class="dn-lead" data-t="hp.lead"></p>
+        <label class="dn-search hp-search"><dn-icon name="search"></dn-icon><input class="dn-field" type="search" id="hp-q" data-ph="hp.search" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="m-cards">
+        <section class="dn-card" id="hp-check"></section>
+        <section class="dn-card" id="hp-qs"></section>
+        <section class="dn-card" id="hp-ask"></section>
+        <section class="dn-card" id="hp-about"></section>
+      </div>
+    </section>
+
+    <section class="m-place" id="place-settings" hidden>
+      <div class="m-head"><h2 class="dn-h2" data-t="mn.settings">Settings</h2></div>
+      <div class="m-cards">
+        <section class="dn-card">
+          <h3 class="dn-h3" data-t="pf.t">Language and look</h3>
+          <div class="dn-setting"><b data-t="pf.lang">Language</b><span class="dn-ctl"><dn-choice id="lang"><button type="button" data-v="en" aria-pressed="true">English</button><button type="button" data-v="ar" aria-pressed="false">العربية</button></dn-choice></span></div>
+          <div class="dn-setting"><b data-t="pf.look">Look</b><span class="dn-ctl"><dn-choice id="theme"><button type="button" data-v="system" aria-pressed="true" data-t="pf.sys">System</button><button type="button" data-v="light" aria-pressed="false" data-t="pf.day">Day</button><button type="button" data-v="dark" aria-pressed="false" data-t="pf.night">Night</button></dn-choice></span></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</div>
+<!-- the command menu and the list of shortcuts (docs/program-spec.md 41) -->
+<div class="cm-veil" id="cm-veil" hidden><div class="cm-box" role="dialog" aria-modal="true" data-ta="cm.t" aria-label="Command menu">
+  <div class="cm-in"><dn-icon name="search"></dn-icon><input id="cm-q" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cm-list" aria-autocomplete="list" data-ta="cm.t" aria-label="Command menu"></div>
+  <div class="cm-list" id="cm-list" role="listbox"></div>
+  <div class="cm-foot" id="cm-foot"></div>
+</div></div>
+<div class="cm-veil" id="ks-veil" hidden><div class="cm-box cm-ks" id="ks" role="dialog" aria-modal="true" aria-labelledby="ks-t"></div></div>
+<!-- the question "Add this computer?" over the window, whatever place is open (docs/program-spec.md 95; plan 10c A2) -->
+<div class="cm-veil" id="pr-veil" hidden></div>
+<script src="../kit/brand.js"></script>
+<script src="../kit/kit.js"></script>
+<script src="../shell/bridge.js"></script>
+<script src="../shell/frame.js"></script>
+<script src="words.js"></script>
+<script src="main.js"></script>
+<script src="pair.js"></script>
+<script src="../shell/sheet.js"></script>
+<script src="settings.js"></script>
+<script src="command.js"></script>
+<script src="help.js"></script>
+<script src="models.js"></script>
+<script src="gauge.js"></script>
+<script src="md.js"></script>
+<script src="talk.js"></script>
+</body>
+</html>

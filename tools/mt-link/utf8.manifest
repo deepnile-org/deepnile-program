@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- mt-node's Windows manifest (docs\link-spec.md 10; open item G.35; round 370): the process's code page is UTF-8 on
+     Windows 10 1903 (build 18362) and later, so argv, getenv, fopen and every narrow (-A) call carry a name in any script
+     as given. An older Windows ignores it: the node then refuses at its start a command line that is not ASCII (P-I1).
+     Linked in by build-msvc.ps1: /MANIFEST:EMBED /MANIFESTINPUT, and /MANIFESTUAC:NO (nothing else in it). -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

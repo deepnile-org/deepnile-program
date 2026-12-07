@@ -1,0 +1,40 @@
+/* The icon's flyout (design spec 9e): the window itself is the panel (its corners Windows' own round ones); the kit's
+   tokens only. 340 px wide; its height is its content's, told to the frame. */
+html, body { margin: 0; background: var(--ground); overflow: hidden; }
+.t-fly { display: grid; gap: 14px; padding: 16px; }
+.t-head { display: flex; align-items: center; gap: var(--sp-2); }
+.t-head dn-logo .dn-logo-w { height: 24px; }
+.t-fill { flex: 1; }
+.t-ico { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.t-ico dn-icon .dn-ic { width: 16px; height: 16px; }
+/* the state box sits 16 px inside the flyout: the kit's panel radius less that gap (concentric, design spec 4) */
+.t-state { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; background: var(--ground-2); border-radius: calc(var(--r-panel) - 16px); padding: 12px 14px; }
+.t-state b { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); }
+.t-state small { display: block; margin-top: 2px; font-size: var(--fs-label); color: var(--text-2); }
+.t-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; }
+.t-dot.is-off { background: none; box-shadow: inset 0 0 0 2px var(--off); }
+.t-dot.is-ready { background: var(--brand); }
+.t-upd { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; font-weight: 600; }
+.t-upd[hidden] { display: none; }
+.t-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.t-acts[hidden], .t-pick[hidden], .t-down[hidden] { display: none; }
+.t-acts .dn-btn { padding-inline: 10px; }
+.t-pause dn-icon .dn-ic { width: 14px; height: 14px; }
+.t-pick { display: grid; gap: 6px; }
+.t-pick button { height: 36px; border: 0; border-radius: var(--r-link); background: var(--ground-2); font: inherit; font-size: var(--fs-control); font-weight: 600; color: var(--text); cursor: pointer; text-align: start; padding-inline: 16px; }
+.t-pick button:hover { background: var(--ground-3); }
+.t-down { display: grid; gap: 10px; }
+.t-down p { margin: 0; font-size: var(--fs-control); }
+.t-foot { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-label); color: var(--text-3); }
+.t-foot button { border: 0; background: none; font: inherit; font-size: var(--fs-label); font-weight: 600; color: var(--text-2); cursor: pointer; padding: 4px 0; }
+.t-foot button:hover { color: var(--bad); }
+
+/* Windows' contrast themes (design spec 9h) */
+@media (forced-colors: active) {
+  .t-state { border: 1px solid CanvasText; }
+  .t-dot { forced-color-adjust: none; background: CanvasText; }
+  .t-dot.is-off { background: none; box-shadow: inset 0 0 0 2px GrayText; }
+  .t-dot.is-ready { background: Highlight; }
+  .t-pick button { border: 1px solid ButtonText; }
+  .t-pick button:hover { border-color: Highlight; }
+}
