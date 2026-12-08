@@ -30,7 +30,7 @@
 .pr-step .dn-actions { padding-block-start: var(--sp-1); }
 /* 10c 9.7, as drawn: the card's question (A2 with the box closed) has the prototype's space above and below it, a
    heading's own 1.33em, over Settings' tighter rule for its h4s */
-#place-settings .pr-card h4.dn-h3 { margin-block: 1.33em; }
+#place-computers .pr-card h4.dn-h3 { margin-block: 1.33em; }
 /* 96.3 step 1: the link under row A is a row of its own kind (a line and a quiet button), set apart as Settings' rows are */
 .pr-card .dn-setting.pr-instead { margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px solid var(--rule); }
 /* its one line beside its button: the kit's control spans a row's two lines (a name and its note); this row has one */

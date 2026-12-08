@@ -29,6 +29,7 @@
   </nav>
 </header>
 <div class="dn-menu m-pop" id="menu" role="menu" hidden>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="computers"><dn-icon name="computer"></dn-icon><b data-t="dv.t">My computers</b><small data-t="dv.line">Yours, and which are on</small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="share"><dn-icon name="links"></dn-icon><b data-t="mn.sharing">Sharing</b><small id="mn-share-line"></small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="models"><dn-icon name="layers"></dn-icon><b data-t="mo.t">Models</b><small data-t="mo.line">What this computer holds</small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="settings"><dn-icon name="sliders"></dn-icon><b data-t="mn.settings">Settings</b><small data-t="mn.settings-line">Language and look</small></button>
@@ -129,6 +130,13 @@
       </div>
     </section>
 
+    <!-- My computers (docs/program-spec.md 132; design spec 9b2) -->
+    <section class="m-place" id="place-computers" hidden>
+      <div class="m-head"><h2 class="dn-h2" data-t="dv.t">My computers</h2><p class="dn-lead" data-t="dv.lead"></p></div>
+      <div class="dn-fits" id="dv-note" hidden></div>
+      <div class="m-cards" id="dv-cards"></div>
+    </section>
+
     <!-- Models (docs/program-spec.md 49; design spec 9e) -->
     <section class="m-place" id="place-models" hidden>
       <div class="m-head"><h2 class="dn-h2" data-t="mo.t">Models</h2><p class="dn-lead" data-t="mo.lead"></p></div>
@@ -184,6 +192,7 @@
 <script src="command.js"></script>
 <script src="help.js"></script>
 <script src="models.js"></script>
+<script src="computers.js"></script>
 <script src="gauge.js"></script>
 <script src="md.js"></script>
 <script src="talk.js"></script>

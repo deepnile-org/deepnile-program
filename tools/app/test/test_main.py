@@ -80,7 +80,7 @@ def mw1():
           const places = [...document.querySelectorAll('#menu [data-place]')].map(b => b.getAttribute('data-place'));
           document.getElementById('menu-btn').click();
           return {input: q('textarea, .dn-input'), search: q('input[type=search], .dn-search'), rows: q('.dn-row'), places}; }""")
-        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["share", "models", "settings", "help"]
+        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["computers", "share", "models", "settings", "help"]
         report("MW1", ok, f"the conversation's input (its field and its box: {shown['input']} of 2), no search {shown['search'] == 0}, no conversation rows {shown['rows'] == 0}; the menu's places: {shown['places']}")
     finally:
         m.close()
@@ -293,7 +293,7 @@ def mw10():
         m.p.evaluate("document.getElementById('w-check').click()")
         wait_js(m.p, "!!document.querySelector('#set-id .m-okline')", 5000)
         rec1 = ownrec(m)
-        ok = shown == ["look", "set-id", "set-pair", "set-start", "set-about", "set-privacy"] and nw != m.words   # set-pair: "Your computers" after "Your identity" (95.1, 95.9) and held and rec1 and rec1 != rec0
+        ok = shown == ["look", "set-id", "set-comp", "set-start", "set-about", "set-privacy"] and nw != m.words   # set-comp: the row that leads to My computers (132.3; the card itself moved there in P134) and held and rec1 and rec1 != rec0
         report("MW10", ok, f"cards shown {shown} (the removal hidden: not installed); typed the 24 words: new words, the owner's record unchanged until checked {held}; checked through the page: it names a new key {rec1 != rec0}")
     finally:
         m.close()

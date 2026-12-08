@@ -102,8 +102,8 @@ class Win:
             raise
 
     def settings(self):
-        self.p.evaluate("DNMain.go('settings')")
-        return waitj(self.p, "!document.getElementById('place-settings').hidden && !!document.getElementById('set-pair') && !document.getElementById('set-pair').hidden "
+        self.p.evaluate("DNMain.go('computers')")   # section 132.3 (P134): the card lives in My computers
+        return waitj(self.p, "!document.getElementById('place-computers').hidden && !!document.getElementById('set-pair') && !document.getElementById('set-pair').hidden "
                              "&& document.querySelector('#set-pair .pr-in').children.length > 0", 8000)
 
     def chan(self):
@@ -216,7 +216,7 @@ def box_over_talk(w, out):
     new code in Settings' card; a failure shows its line in it with Done only, and Escape closes it; "Not this one"
     closes it at once"""
     p = w.p
-    talk = "!document.getElementById('place-talk').hidden && document.getElementById('place-settings').hidden"
+    talk = "!document.getElementById('place-talk').hidden && document.getElementById('place-computers').hidden"
 
     def pairing(flow):
         """a code from Settings' card (a person's press), then the conversation's place with its field focused, until the
@@ -264,7 +264,7 @@ def box_over_talk(w, out):
     a4 = waitj(p, f"(document.querySelector('#pr-veil .pr-say') || {{}}).textContent === {want4!r}", 6000)
     script(w.e, flow([[0.1, {"state": "pairing"}], [0.8, {"state": "failed", "why": "timeout"}]]))
     p.evaluate("document.querySelector('#pr-veil [data-pr=another]').click()")
-    a1 = waitj(p, f"document.getElementById('pr-veil').hidden && !document.getElementById('place-settings').hidden && (document.querySelector('#set-pair .dn-code') || {{}}).textContent === {GROUPED!r}", 5000)
+    a1 = waitj(p, f"document.getElementById('pr-veil').hidden && !document.getElementById('place-computers').hidden && (document.querySelector('#set-pair .dn-code') || {{}}).textContent === {GROUPED!r}", 5000)
     fa = w.focus()
     out.append(("C another", ok and a4 and a1 and fa == "label", f"'Add another' from the box: Settings opened on the new code {a1}, the focus on its label ({fa})"))
 
@@ -494,25 +494,26 @@ def pu4():
             form_ok = w.w(card_key) in text and w.w("pr.t") == w.q("#set-pair h3")
             if who == "joined":
                 form_ok = form_ok and w.w("pr.joined.s") in text and w.q("#set-pair button", "tagName") is None
-            order = p.evaluate("[...document.querySelectorAll('#place-settings .m-cards > section')].filter(s => !s.hidden).map(s => s.id || 'look')")
-            after_id = order.index("set-pair") == (order.index("set-id") + 1 if "set-id" in order else 1) if "set-pair" in order else False
+            order = p.evaluate("[...document.querySelectorAll('#place-computers .m-cards > section')].filter(s => !s.hidden).map(s => s.id || '?')")
+            # since P134 (132.3): under the list of the owner's computers; alone on a computer that has no owner yet
+            after_id = order == (["set-pair"] if who == "none" else ["dv-top", "dv-list", "set-pair"])
             p.evaluate("DNMain.go('talk')")
             r = rows(w)
             do = r[r.index("# " + w.w("cm.do")) + 1:r.index("# " + w.w("cm.go"))]
             want_row = ("computer:" + w.w(row_key)) if row_key else None
-            row_ok = (do[-1] == want_row) if row_key else not any(x.startswith("computer:") for x in r)
+            row_ok = (do[-1] == want_row) if row_key else not any(x in ("computer:" + w.w("pr.add"), "computer:" + w.w("pr.join")) for x in r)   # the place's own row (132.3) has the icon too
             ran = True
             if row_key:
                 p.keyboard.type(w.w(row_key)[:6])
                 p.keyboard.press("Enter")
-                ran = waitj(p, "!document.getElementById('place-settings').hidden && document.getElementById('cm-veil').hidden", 3000)
+                ran = waitj(p, "!document.getElementById('place-computers').hidden && document.getElementById('cm-veil').hidden", 3000)
                 time.sleep(0.8)
                 st = w.chan().call("device.pair.get")["r"]
                 seen = p.evaluate("(() => { const r = document.getElementById('set-pair').getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect(); return r.top < m.bottom && r.bottom > m.top; })()")
                 ran = ran and st.get("state") == "idle" and seen and w.q("#pr-code", "tagName") is None
             else:
                 p.keyboard.press("Escape")
-            out.append((who, form_ok and after_id and row_ok and ran, f"{who}: the card's form {form_ok}, right after 'Your identity' {after_id} ({order}); under Do {do[-1:] if do else do}; the row opens Settings at the card, nothing pressed {ran}"))
+            out.append((who, form_ok and after_id and row_ok and ran, f"{who}: the card's form {form_ok}, under the computers' list {after_id} ({order}); under Do {do[-1:] if do else do}; the row opens Settings at the card, nothing pressed {ran}"))
         finally:
             w.close()
     bad = [d for _, ok, d in out if not ok]
@@ -539,7 +540,7 @@ def pu5():
                 p.evaluate("document.querySelector('#set-pair [data-pr=new]').click()")
                 waitj(p, f"(document.querySelector('#set-pair .dn-code') || {{}}).textContent === {GROUPED!r}", 5000)
                 p.evaluate("DNMain.go('talk')"); time.sleep(0.3)
-                p.evaluate("DNMain.go('settings')")
+                p.evaluate("DNMain.go('computers')")
                 again = waitj(p, f"(document.querySelector('#set-pair .dn-code') || {{}}).textContent === {GROUPED!r}", 4000)
                 if not again:
                     bad.append("home: the code not drawn again after Settings was left and opened")

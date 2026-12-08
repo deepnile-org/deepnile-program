@@ -172,7 +172,9 @@ static std::vector<string> rp_cmd(const J& role, const std::map<string, string>&
 }
 
 // ---- the friends file (part 1c): the user's own devices' keys and his friends' (member-offer-spec 18's form), this
-// device's first. device.list (10.4) and friend.list (10.7) are not built: today this device's key alone (FR-E1..E3)
+// device's first. Since P134 (section 132.1): then the owner's other computers that are not removed, as the node's
+// list names them; before the node's first answer of a run the file's other keys stay (DV-I5). friend.list (10.7) is
+// not built (FR-E1..E3)
 static Path friends_path() { return keyp(DN_T("friends.txt")); }
 static int g_friends_others = 0;   // part 2b: the keys the file holds besides this device's own ({open}'s wider rule)
 static void friends_write() {
@@ -182,11 +184,25 @@ static void friends_write() {
         if (read_protected_key(keyp(DN_T("device.key")), dev)) want = dev.name() + "\n";
         dnos::wipe(dev.sk, sizeof dev.sk);
     }
-    g_friends_others = 0;   // device.list and friend.list (10.4, 10.7) not built: no key but this device's own yet
-    string had;
-    if (dnos::read_file(friends_path(), had) && had == want) return;
+    string had, own = want;
+    bool read = dnos::read_file(friends_path(), had);
+    std::vector<string> others;
+    if (own.empty()) others.clear();
+    else if (!devs_file_keys(others) && read) {   // not known yet: the keys the file holds stay (DV-I5)
+        size_t i = 0;
+        while (i < had.size()) {
+            size_t e = had.find('\n', i); if (e == string::npos) e = had.size();
+            string k = had.substr(i, e - i); i = e + 1;
+            while (!k.empty() && (k.back() == '\r' || k.back() == ' ')) k.pop_back();
+            bool hex64 = k.size() == 64; for (char ch : k) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) hex64 = false;
+            if (hex64 && k + "\n" != own && others.size() < 64) others.push_back(k);
+        }
+    }
+    for (auto& k : others) want += k + "\n";
+    g_friends_others = (int)others.size();   // part 2b: {open}'s wider rule
+    if (read && had == want) return;
     if (!write_atomic(friends_path(), want)) { LOG.line("FRIENDS", "the friends file could not be written"); return; }
-    LOG.line("FRIENDS", "the friends file written: " + std::to_string(want.size() / 65) + " key(s), this device's" + (want.empty() ? " (none: no device key)" : ""));
+    LOG.line("FRIENDS", "the friends file written: " + std::to_string(want.size() / 65) + " key(s), this device's" + (want.empty() ? " (none: no device key)" : g_friends_others ? " first, then its owner's other computers'" : ""));
 }
 
 // ---- mt-node (role node): its values at each start (4.2)
@@ -343,7 +359,8 @@ static std::map<string, string> node_values(Child& c) {
     string roles = "," + sh.str("roles", "block,relay,verifier") + ",";
     double up = sh.num("up_kbit", 0);
     v["relay_offer"] = roles.find(",relay,") == string::npos ? "off" : up >= 64 ? std::to_string((long long)up) : "";
-    v["open"] = sh.flag("on") || g_friends_others > 0 ? "true" : "false";   // 4.2; since v9.6m also a friend's or another own device's key (part 2b)
+    g_node_open_given = sh.flag("on") || g_friends_others > 0;
+    v["open"] = g_node_open_given ? "true" : "false";   // 4.2; since v9.6m also a friend's or another own device's key (part 2b)
     v["open_ports"] = members_open_ports();   // part 2: the doors of the members the engine keeps (MB-E4)
     g_node_ports = v["open_ports"];
     return v;
@@ -461,6 +478,7 @@ static void net_event(Child& c, const string& line) {
         g_net.set("meter", m);
     } else if (ev == "owner") {
         g_net.set("owner", e.str("what"));
+        g_devs_want = true;   // section 132.1 (P134): its list asked again
     } else if (ev == "fallback") {
         string st = e.str("state");
         if (st == "used" || st == "unused") g_net.set("fallback", st);

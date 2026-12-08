@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""My computers, the engine's half (docs/program-spec.md 132, round P134): DV1-DV11 with test_profile's engine and
+fake_node.py's `dir owner` lines (directory-spec 3b.9), scripted by MARKDIR/devices.json. Every key and name here is
+the suite's own; this computer's own name is never printed (its length only).
+
+    python tools/engine/test/test_devices.py [DV1 ...]
+"""
+import glob
+import hashlib
+import json
+import os
+import sys
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engtest import report, run, wait_for  # noqa: E402
+from histseal_ref import ed_pub  # noqa: E402
+from test_pair import H_SEED, N_SEED, err, home_keys, keyfile, new_keys, newest, owner_text, up  # noqa: E402
+from test_profile import agree, engine, node_state  # noqa: E402
+
+SELF = ed_pub(H_SEED).hex()
+MAC = ed_pub(hashlib.sha256(b"P134 a second computer").digest()).hex()
+LAP = ed_pub(hashlib.sha256(b"P134 a third computer").digest()).hex()
+NEWK = ed_pub(N_SEED).hex()
+MAC_NAME = "Lab Mac عربي"
+LAP_NAME = "Old laptop"
+
+
+def q(s):
+    return urllib.parse.quote(s, safe="") if s else "-"
+
+
+def stat(parts):
+    return json.dumps({"v": 1, "parts": parts}, separators=(",", ":")).encode().hex()
+
+
+def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, gone=0, up_=0, seen=-1, st="-"):
+    return (f"DEVICE {key} seq=1 since={since} home={home} self={self_} revoked={revoked} gone={gone} up={up_} "
+            f"seen={seen} name={q(name)} system={q(system)} stat={st}")
+
+
+def script(e, **sc):
+    fn = os.path.join(e.marks, "devices.json")
+    with open(fn + ".w", "w", encoding="utf-8") as f:
+        json.dump(sc, f)
+    os.replace(fn + ".w", fn)
+
+
+def taken(e):
+    out = []
+    for fn in sorted(glob.glob(os.path.join(e.marks, "node-owner-*.txt"))):
+        with open(fn, encoding="utf-8") as f:
+            out += [json.loads(x)["line"] for x in f if x.strip()]
+    return out
+
+
+def friends(e):
+    try:
+        with open(os.path.join(e.data, "keys", "friends.txt"), encoding="utf-8") as f:
+            return f.read().split()
+    except OSError:
+        return None
+
+
+def lst(c):
+    return c.call("device.list").get("r") or {}
+
+
+def known(c, n=None, timeout=10):
+    """device.list once the node's answer is in (and holds n computers)"""
+    out = {}
+
+    def ok():
+        out.clear()
+        out.update(lst(c))
+        return out.get("known") and (n is None or len(out.get("devices", [])) == n)
+    wait_for(ok, timeout)
+    return dict(out)
+
+
+def home(lines=None, **sc):
+    """the home, its node up with --owner-key, the script written before the engine starts"""
+    def pre(e):
+        home_keys(e)
+        script(e, lines=lines if lines is not None else [dev(SELF, home=1, self_=1, up_=1, seen=0)], **sc)
+    return up(True, pre)
+
+
+def joined(lines, **sc):
+    def pre(e):
+        new_keys(e)
+        keyfile(e, "device.key.owner", owner_text().encode())
+        script(e, lines=lines, **sc)
+    return up(False, pre)
+
+
+THREE = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, since=1765000000,
+             st=stat([{"model": "35B", "held": 3, "of": 10}])),
+         dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4, since=1765000100, st=stat([{"model": "35B", "held": 4, "of": 10, "at": [3, 4, 5, 6]}])),
+         dev(LAP, LAP_NAME, "Ubuntu 24.04", seen=700, since=1765000050, st=stat([{"model": "35B", "held": 2, "of": 10, "at": [7, 7]}]))]
+
+
+def dv1():
+    e, c, ok_up = home()
+    try:
+        r = known(c, 1)
+        d = (r.get("devices") or [{}])[0]
+        named = wait_for(lambda: any(x.startswith("dir owner name " + SELF + " ") for x in taken(e)), 10)
+        line = next((x for x in taken(e) if x.startswith("dir owner name ")), "")
+        w = line.split(" ")
+        once = sum(1 for x in taken(e) if x.startswith("dir owner name ")) == 1
+        wait_for(lambda: (lst(c).get("devices") or [{}])[0].get("name"), 10)   # asked again after the name was given
+        r2 = known(c, 1)
+        d2 = (r2.get("devices") or [{}])[0]
+        idn = ((c.call("id.get").get("r") or {}).get("device") or {}).get("name")
+        ok = (ok_up and r.get("home") is True and r.get("removed") is False and d.get("state") == "here" and d.get("home") is True
+              and d.get("id") == SELF[:16] and bool(named) and len(w) == 6 and w[4] not in ("", "-") and once
+              and bool(d2.get("name")) and idn == d2.get("name"))
+        report("DV1", ok, f"up {ok_up}; one row here/home {d.get('state')}/{d.get('home')}, id the key's first 16 {d.get('id') == SELF[:16]}; "
+               f"the engine named it once {bool(named)}/{once} (a name of {len(urllib.parse.unquote(w[4])) if len(w) == 6 else 0} characters); "
+               f"the next list holds it {bool(d2.get('name'))}; id.get's device.name the same {idn == d2.get('name')}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv2():
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        wait_for(lambda: (lst(c).get("devices") or [{}])[0].get("parts") == [], 15)   # this computer's own stat made (P134b)
+        r = known(c, 3)
+        ds = r.get("devices") or []
+        ids = [d.get("id") for d in ds]
+        seen = [d.get("seen") for d in ds]
+        states = [d.get("state") for d in ds]
+        names = [d.get("name") for d in ds]
+        parts = [d.get("parts") for d in ds]
+        fr = wait_for(lambda: friends(e) == [SELF, MAC, LAP] or friends(e) == [SELF, LAP, MAC], 10)
+        whole = any(len(d.get("id", "")) != 16 for d in ds) or SELF in json.dumps(r)
+        ok = (ok_up and ids == [SELF[:16], LAP[:16], MAC[:16]] and states == ["here", "offline", "online"]
+              and names == ["This PC", LAP_NAME, MAC_NAME] and parts[0] == [] and parts[1] == [{"model": "35B", "held": 2, "of": 10}]
+              and parts[2] == [{"model": "35B", "held": 4, "of": 10, "at": [3, 4, 5, 6]}] and seen == [None, 700, None] and bool(fr) and (friends(e) or [None])[0] == SELF and not whole)
+        report("DV2", ok, f"up {ok_up}; the order this, then by since {ids == [SELF[:16], LAP[:16], MAC[:16]]}; states {states}; names as the records {names == ['This PC', LAP_NAME, MAC_NAME]}; "
+               f"parts {parts} (this one's the engine's own, a doubled part's list dropped); seen {seen}; the friends file the three keys, this one first {bool(fr)}; a whole key in the answer {whole}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv3():
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        new = "Mac في المكتب"
+        r = c.call("device.rename", {"id": MAC[:16], "name": "  " + new + " "})
+        got = next((x for x in taken(e) if x.startswith("dir owner name " + MAC + " ")), "")
+        want = "dir owner name %s %s %s" % (MAC, q(new), q("macOS 26.6"))
+        shown = wait_for(lambda: any(d.get("id") == MAC[:16] and d.get("name") == new for d in lst(c).get("devices", [])), 10)
+        empty = err(c.call("device.rename", {"id": MAC[:16], "name": "   "}))
+        unknown = (c.call("device.rename", {"id": "00" * 8, "name": "x"}).get("err") or {}).get("code")
+        badid = err(c.call("device.rename", {"id": "abc", "name": "x"}))
+        n_before = len(taken(e))
+        script(e, lines=THREE, name="bad: no")
+        refused = (c.call("device.rename", {"id": LAP[:16], "name": "y"}).get("err") or {}).get("code")
+        ok = (ok_up and r.get("ok") and got == want and bool(shown) and empty == ("bad_request", "name") and unknown == "not_found"
+              and badid == ("bad_request", "id") and refused == "not_ready" and len(taken(e)) > n_before)
+        report("DV3", ok, f"rename ok {r.get('ok')}; the node got the encoded name and the record's system {got == want}; the list shows it {bool(shown)}; "
+               f"an empty name {empty}; an unknown id {unknown}; a short id {badid}; the node's refusal {refused}")
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = joined([dev(SELF, "Home", "Windows 11", home=1, since=1765000000), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0, since=1765000200)])
+    try:
+        r = known(c, 2)
+        j = err(c.call("device.rename", {"id": SELF[:16], "name": "x"}))
+        sent = [x for x in taken(e) if x.startswith("dir owner name ")]
+        ok = ok_up and r.get("home") is False and j == ("not_available", "not_home") and not sent
+        report("DV3b", ok, f"a joined computer: home {r.get('home')}; rename {j}; a name line sent to the node: {len(sent)}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv4():
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        wait_for(lambda: MAC in (friends(e) or []), 10)
+        r = c.call("device.remove", {"id": MAC[:16]})
+        at_answer = friends(e)
+        got = [x for x in taken(e) if x.startswith("dir owner revoke ")]
+        row = wait_for(lambda: next((d for d in lst(c).get("devices", []) if d.get("id") == MAC[:16] and d.get("state") == "removed"), None), 10) or {}
+        last = (lst(c).get("devices") or [{}])[-1].get("id")
+        again = c.call("device.remove", {"id": MAC[:16]})
+        self_ = err(c.call("device.remove", {"id": SELF[:16]}))
+        unknown = (c.call("device.remove", {"id": "11" * 8}).get("err") or {}).get("code")
+        script(e, lines=[x for x in THREE], revoke="bad: no")
+        refused = (c.call("device.remove", {"id": LAP[:16]}).get("err") or {}).get("code")
+        kept = LAP in (friends(e) or [])
+        ok = (ok_up and r.get("ok") and got == ["dir owner revoke " + MAC] and at_answer is not None and MAC not in at_answer and SELF in at_answer
+              and row.get("told") is False and last == MAC[:16] and again.get("ok") and len([x for x in taken(e) if x.startswith("dir owner revoke " + MAC)]) == 1
+              and self_ == ("not_available", "self") and unknown == "not_found" and refused == "not_ready" and kept)
+        report("DV4", ok, f"remove ok {r.get('ok')}; the node got one revoke of that key {got == ['dir owner revoke ' + MAC]}; out of the friends file at the answer "
+               f"{at_answer is not None and MAC not in at_answer}; its row removed, told {row.get('told')}, last {last == MAC[:16]}; again {again.get('ok')} with no second line; "
+               f"this computer {self_}; unknown {unknown}; the node's refusal {refused}, that key kept in the file {kept}")
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = joined([dev(SELF, "Home", "Windows 11", home=1, since=1765000000), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0, since=1765000200)])
+    try:
+        known(c, 2)
+        j = err(c.call("device.remove", {"id": SELF[:16]}))
+        sent = [x for x in taken(e) if x.startswith("dir owner revoke ")]
+        fr = friends(e)
+        ok = ok_up and j == ("not_available", "not_home") and not sent and fr == [NEWK, SELF]
+        report("DV4b", ok, f"a joined computer: remove {j}; a revoke sent: {len(sent)}; its friends file its own key, then the home's {fr == [NEWK, SELF]}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv5():
+    e, c, ok_up = home(THREE[:2])
+    try:
+        r = known(c, 2)
+        looked = wait_for(lambda: "dir owner look" in taken(e), 10)
+        first = len(c.events)
+        script(e, lines=THREE)
+        # the fake node says `owner devices` when a name is taken: rename this computer's own row to make the event
+        c.call("device.rename", {"id": SELF[:16], "name": "This PC 2"})
+        got = wait_for(lambda: next((m["d"] for m in c.events[first:] if m.get("ev") == "device.list" and len(m["d"].get("devices", [])) == 3), None)
+                       or c.wait_event(lambda x: False, 0.1), 10)
+        sub = c.call("device.list")
+        n1 = len([m for m in c.events if m.get("ev") == "device.list"])
+        ok = ok_up and len(r.get("devices", [])) == 2 and bool(looked) and bool(got) and sub.get("ok") and n1 >= 1
+        report("DV5", ok, f"the watch: look sent {bool(looked)}; after the node's event a device.list event with three computers {bool(got)}; events {n1}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv6():
+    def pre(e):
+        home_keys(e)
+        os.makedirs(os.path.join(e.data, "keys"), exist_ok=True)
+        with open(os.path.join(e.data, "keys", "friends.txt"), "w", encoding="utf-8", newline="") as f:
+            f.write(SELF + "\n" + MAC + "\n")
+        script(e, raw="")       # a node that answers nothing to the list
+    e, c, ok_up = up(True, pre)
+    try:
+        r = lst(c)
+        wait_for(lambda: False, 1.0)
+        r2 = lst(c)
+        fr = friends(e)
+        ren = (c.call("device.rename", {"id": SELF[:16], "name": "x"}).get("err") or {}).get("code")
+        ok = (ok_up and r.get("known") is False and r2.get("known") is False and len(r2.get("devices", [])) == 1 and r2["devices"][0].get("state") == "here"
+              and fr == [SELF, MAC] and ren == "not_ready")
+        report("DV6", ok, f"no answer: known {r2.get('known')}, this computer alone {len(r2.get('devices', []))}; the file's other key kept {fr == [SELF, MAC]} (DV-I5); rename {ren}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv7():
+    out = []
+    for name, raw in (("an older node", "bad: dir want|drop MODELHEX FIRST LAST | dir invite FILE\n"),
+                      ("a cut answer", THREE[0] + "\n" + THREE[1] + "\n"),
+                      ("a count that differs", THREE[0] + "\nok 2\n"),
+                      ("a line that is no DEVICE", THREE[0] + "\nHELLO\nok 1\n")):
+        def pre(e, raw=raw):
+            home_keys(e)
+            script(e, raw=raw)
+        e, c, ok_up = up(True, pre)
+        try:
+            wait_for(lambda: "another form" in e.log(), 8)
+            r = lst(c)
+            said = e.log().count("another form")
+            out.append((name, ok_up and r.get("known") is False and said == 1))
+            c.close()
+        finally:
+            e.close()
+
+    def pre(e):
+        home_keys(e)
+        script(e, raw=THREE[0] + "\nDEVICE zz seq=1 name=x\n" + THREE[1] + "\nok 3\n")
+    e, c, ok_up = up(True, pre)
+    try:
+        r = known(c, 2)
+        out.append(("a line with a bad key skipped", ok_up and len(r.get("devices", [])) == 2 and "skipped" in e.log()))
+        c.close()
+    finally:
+        e.close()
+    report("DV7", all(x[1] for x in out), "; ".join(f"{n}: {'as written' if v else 'NOT'}" for n, v in out))
+
+
+def dv8():
+    e, c, ok_up = joined([dev(SELF, "Home", "Windows 11", home=1, since=1765000000),
+                          dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0, since=1765000200, revoked=1765100000)], revoked=True)
+    try:
+        r = known(c, 2)
+        st = ((c.call("id.get").get("r") or {}).get("owner") or {}).get("state")
+        fr = wait_for(lambda: friends(e) == [NEWK], 10)
+        ok = ok_up and r.get("removed") is True and st == "removed" and bool(fr)
+        report("DV8", ok, f"this computer removed: removed {r.get('removed')}; id.get's owner.state {st}; the friends file its own key alone {bool(fr)}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv9():
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        got = wait_for(lambda: next((x for x in taken(e) if x.startswith("dir owner stat ")), None), 15) or ""
+        try:
+            j = json.loads(bytes.fromhex(got.split(" ")[3]).decode())
+        except (ValueError, IndexError):
+            j = None
+        n = len([x for x in taken(e) if x.startswith("dir owner stat ")])
+        ok = ok_up and j == {"v": 1, "parts": []} and n == 1
+        report("DV9", ok, f"the stat given at the node's start: {j} (this suite's engine holds no model), sent {n} time(s)")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv10():
+    def pre(e):
+        home_keys(e)
+        script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0)])
+    e, _ = engine("normal", start=False)
+    pre(e)
+    e.start()
+    c = e.chan()
+    agree(c)
+    try:
+        c.call("offer.set", {"on": False})       # before the owner key: the node's next start is without --open
+        r = c.call("id.owner.new")
+        ok_up = bool(r.get("ok")) and bool(wait_for(lambda: "--owner-key" in newest(e).get("argv", []) and node_state(c) == "up", 20))
+        known(c, 1)
+        at0 = newest(e).get("at")
+        open0 = "--open" in newest(e).get("argv", [])
+        n_log = e.log().count("its --open follows")
+        script(e, lines=THREE)
+        c.call("device.rename", {"id": SELF[:16], "name": "This PC"})     # the fake node's event: the list asked again
+        again = wait_for(lambda: newest(e).get("at") != at0 and node_state(c) == "up", 30)
+        open1 = "--open" in newest(e).get("argv", [])
+        at1 = newest(e).get("at")
+        c.call("offer.set", {"on": True})        # sharing alone starts nothing again here
+        wait_for(lambda: False, 1.5)
+        quiet = newest(e).get("at") == at1
+        ok = ok_up and not open0 and n_log == 0 and bool(again) and open1 and e.log().count("its --open follows") == 1 and quiet
+        if not ok:
+            print(" | ".join(x for x in e.log().splitlines() if "DEVICES" in x or "FRIENDS" in x or "mt-node" in x)[-1500:])
+        report("DV10", ok, f"sharing off, one computer: --open {open0}; a second computer in the list: the node started again {bool(again)}, its line holds --open {open1}; sharing turned on after it starts nothing again {quiet}")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv11():
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        c.call("device.rename", {"id": MAC[:16], "name": "Renamed Mac"})
+        c.call("device.remove", {"id": LAP[:16]})
+        wait_for(lambda: False, 0.5)
+        log = e.log()
+        d = c.call("diag.make")
+        text = log + json.dumps(d, ensure_ascii=False)
+        leaks = [n for n, v in (("the Mac's key", MAC), ("the laptop's key", LAP), ("a key's first 16", MAC[:16]), ("a name", MAC_NAME), ("a name", LAP_NAME),
+                                ("the new name", "Renamed Mac"), ("an encoded name", q(MAC_NAME))) if v in text]
+        ok = ok_up and not leaks and "DEVICES" in log
+        report("DV11", ok, f"the log and the diagnostics file after a list, a rename and a remove: {leaks or 'no key and no name'} (DV-I4); the log's own lines there {'DEVICES' in log}")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11}
+
+if __name__ == "__main__":
+    sys.exit(run(TESTS, sys.argv))

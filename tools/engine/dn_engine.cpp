@@ -42,7 +42,7 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.90";
+static const char* VERSION = "0.1.92";
 static const char* ROUND = "P129";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
@@ -663,10 +663,13 @@ static bool ownrec_recovery(unsigned char out[32]) {
     return true;
 }
 
+static bool devs_removed_now();   // devices.inc (section 132, P134)
+static string devs_self_name();
 static J id_obj() {
     J r = J::obj();
-    J d = J::obj(); d.set("name", J()); d.set("since", J()); d.set("keys", keys_form()); r.set("device", d);   // keys: E.9
-    J o = J::obj(); o.set("state", owner_exists() ? "home" : g_joined ? "joined" : "none");   // 94.4: joined
+    string dname = devs_self_name();   // 132.2: this computer's record's name, once the list is known
+    J d = J::obj(); d.set("name", dname.empty() ? J() : J(dname)); d.set("since", J()); d.set("keys", keys_form()); r.set("device", d);   // keys: E.9
+    J o = J::obj(); o.set("state", devs_removed_now() ? "removed" : owner_exists() ? "home" : g_joined ? "joined" : "none");   // 132.2: removed   // 94.4: joined
     o.set("recovery", owner_exists() ? g_rec_state : "none");
     o.set("renewing", g_renew_held); r.set("owner", o);
     r.set("instead", leave_offered());                 // section 96.1
@@ -1459,6 +1462,9 @@ static uint64_t now_ms() { return (uint64_t)(unix_now() * 1000.0); }
 #include "help.inc"     // Help's check (section 44)
 #include "models.inc"   // models: the catalogue, the fetch, the parts held (section 46)
 #include "plan.inc"     // the planner for one computer (section 48)
+static bool g_devs_want = false;                        // section 132 (P134): the node's list asked again (devices.inc)
+static bool g_node_open_given = false;                  // section 132.1: the {open} the running node was started with
+static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 #include "profile.inc"  // the children from the release profile (section 52)
 static bool history_key(unsigned char out[32]);   // below (section 34)
 static string hist_keep(const unsigned char k[32]);   // below (section 94.3)
@@ -1825,6 +1831,7 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 }
 
 #include "ask.inc"      // asking: the engine's client of head-serve (section 52, part 3)
+#include "devices.inc"  // My computers: the list, a rename, a removal (section 132, P134)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
 
@@ -1838,7 +1845,8 @@ static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "pre
                             "reports.get", "report.note", "update.get", "update.check", "update.yes", "update.apply", "help.check",
                             "model.list", "model.fetch", "model.pause", "model.resume", "model.peer_yes", "model.remove", "model.watch", "model.assemble", "model.plan", "model.check",
                             "advice.get", "advice.decline",
-                            "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get"};
+                            "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get",
+                            "device.list", "device.rename", "device.remove"};
 static void request_stop(const string& why);
 
 static J tail_lines(int n) {
@@ -2207,6 +2215,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (op.compare(0, 8, "project.") == 0) { project_op(c, id, op, a); return; }   // section 65
     if (op == "id.get") { joined_refresh(); c->reply(id, id_obj()); return; }   // 94.4: read again, so an edited .owner is seen
     if (pair_op(c, id, op, a, g)) return;              // section 92 (P83)
+    if (devs_op(c, id, op, a, g)) return;              // section 132 (P134)
     if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
         if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
         unsigned char os[32];
@@ -2779,8 +2788,10 @@ int main(int argc, char** argv) {
             heads_look();     // part 3: a head's start time, its idle time, the quotes' age
             pair_look();      // section 92 (P83): a pairing's node gone, its backstop, confirm's status
             leave_look();     // section 96.4 (P86): a join instead's move, 150 ms of it a turn
+            devs_look();      // section 132 (P134): the owner's computers, as the node knows them
             g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
         }
+        devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers
         md_later_look();   // E.15 (e): a file its reader kept, removed once free (the models' lock, never under g_mu)
         if (mono_ms() >= next_rotate) { rotate_logs(); next_rotate = mono_ms() + 3600 * 1000; }
     }

@@ -487,7 +487,7 @@
     switch (a) {
       case "new": doNew(a); return;
       case "another":   /* from the box: the new code shows in Settings' card, the only place a code is on the screen */
-        if (inBox(b)) { shut(false); S.scroll = true; if (window.DNMain) DNMain.go("settings"); }
+        if (inBox(b)) { shut(false); S.scroll = true; if (window.DNMain) DNMain.go("computers"); }
         doNew(a); return;
       case "cancel": DNE.call("device.pair.cancel", {}); return;
       case "retype": S.retype = true; DNE.call("device.pair.cancel", {}); return;
@@ -655,7 +655,7 @@
   }
 
   /* ---- the places that show it */
-  var place = $("place-settings");
+  var place = $("place-computers");   /* section 132.3: the card lives in My computers since P134 */
   if (place) new MutationObserver(function () {
     var on = !place.hidden;
     if (on === M.cardOn) return;
@@ -717,7 +717,7 @@
     row: function () { return S.owner === "home" ? "pr.add" : S.owner === "none" ? "pr.join" : null; },
     open: function () {
       S.scroll = true;
-      if (window.DNMain) DNMain.go("settings");
+      if (window.DNMain) DNMain.go("computers");
       if (M.card && M.cardOn && M.ready) draw();
     }
   };

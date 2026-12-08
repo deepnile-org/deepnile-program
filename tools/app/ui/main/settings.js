@@ -14,7 +14,7 @@
   var S = { update: null, checking: false, reports: null, owner: null, prefs: null, legal: null, version: "", installed: false, flow: null, words: [], pos: [0, 0], bad: false, done: false, copied: false, diag: null, saved: "", saveBad: "", tray: null, ucopy: null, selfup: null, uclater: false };
 
   /* the cards' places, whichever is drawn first: the frame's answer (the removal's) can come before the engine's */
-  var ORDER = ["id", "pair", "start", "about", "privacy", "remove", "ucopy"];
+  var ORDER = ["id", "comp", "start", "about", "privacy", "remove", "ucopy"];
   function card(id) {
     if (!cards[id]) {
       cards[id] = document.createElement("section"); cards[id].className = "dn-card"; cards[id].id = "set-" + id;
@@ -264,7 +264,11 @@
   });
 
   /* ---- your computers (95; plan 10c), right after your identity: pair.js draws it */
-  function pair() { var c = card("pair"); if (window.DNPair) DNPair.card(c, S.owner); else c.hidden = true; }
+  function pair() {   /* since section 132 (P134) the card itself is in My computers; one row here leads to it */
+    var c = card("comp");
+    c.innerHTML = row("pr.t", esc(t("se.comps")), btn("se-comp", "se.compgo", "dn-second"));
+    $("se-comp").onclick = function () { if (window.DNMain) DNMain.go("computers"); };
+  }
 
   function render() { if (!host) return; identity(); pair(); start(); about(); help(); remove(); ucopy(); }
   function show() {

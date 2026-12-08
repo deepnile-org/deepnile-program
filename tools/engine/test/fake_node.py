@@ -132,6 +132,8 @@ def serve(c):
             with open(os.path.join(mark, f"node-dir-{pid}.txt"), "a", encoding="utf-8") as f:
                 f.write(json.dumps({"line": cmd.decode(), "mono": mono()}) + "\n")
             c.sendall(b"ok\n")
+        elif cmd.startswith(b"dir owner "):   # program-spec 132 (P134): directory-spec 3b.9's lines, as MARKDIR/devices.json scripts them
+            c.sendall(owner(cmd.decode("utf-8", "replace")).encode())
         elif cmd == b"quit":
             c.sendall(b"quitting\n")
             c.close()
@@ -143,6 +145,51 @@ def serve(c):
             c.close()
         except OSError:
             pass
+
+
+def owner(line):
+    """`dir owner devices|name|revoke|look|stat` (directory-spec 3b.9; program-spec 132, P134). MARKDIR/devices.json:
+    {"lines": [DEVICE lines], "revoked": bool, "raw": a whole answer instead, "name": the answer to name, "revoke": the
+    answer to revoke}; no file: `ok 0`. Each line taken is kept in MARKDIR/node-owner-<pid>.txt; a name and a revoke
+    that answer ok change the script's line of that key, as the real node's next answer would show them"""
+    with open(os.path.join(mark, f"node-owner-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+    fn = os.path.join(mark, "devices.json")
+    try:
+        with open(fn, encoding="utf-8") as f:
+            sc = json.load(f)
+    except (OSError, ValueError):
+        sc = {}
+    w = line.split(" ")
+    what = w[2] if len(w) > 2 else ""
+    if what == "devices":
+        if "raw" in sc:
+            return sc["raw"]
+        lines = sc.get("lines", [])
+        return ("REVOKED from=1765000000\n" if sc.get("revoked") else "") + "".join(x + "\n" for x in lines) + f"ok {len(lines)}\n"
+    if what in ("look", "stat"):
+        return "ok\n"
+    if what in ("name", "revoke") and len(w) >= 4:
+        ans = sc.get(what, "ok")
+        if ans == "ok":
+            out = []
+            for x in sc.get("lines", []):
+                t = x.split(" ")
+                if len(t) > 1 and t[1] == w[3]:
+                    if what == "revoke":
+                        t = ["revoked=1765200000" if y.startswith("revoked=") else "up=0" if y.startswith("up=") else y for y in t]
+                    elif len(w) >= 6:
+                        t = ["name=" + w[4] if y.startswith("name=") else "system=" + w[5] if y.startswith("system=") else y for y in t]
+                x = " ".join(t)
+                out.append(x)
+            sc["lines"] = out
+            tmp = fn + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(sc, f)
+            os.replace(tmp, fn)
+            say({"ev": "owner", "what": "devices"})
+        return ans + "\n"
+    return "bad: dir owner ...\n"
 
 
 PAKE = {"side": ""}

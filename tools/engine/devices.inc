@@ -1,0 +1,306 @@
+// ---- section 132 (round P134): My computers. The list's one source is the node's `dir owner devices` (directory-spec
+// 3b.9): one signed record a computer, the time each was last seen. The engine keeps the last answer in memory alone,
+// writes the friends file from it (section 52 part 1c), and sends the node the owner's rename and remove. All of it with
+// g_mu held, but a line's talk to the node (pair_talk lets g_mu go while it waits) and the stat's making (devs_stat_look).
+// DV-I4: no device key and no computer's name in a log line of this file; a page gets a key's first 8 bytes alone.
+struct Dev {
+    string key, name, system, stat;      // key: 64 hex; stat: the hex of 3b.9's OWN_STAT, "" none
+    bool home = false, self = false, gone = false, up = false;
+    double since = 0, revoked = 0, seen = -1;
+};
+static std::vector<Dev> g_devs;
+static bool g_devs_known = false;        // the node answered in this run of it
+static bool g_devs_removed = false;      // the node's `REVOKED`: this computer was removed
+static unsigned long g_devs_pid = 0;     // the node the answer is of
+static std::future<string> g_devs_ask;
+static uint64_t g_devs_next = 0, g_devs_look_next = 0, g_devs_watch_since = 0;
+static bool g_devs_said_bad = false;     // an answer of another form, said once a node
+static bool g_devs_named = false;        // the home's own name given once a node start (132.1)
+static string g_devs_selfkey;            // this device's key, 64 hex ("" none yet)
+
+static const string& devs_self_key() {
+    if (g_devs_selfkey.empty() && dnos::exists(keyp(DN_T("device.key")))) {
+        mtid::DevKey dev;
+        if (read_protected_key(keyp(DN_T("device.key")), dev)) g_devs_selfkey = dev.name();
+        dnos::wipe(dev.sk, sizeof dev.sk);
+    }
+    return g_devs_selfkey;
+}
+static bool devs_hex64(const string& s) {
+    if (s.size() != 64) return false;
+    for (char ch : s) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+    return true;
+}
+static bool devs_watched() {
+    for (auto& c : g_clients) { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "devices") return true; }
+    return false;
+}
+static bool devs_removed_now() { return g_devs_known && g_devs_removed; }
+static string devs_self_name() { if (g_devs_known) for (auto& d : g_devs) if (d.self) return d.name; return ""; }
+
+// the friends file's other keys (section 52 part 1c): every computer of the list that is not removed, this one aside.
+// false: the node has not answered in this run, so the file's other keys stay as they are (DV-I5)
+static bool devs_file_keys(std::vector<string>& out) {
+    out.clear();
+    if (!g_devs_known) return false;
+    if (g_devs_removed) return true;     // a removed computer trusts its own key alone
+    for (auto& d : g_devs) if (!d.self && d.revoked <= 0) out.push_back(d.key);
+    return true;
+}
+
+// a stat's parts (132.1): {"v":1,"parts":[{"model","held","of"}]}, at most 8 models and 512 bytes; anything else: null
+static string g_devs_stat, g_devs_stat_sent;   // this computer's own stat (JSON), and the one the node has
+static J devs_parts(const string& hexs) {
+    std::vector<unsigned char> raw;
+    if (hexs.empty() || hexs == "-" || !pair_unhex(hexs, raw, 512)) return J();
+    J j; string text((const char*)raw.data(), raw.size());
+    if (!dn::parse(text, j) || !j.is_obj() || j.num("v", 0) != 1) return J();
+    const J* ps = j.get("parts");
+    if (!ps || !ps->is_arr() || ps->a.size() > 8) return J();
+    J out = J::arr();
+    for (auto& p : ps->a) {
+        if (!p.is_obj()) return J();
+        string m = p.str("model"); double held = p.num("held", -1), of = p.num("of", -1);
+        if (m.empty() || m.size() > 64 || dnos::name_fit(m, 64, "") != m || held < 0 || of < 1 || held > of || of > 4096 || held != std::floor(held) || of != std::floor(of)) return J();
+        J o = J::obj(); o.set("model", m); o.set("held", held); o.set("of", of);
+        const J* at = p.get("at");   // which parts, when the sender says (132.1): as many as held, each once, below of; else left out
+        if (at && at->is_arr() && (double)at->a.size() == held) {
+            bool good = true; std::vector<int> seen;
+            for (auto& x : at->a) {
+                if (!x.is_num() || x.n < 0 || x.n >= of || x.n != std::floor(x.n)) { good = false; break; }
+                for (int y : seen) if (y == (int)x.n) good = false;
+                seen.push_back((int)x.n);
+            }
+            if (good) o.set("at", *at);
+        }
+        out.push(o);
+    }
+    return out;
+}
+static const char* devs_state(const Dev& d) {
+    if (d.self) return "here";
+    if (d.revoked > 0) return "removed";
+    double line = g_devs_watch_since && mono_ms() - g_devs_watch_since > scaled(120) ? 90.0 : 660.0;   // 132.2: 90 s once the looking has had its two meetings
+    return d.up || (d.seen >= 0 && d.seen <= line) ? "online" : "offline";
+}
+static J devs_obj() {
+    J r = J::obj(), a = J::arr();
+    r.set("known", g_devs_known); r.set("home", owner_exists()); r.set("removed", g_devs_known && g_devs_removed);
+    if (!g_devs_known) {     // this computer alone, from what the engine itself knows
+        J o = J::obj();
+        o.set("id", devs_self_key().substr(0, 16)); o.set("name", dnos::name_fit(dnos::computer_name(), 64, "")); o.set("system", dnos::name_fit(dnos::system_name(), 32, ""));
+        o.set("state", "here"); o.set("home", owner_exists()); o.set("since", J()); o.set("parts", J());
+        a.push(o);
+    } else {
+        std::vector<const Dev*> v;
+        for (auto& d : g_devs) v.push_back(&d);
+        std::stable_sort(v.begin(), v.end(), [](const Dev* x, const Dev* y) {
+            int kx = x->self ? 0 : x->revoked > 0 ? 2 : 1, ky = y->self ? 0 : y->revoked > 0 ? 2 : 1;
+            return kx != ky ? kx < ky : x->since < y->since;
+        });
+        for (const Dev* d : v) {
+            J o = J::obj();
+            o.set("id", d->key.substr(0, 16)); o.set("name", d->name); o.set("system", d->system);
+            o.set("state", devs_state(*d)); o.set("home", d->home); o.set("since", d->since > 0 ? J(d->since) : J());
+            if (d->revoked > 0) o.set("told", d->gone);
+            if (!d->self && d->revoked <= 0 && !d->up && d->seen >= 0) o.set("seen", d->seen);   // seconds since it was last seen, while the node remembers
+            // this computer's own parts are the engine's own stat (the node need not echo it)
+            o.set("parts", !d->self ? devs_parts(d->stat) : g_devs_stat.empty() ? J() : devs_parts(hex((const unsigned char*)g_devs_stat.data(), g_devs_stat.size())));
+            a.push(o);
+        }
+    }
+    r.set("devices", a);
+    return r;
+}
+static string g_devs_last;   // the last object the pages were told
+static void devs_notify(bool always = false) {
+    J d = devs_obj(); string now = dn::dump(d);
+    if (!always && now == g_devs_last) return;
+    g_devs_last = now;
+    std::vector<std::shared_ptr<Client>> cs = g_clients;
+    for (auto& c : cs) {
+        std::vector<double> subs;
+        { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "devices") subs.push_back(s.first); }
+        for (double s : subs) c->event(s, "device.list", d);
+    }
+}
+
+// the node's answer (3b.9's `dir owner devices`): [REVOKED from=T] then one DEVICE line a record, then `ok N`.
+// false: another form (an older node's `bad:`, a cut answer): the last list stays (132.4)
+static bool devs_take(const string& got) {
+    std::vector<Dev> v; bool removed = false, ended = false; long said = -1; int skipped = 0;
+    size_t i = 0;
+    while (i < got.size() && !ended) {
+        size_t e = got.find('\n', i); if (e == string::npos) e = got.size();
+        string l = got.substr(i, e - i); i = e + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.empty()) continue;
+        if (l.rfind("REVOKED", 0) == 0) { removed = true; continue; }
+        if (l.rfind("ok ", 0) == 0) { said = atol(l.c_str() + 3); ended = true; continue; }
+        if (l.rfind("DEVICE ", 0) != 0) return false;
+        Dev d; std::map<string, string> kv; bool first = true;
+        size_t p = 7;
+        while (p < l.size()) {
+            size_t q = l.find(' ', p); if (q == string::npos) q = l.size();
+            string w = l.substr(p, q - p); p = q + 1;
+            if (first) { d.key = w; first = false; continue; }
+            size_t eq = w.find('='); if (eq != string::npos) kv[w.substr(0, eq)] = w.substr(eq + 1);
+        }
+        if (!devs_hex64(d.key)) { skipped++; continue; }
+        auto num = [&](const char* k, double dflt) { auto it = kv.find(k); if (it == kv.end() || it->second.empty()) return dflt; char* end = nullptr; double x = strtod(it->second.c_str(), &end); return end && *end == 0 ? x : dflt; };
+        d.since = num("since", 0); d.revoked = num("revoked", 0); d.seen = num("seen", -1);
+        d.home = num("home", 0) == 1; d.self = num("self", 0) == 1; d.gone = num("gone", 0) == 1; d.up = num("up", 0) == 1;
+        d.name = kv.count("name") && kv["name"] != "-" ? pair_unpct(kv["name"]) : "";
+        d.system = kv.count("system") && kv["system"] != "-" ? dnos::name_fit(pair_unpct(kv["system"]), 32, "") : "";
+        d.stat = kv.count("stat") && kv["stat"] != "-" && kv["stat"].size() <= 1024 ? kv["stat"] : "";
+        if (v.size() < 64) v.push_back(std::move(d));
+    }
+    if (!ended || said < 0 || (size_t)said != v.size() + (size_t)skipped) return false;
+    if (skipped) LOG.line("DEVICES", std::to_string(skipped) + " line(s) of the node's list skipped: a key of another form");
+    g_devs = std::move(v); g_devs_removed = removed; g_devs_known = true;
+    return true;
+}
+
+static void devs_fire(const string& line) {   // one line to the node, not waited for
+    Child* n = node_child();
+    if (!n) return;
+    string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
+    std::thread([host, port, tok, line] { string x; dnos::tcp_talk(host, port, "auth " + tok + "\n" + line + "\n", x, 2000); }).detach();
+}
+static bool devs_paired() { return owner_exists() || g_joined; }
+static void devs_forget() {
+    if (!g_devs_known && g_devs.empty()) return;
+    g_devs.clear(); g_devs_known = false; g_devs_removed = false;
+    devs_notify();
+}
+
+// each supervisor turn: a new node asked; the answer taken; the friends file and {open} after a change; the home's own
+// name; the look while a page watches; this computer's stat given
+static void devs_look() {
+    Child* n = node_child();
+    bool up = n && n->st == CS::UP && n->proc.running() && devs_paired();
+    uint64_t now = mono_ms();
+    if (!up) {
+        if (g_devs_ask.valid() && g_devs_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) g_devs_ask.get();
+        g_devs_pid = 0; g_devs_named = false; g_devs_said_bad = false; g_devs_stat_sent.clear();
+        devs_forget();
+        return;
+    }
+    if (n->proc.pid() != g_devs_pid) {       // another node: its list asked at once
+        g_devs_pid = n->proc.pid(); g_devs_want = true; g_devs_named = false; g_devs_said_bad = false; g_devs_stat_sent.clear();
+        g_devs_known = false;
+    }
+    if (g_devs_ask.valid() && g_devs_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        string got = g_devs_ask.get();
+        int before = g_friends_others;
+        if (devs_take(got)) {
+            friends_write();
+            bool open_now = share_obj().flag("on") || g_friends_others > 0;   // part 2b; only when the other computers came or went: a change of sharing alone starts nothing again here
+            if ((before > 0) != (g_friends_others > 0) && open_now != g_node_open_given && !pair_running() && !ask_any_open() && n->st != CS::STOPPING) {
+                LOG.line("DEVICES", n->name + " started again: its --open follows the owner's other computers (section 132.1)");   // part 2b
+                ask_stop(*n, true);
+            }
+            if (!g_devs_named && owner_exists()) for (auto& d : g_devs) if (d.self && d.name.empty() && d.revoked <= 0) {
+                g_devs_named = true;       // once a node start, whatever it answers
+                devs_fire("dir owner name " + d.key + " " + pair_pct(dnos::name_fit(dnos::computer_name(), 64, "Computer")) + " " + pair_pct(dnos::name_fit(dnos::system_name(), 32, "Computer")));
+                g_devs_want = true;
+            }
+            devs_notify();
+        } else if (!g_devs_said_bad) {
+            g_devs_said_bad = true;
+            LOG.line("DEVICES", "the node's answer to dir owner devices was of another form (" + (got.empty() ? string("no answer") : got.rfind("bad", 0) == 0 ? string("bad: an older node") : string("cut")) + "); the list stays as it was");
+        }
+    }
+    bool watched = devs_watched();
+    if (!watched) g_devs_watch_since = 0;
+    else if (!g_devs_watch_since) { g_devs_watch_since = now; g_devs_look_next = 0; }
+    if (watched && now >= g_devs_look_next) { g_devs_look_next = now + scaled(300); devs_fire("dir owner look"); }
+    if (!g_devs_ask.valid() && (g_devs_want || (watched && now >= g_devs_next))) {
+        g_devs_want = false; g_devs_next = now + scaled(watched && g_devs_watch_since && now - g_devs_watch_since < scaled(120) ? 10 : 60);
+        string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
+        g_devs_ask = std::async(std::launch::async, [host, port, tok] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\ndir owner devices\n", got, 2000); return got; });
+    }
+    if (watched) devs_notify();   // a state that crossed its line with no word from the node
+    if (g_devs_known && !g_devs_removed && !g_devs_stat.empty() && g_devs_stat != g_devs_stat_sent) {
+        g_devs_stat_sent = g_devs_stat;
+        devs_fire("dir owner stat " + hex((const unsigned char*)g_devs_stat.data(), g_devs_stat.size()));
+    }
+}
+
+// what this computer holds, for its owner's other computers (132.1); never under g_mu (the models' lock first)
+static void devs_stat_look() {
+    static uint64_t next = 0;
+    uint64_t now = mono_ms();
+    if (now < next) return;
+    next = now + scaled(5);
+    J ml = model_list(), parts = J::arr();
+    if (ml.is_arr()) for (auto& m : ml.a) {
+        const J* held = m.get("held");
+        if (!held || !held->is_arr() || held->a.empty() || parts.a.size() >= 8) continue;
+        J o = J::obj(); o.set("model", m.str("id")); o.set("held", (double)held->a.size()); o.set("of", m.num("parts", 0)); o.set("at", *held); parts.push(o);
+    }
+    string s;
+    for (;;) {
+        J j = J::obj(); j.set("v", 1); j.set("parts", parts);
+        s = dn::dump(j);
+        if (s.size() <= 512 || parts.a.empty()) break;
+        parts.a.pop_back();
+    }
+    std::lock_guard<std::mutex> g(g_mu);
+    g_devs_stat = s;
+}
+
+// the three ops (132.2); true when op was one of them (answered)
+static bool devs_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
+    if (op != "device.list" && op != "device.rename" && op != "device.remove") return false;
+    auto refuse = [&](const char* code, const char* key, const char* why) { J d = J::obj(); if (why) d.set("why", why); c->error(id, code, key, d); };
+    if (!devs_paired()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return true; }
+    if (op == "device.list") {
+        { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "devices"; }
+        g_devs_want = true;
+        J d = devs_obj(); g_devs_last = dn::dump(d);
+        c->reply(id, d);
+        return true;
+    }
+    if (!owner_exists()) { refuse("not_available", "err.not_available", "not_home"); return true; }   // DV-I3
+    const J* ij = a.get("id");
+    string want = ij && ij->is_str() ? ij->s : "";
+    if (want.size() != 16) { refuse("bad_request", "err.bad_request", "id"); return true; }
+    string name;
+    if (op == "device.rename") {
+        const J* nj = a.get("name");
+        name = nj && nj->is_str() ? dnos::name_fit(nj->s, 64, "") : "";
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+        if (name.empty()) { refuse("bad_request", "err.bad_request", "name"); return true; }
+    }
+    Child* n = node_child();
+    if (!g_devs_known || !n || n->st != CS::UP || !n->proc.running()) { refuse("not_ready", "err.f01", nullptr); return true; }
+    const Dev* d = nullptr;
+    for (auto& x : g_devs) if (x.key.compare(0, 16, want) == 0) { d = &x; break; }
+    if (!d) { c->error(id, "not_found", "err.not_found"); return true; }
+    string key = d->key;
+    if (op == "device.rename") {
+        if (d->revoked > 0) { c->error(id, "not_found", "err.not_found"); return true; }
+        string line = "dir owner name " + key + " " + pair_pct(name) + " " + (d->system.empty() ? string("-") : pair_pct(d->system));
+        string got = pair_talk(g, line);
+        if (got != "ok") { LOG.line("DEVICES", "the node did not take a computer's new name (" + (got.empty() ? string("no answer") : got.substr(0, got.find(' '))) + ")"); refuse("not_ready", "err.f01", nullptr); return true; }
+        for (auto& x : g_devs) if (x.key == key) x.name = name;
+        LOG.line("DEVICES", "the owner renamed one of his computers");
+        g_devs_want = true;
+        c->reply(id, J::obj());
+        devs_notify();
+        return true;
+    }
+    if (d->self) { refuse("not_available", "err.not_available", "self"); return true; }
+    if (d->revoked > 0) { c->reply(id, J::obj()); return true; }
+    string got = pair_talk(g, "dir owner revoke " + key);
+    if (got != "ok") { LOG.line("DEVICES", "the node did not take a computer's removal (" + (got.empty() ? string("no answer") : got.substr(0, got.find(' '))) + ")"); refuse("not_ready", "err.f01", nullptr); return true; }
+    for (auto& x : g_devs) if (x.key == key && x.revoked <= 0) { x.revoked = (double)time(nullptr); x.gone = false; x.up = false; }
+    friends_write();     // DV-I2: out of the file before the answer
+    LOG.line("DEVICES", "the owner removed one of his computers; its key is out of the friends file");
+    g_devs_want = true;
+    c->reply(id, J::obj());
+    devs_notify();
+    return true;
+}

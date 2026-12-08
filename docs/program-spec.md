@@ -217,7 +217,7 @@ Arguments are `a`, results `r`. A `*.watch` op answers at once and then pushes i
 | `device.pair.approve` | `{"yes":bool}` | `{}` (the home device, after `device.pair` `{"state":"confirm","name","system"}`) |
 | `device.pair.cancel` | | `{}`, whether a pairing runs or not (92.1) |
 | `device.pair.get` | | the state now (92.4), the code and its time left while the home shows it; events `device.pair` |
-| `device.list` | | `[{"id","name","system","state":"here"|"online"|"offline"|"removed","home":bool,"since"}]` |
+| `device.list` | | `{"known","home","removed","devices":[{"id","name","system","state":"here"|"online"|"offline"|"removed","home":bool,"since","seen","told","parts"}]}`, and a watch (section 132.2, built in P134) |
 | `device.rename`, `device.remove` | `{"id",...}` | `{}`; remove asks twice in the interface |
 | `friend.invite` | `{"name"}` (the user's own name for the friend) | `{"code","link":"deepnile://friend/...","life_s"}` |
 | `friend.accept` | `{"code","name"}` | `{}`; events `friend.state` |
@@ -1222,7 +1222,7 @@ own test page (`--page shell/index.html`), no longer what a user sees.
     with asking (no "New conversation", no search, no rows: their ops are absent); at its foot the **sharing card**:
     the state as a dot and words, one press to pause or to share again, and "See it working";
   - **the menu of places**: Sharing and Settings only (My computers, Friends and Models come with their ops; Help is
-    not designed);
+    not designed); *since P134 (section 132): My computers is the menu's first row;*
   - **the place Sharing** (9b), its two parts chosen at its head: "What this computer gives" with the cards When it
     shares (its switches, one shown unavailable with its reason when the device gives no reading), Limits (four menus:
     "what is free" or "no limit" first, then the prototype's "at most" steps), What it does (the three roles), and
@@ -2990,7 +2990,8 @@ changed).
 profile.inc's friends_write (called at the head of child_prepare) and node_values' `friends_file`; the closed list
 gains `friends_file`. Windows: RP1-RP13 12 of 12. Ubuntu as dn (no keyring): the engine builds with no warning in its
 files, 12 of 12. The network may now name `{friends_file}` in the profile (MT_BLOCK_FRIENDS, round 385's option).
-Owed: the file's other keys, when device.list (10.4) and friend.list (10.7) are built.
+Owed: the file's other keys, when device.list (10.4) and friend.list (10.7) are built. *Since P134 (section 132.1) the
+owner's other computers' keys are in it; the friends' keys wait for friend.list.*
 
 **Part 2's shape (26 Nov 21:51 by the PC's clock, before its code; release-profile-spec 3.3, E7; block-layer-spec 8i, 8j;
 7.3's guard):** the engine starts an mt-block member for each run this computer holds.
@@ -7618,7 +7619,7 @@ named G1 to G6, the new failures of 94) and the frames' part of decision 267 (2)
 | Key | Side and `why` | English | Arabic |
 |---|---|---|---|
 | `pr.lead.joined` | G6 | Your computers work together on your questions. This one is one of them. | تعمل أجهزتك معًا على أسئلتك، وهذا الجهاز واحد منها. |
-| `pr.joined.s` | G6 | New computers are added from the computer that approves them: Settings, then “Your computers”. | تُضاف الأجهزة الجديدة من جهازك الذي يوافق عليها: الإعدادات ثم «أجهزتك». |
+| `pr.joined.s` | G6 | New computers are added from the computer that approves them, in “My computers”. | تُضاف الأجهزة الجديدة من جهازك الذي يوافق عليها، من «أجهزتي». |
 | `pr.f.h.noown` | home, "no owner step" | The two computers connected, but the other one couldn't become one of yours. Make sure DeepNile is up to date on both, then try again with a new code. | اتصل الجهازان، لكن لم يصبح الجهاز الآخر من أجهزتك. تأكد من أن DeepNile محدَّث على الجهازين، ثم حاول مرة أخرى برمز جديد. |
 | `pr.f.n.noown` | new, "no owner step" | The two computers connected, but this one couldn't become one of yours. Make sure DeepNile is up to date on both, then get a new code on your other computer and type it here. | اتصل الجهازان، لكن لم يصبح هذا الجهاز من أجهزتك. تأكد من أن DeepNile محدَّث على الجهازين، ثم احصل على رمز جديد من جهازك الآخر واكتبه هنا. |
 | `pr.f.h.other` | home, "another owner" | The other computer already belongs to someone else's computers, so it can't join yours. | الجهاز الآخر تابع بالفعل لأجهزة شخص آخر، فلا يمكنه الانضمام إلى أجهزتك. |
@@ -12177,3 +12178,154 @@ their command go (`up.sysstopped_rpm`, `up.sysnocheck_rpm` removed).
 - SHL22 PASS in WSL's room (frame 0.2.20): the .rpm's four lines the .deb's. Its first try broke on the driver (the
   output folder on /mnt/c, where the room's chmod is refused) and passed alone once mended.
 - Left, named in E.18 (c): PackageKit's libdnf5 backend on a Fedora desktop (none in the lab).
+
+## 132. My computers: the list, its names, which are on, a removal (round P134; design spec 9b2; the network's directory-spec 3b.9, mt-node v9.8m; the founder's «اعمل دول» of 8 Dec; written 8 Dec 13:10 by the PC's clock, before its code)
+The place "My computers" of design spec 9b2, and the ops `device.list`, `device.rename` and `device.remove` of section
+4's table (10.5, 10.6). Until this round the engine knew only whether this computer is the home or a joined one. The
+network's half is directory-spec 3b.9: one record a computer signed by the owner's node, equal on all of them after a
+short meeting, with the time each was last seen; this section is the engine's use of it and the screen.
+
+### 132.1 What the engine reads and writes
+- **The list's one source is the node:** `dir owner devices` (3b.9's control line). The engine keeps its last answer in
+  memory (`g_devs`) and nothing of it on disk. It asks: when the node comes up; at each `owner` event (`devices`,
+  `device_paired`, `paired`, `revoked`); every 60 s while a page watches. One ask at a time, on the supervisor's turn,
+  2 s at most; an answer of another form leaves the last one and is said once in the log (no key, no name: DV-I4).
+- **The home's own name:** on the home, when the node's answer shows this computer's record with an empty name, the engine
+  sends `dir owner name <its key> <the computer's name> <its system>` once a node start (the names `device.pair.enter`
+  uses, section 95.2).
+- **The friends file (section 52 part 1c, FR-E1; open item B.52 (h)'s own-computers half):** this device's key first, then
+  the key of every computer of the list that is not removed. Before the node's first answer of a run the engine keeps the
+  file's other keys as they are (it never drops a key it has not been told is gone). On a computer that was removed: its
+  own key alone. `g_friends_others` is the count of the others, so `{open}` (part 2b) follows: when it crosses 0 while the
+  node runs, the node is started again with the new value once no pairing runs and no answer is being written (the way
+  section 96.3 starts it again).
+- **What this computer holds, for the others (3b.9's OWN_STAT):** `dir owner stat HEX`, the hex of one JSON object,
+  `{"v":1,"parts":[{"model":"<id>","held":n,"of":n,"at":[k,...]}]}`, at most 8 models (in the catalogue's order; the last
+  ones left out while the object is over 512 bytes); sent when the node comes up and when what `model.list` says is
+  held changes. A computer that holds nothing sends `{"v":1,"parts":[]}`. `at` (P134b) is the parts' own numbers, from 0:
+  as many as `held`, each once, each below `of`; a list of any other form is dropped by the reader and the counts stay.
+  It is what lets the place light the parts that are really held: two computers may hold the same ones, so a sum of
+  counts says nothing about which.
+  What another computer's stat says is shown and nothing more: it changes no plan and no choice (DV-I6).
+- **Looking:** while a page watches, `dir owner look` at the watch's start and every 300 s.
+
+### 132.2 The ops
+- **`device.list {}`** -> `{"known":bool,"home":bool,"removed":bool,"devices":[{"id","name","system","state","home",
+  "since","told","parts"}]}` and its request id becomes a watch (the event `device.list`, the same object, at each
+  change; `unwatch` ends it).
+  - `known`: the node answered in this run. False: `devices` holds this computer alone, from `id.get`'s facts.
+  - `home`: this computer approves (it holds the owner key). `removed`: this computer was removed (the node's `REVOKED`).
+  - `id`: the first 16 hexadecimal characters of the device key (what the node's own events carry); never the whole key.
+  - `name`: the record's, or "" (the page shows "Computer"). `system`: the record's.
+  - `state`: `here` (this computer), `online` (its session is up, or it was seen at most 660 s ago; 90 s while a page
+    watches), `offline`, `removed`.
+  - `told` (a removed one only): the removed computer has answered (3b.9's GONE).
+  - `since`: the record's time, Unix seconds. `parts`: the stat's `parts`, or null when none came; this computer's own
+    are the engine's own stat always, never the node's echo of it.
+  - `seen` (an `offline` one only, P134b): the seconds since the node last saw it, while the node remembers.
+  - The order: this computer, then the others by `since`, oldest first; removed ones last.
+  - With no owner (`id.get`'s `none`): `not_ready`, `{"for":"id.owner.new"}`.
+- **`device.rename {"id","name"}`** (the home only; else `not_available` `{"why":"not_home"}`): the name fitted as a
+  computer's name is (valid UTF-8, no control byte, at most 64 bytes; empty after that: `bad_request` "name"); an id that
+  is not one of the list's, or a removed one: `not_found`. `dir owner name` with the record's own system. `{}` when the
+  node said `ok`; the list is asked again at once.
+- **`device.remove {"id"}`** (the home only; else `not_available` "not_home"): this computer itself: `not_available`
+  `{"why":"self"}`; an unknown id: `not_found`; one removed already: `{}`. `dir owner revoke <key>`; `{}` on `ok`; the list
+  asked again at once and the friends file written without that key before the op is answered (DV-I2).
+- The three need the node: down, or an answer that is not `ok`: `not_ready` `err.f01`, nothing changed.
+- `id.get`'s `owner.state` gains `removed`; its `device.name` is this computer's record's name when the list is known.
+
+### 132.3 The place in the window
+The menu's first row, "My computers" (the kit's `computer` icon), before Sharing. As 9b2 draws it:
+- **The head:** the owner's chain (`dn-chain`), one link a computer that is on, this one first; under it, for the model
+  most of them hold, its parts (`dn-parts`), lit where a computer that is on holds them; one sentence: "They can run it by
+  themselves." when every part is held by one that is on, else "N of M parts are on your computers. Friends or the
+  network fill the rest."; with no model held anywhere the parts and the sentence are left out.
+- **A row a computer:** its name ("Computer" when empty); a dot and words: "This computer", "On", "Off since <when>"
+  (the last time seen is not kept across a restart: "Off" alone then); the tag "Approves new computers" on the home; its
+  system; "Holds N of M parts of <model>" when its parts are known.
+- **Rename** (the home, a pencil beside the name): the name becomes a field; Enter keeps, Escape leaves.
+- **Remove** (the home; every computer but this one): a card in the row's place that says what removal means: "<name>
+  keeps its files. It will no longer be one of your computers, and it can't answer for you or read new conversations."
+  with "Remove" and "Keep it" (the second is the default: F39's order). A removed computer that has not answered yet
+  stays as a quiet row, "Removed. It will be told the next time it is on."; once told it leaves the list.
+- **On a joined computer:** no rename and no remove; one line under the list: "To add, rename or remove a computer, use
+  <the home's name>. It's the one that approves."
+- **Add a computer:** section 95's card is here, under the list, with its own "Add a computer" row (the card Settings
+  showed under "Your computers" moved to this place and keeps its element's id, `set-pair`; Settings keeps one row,
+  `set-comp`, "Your computers", whose button "Open My computers" leads here; the command menu's "Add a computer" comes
+  here, and the menu lists the place). On a computer with no owner yet the place holds that card alone (its form B,
+  "Join your computers"). *As built: no second button at the place's head; the card's own row is the one way in.*
+- **On a removed computer** the place shows one card alone: "This computer was removed from your computers." and "It
+  keeps its files, but it no longer works with your other computers or answers for you." *Named, not built in this
+  round: "Start again on this computer" (a new first owner here; the files stay), the first run's identity step once
+  this state is cleared by the owner's press.*
+- Before the node's first answer: this computer's row and "Looking for your other computers…" for at most 10 s, then
+  the list as known; the node down: F01's card as every place shows it.
+- Both languages and both looks; the keyboard reaches every control; a screen reader hears each row as one sentence.
+
+### 132.4 Failure cases
+| case | what the engine does | what the person sees |
+|---|---|---|
+| the node is down or starting | `known` false; ops `not_ready` f01 | this computer alone; F01 |
+| the node is older than v9.8m (`bad:` to `dir owner devices`) | `known` false, said once in the log | this computer alone |
+| an answer cut or of another form | the last good list kept; said once | the list as it was |
+| a line whose key is not 64 hex, or a name that is not valid after decoding | that line skipped, counted | the rest |
+| more than 64 lines | the first 64 taken | (an owner has 32 at most) |
+| rename or remove on a joined computer | `not_available` not_home | the line naming the home; no control |
+| remove of this computer | `not_available` self | no "Remove" on this row |
+| the node refuses the revoke or the name | `not_ready` f01; the log holds the node's first word | "It didn't work. Try again." in the card |
+| a computer is removed while it is off | its row `removed`, `told` false | the quiet row until it is told |
+| this computer was removed | the friends file its own key alone; `removed` true; `id.get` `removed` | F35 |
+| a stat that is not the object of 132.1, over 512 bytes, or names more than 8 models | `parts` null | no parts line for it |
+| the friends file cannot be written | said in the log; the op that caused it still answers | nothing (the next write tries again) |
+| the page is closed | its watch ends; no more `look` | |
+
+### 132.5 Invariants
+- **DV-I1** the list shows only what the node's signed records say: the engine adds no computer and no name of its own.
+- **DV-I2** a removed computer's key is out of the friends file before `device.remove` is answered.
+- **DV-I3** rename and remove are taken only on the home; no op of a joined computer changes a record.
+- **DV-I4** no device key and no computer's name is written to the log, a report or the diagnostics file by this section;
+  a whole device key reaches no page (the id is its first 8 bytes).
+- **DV-I5** the friends file never loses a key because the node has not answered yet.
+- **DV-I6** another computer's stat is shown only: nothing is fetched, planned or chosen from it.
+- **DV-I7** every remove is a person's press in the page, after the card's second press (the op itself asks nothing).
+
+### 132.6 Tests
+The engine's suite `test_devices.py` against the fake node (its new words `dir owner devices`, `name`, `revoke`, `look`,
+`stat`, scripted by a file):
+- **DV1** the home alone: one row, `here`, `home` true; its empty name set by the engine at the node's start;
+- **DV2** three computers (one on, one seen 700 s ago): the states, the order, `parts` from a stat; the friends file holds
+  the three keys, this one first;
+- **DV3** `device.rename`: the node got the percent-encoded name with the record's system; an empty name, an unknown id
+  and a joined computer refused;
+- **DV4** `device.remove`: the node got the revoke; the key is out of the friends file when the answer comes; this
+  computer and an unknown id refused; a joined computer refused;
+- **DV5** the watch: an `owner` `devices` event brings a `device.list` event with the new list; `look` was sent;
+- **DV6** the node down: `known` false, the file's other keys kept (DV-I5);
+- **DV7** an old node (`bad:`), a cut answer, a line with a bad key: as 132.4;
+- **DV8** this computer removed (`REVOKED`): `removed` true, `id.get` `removed`, the file its own key alone;
+- **DV9** the stat sent at the node's start and after a model's parts change; over 8 models cut to 8;
+- **DV10** `{open}`: with sharing off and a second computer the node's next command line holds `--open`;
+- **DV11** the log, the diagnostics file and a report after DV1-DV10 hold no key and no name of the script (DV-I4).
+The window's suite (`tools/app/test/test_computers_ui.py`, with test_pair_ui's window and test_devices' script): **MW26** the menu's first row and the place; **MW27** the rows, the tag, the states
+in both languages; **MW28** rename by the keyboard; **MW29** remove's card, "Keep it" first, then "Remove"; **MW30** a
+joined computer's line and no controls; **MW31** the removal's card alone on a removed one; **MW32** Settings' row leads
+here and "Add a computer" gives its code in this place. MW1's list of places gains `computers`. The frames of the Mac and Linux run MW26-MW32 with their suites' next run.
+
+### 132.7 Named
+- The real run on two computers (the PC and the Mac) waits for mt-node v9.8m on both (the network's round) and is owed.
+- "Start again on this computer" after a removal (132.3).
+- `since` for "Off since" is the node's memory: a node started again knows only "Off".
+- The chain's layers inside each link (9b2: "the layers it holds inside it") are drawn as the count of parts held; the
+  parts under it are lit from the stats' `at` (P134b). The layers' own numbers come with the planner's figures for
+  other computers (section 48 plans one).
+- The Mac's and Linux's frames: MW26-MW32 and the pairing screens' cases at the card's new place, with their next run.
+
+### 132.8 Result (8 Dec, results/p134)
+The engine 0.1.92 (`dn-engine-p134b.exe`): test_devices 13 of 13 (DV3b and DV4b counted apart), after two mends of the
+first run (DV1 by its driver; DV10 by the rule: the node was started again when `{open}` had not changed, now only when
+the others' count crosses 0 and the wanted value differs from the one the running node was given). test_pair 19 of 19,
+test_profile 43 of 43, test_identity 11 of 11. The window: MW26-MW32 7 of 7 (MW28 mended by its driver: the screen
+reader's line is said a moment after the draw). All against the fake node: the real node is mt-node v9.8m (directory-spec
+3b.9), and the run on two real computers is owed.

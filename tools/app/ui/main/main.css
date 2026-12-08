@@ -149,6 +149,29 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 #place-help[data-searching] #hp-check, #place-help[data-searching] #hp-about { display: none; }
 
 /* ---- Models (docs/program-spec.md 49; design spec 9e) */
+/* My computers (docs/program-spec.md 132; design spec 9b2): the head's chain and parts, then a row a computer */
+.dv-top { display: grid; gap: var(--sp-3); justify-items: start; }
+.dv-top dn-parts { width: 100%; }
+.dv-say { font-size: 15px; font-weight: 600; }
+.dv-list { display: grid; }
+.dv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 14px; align-items: start; padding: 14px 2px; border-block-end: 1px solid var(--rule); }
+.dv-row:first-child { padding-block-start: 0; }
+.dv-row:last-child { border: 0; padding-block-end: 0; }
+.dv-row > dn-icon { color: var(--text-2); margin-block-start: 3px; }
+.dv-row.is-off > dn-icon, .dv-row.is-off .dv-who b { color: var(--text-2); }
+.dv-row.dv-asks { grid-template-columns: minmax(0, 1fr); }
+.dv-body { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.dv-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 28px; }
+.dv-who b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.dv-pen { width: 28px; height: 28px; background: none; color: var(--text-2); }
+.dv-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-control); color: var(--text-2); }
+.dv-sys::before { content: "\00b7"; margin-inline-end: 8px; }
+.dv-holds { font-size: var(--fs-label); color: var(--text-2); }
+.dv-row .dn-ctl { align-self: center; }
+.dv-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); width: 100%; }
+.dv-edit .dn-field { flex: 1 1 200px; max-width: 340px; }
+.dv-look, .dv-line { font-size: var(--fs-control); color: var(--text-2); padding-block-start: 14px; }
+#dv-gone b { font-size: var(--fs-body); }
 .mo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mo-head b { font-size: 17px; font-weight: 700; }
 .mo-head dn-icon { color: var(--text-2); }

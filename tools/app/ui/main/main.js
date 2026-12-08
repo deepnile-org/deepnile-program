@@ -35,6 +35,7 @@
     if (window.DNSettings && !$("place-settings").hidden) DNSettings.render();
     if (window.DNHelp && !$("place-help").hidden) DNHelp.render();
     if (window.DNModels && !$("place-models").hidden) DNModels.render();
+    if (window.DNComputers && !$("place-computers").hidden) DNComputers.render();   /* section 132 */
     if (window.DNGauge && !$("give").hidden) DNGauge.render();
     if (window.DNTalk) DNTalk.render();   /* section 53 */
     if (window.DNFrame) { DNFrame.sync(); DNFrame.barColour(); }
@@ -161,6 +162,9 @@
     var modelsWas = $("place-models").hidden;   /* section 49 */
     $("place-models").hidden = !up || st.place !== "models";
     if (modelsWas && !$("place-models").hidden && window.DNModels) DNModels.show();
+    var compWas = $("place-computers").hidden;   /* section 132: its watch lives while the place shows */
+    $("place-computers").hidden = !up || st.place !== "computers";
+    if (window.DNComputers) { if (compWas && !$("place-computers").hidden) DNComputers.show(); else if (!compWas && $("place-computers").hidden) DNComputers.hide(); }
     if (wasHidden && !$("place-settings").hidden && st.agreed && window.DNSettings) DNSettings.show();   /* section 38 */
     /* Help (44) opens while the engine is down too (HP-I3): the menu then holds Help alone */
     var helpWas = $("place-help").hidden;
@@ -169,7 +173,7 @@
     $("menu").querySelectorAll("[data-place]").forEach(function (b) { b.hidden = !up && b.getAttribute("data-place") !== "help"; });
     $("share-card").hidden = !up;
     $("title").textContent = st.place === "help" ? t("hp.t") : !up ? "" : st.place === "talk" ? (window.DNTalk ? DNTalk.title() : "") :
-      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : "mn.settings");
+      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : st.place === "computers" ? "dv.t" : "mn.settings");
     var reason = st.why && st.why.reason, paused = reason === "OWNER", working = !!(st.now && st.now.working);
     /* the sharing card at the list's foot */
     var dot = $("sc-dot"), btn = $("sc-toggle");
@@ -335,6 +339,7 @@
     render();
     if (window.DNHelp) DNHelp.engine();   /* Help open: checked again when the engine comes or goes */
     if (window.DNModels) DNModels.engine(s);
+    if (window.DNComputers) DNComputers.engine(s);
     if (window.DNGauge) DNGauge.engine(s);
     if (window.DNTalk) DNTalk.engine(s);   /* section 53 */
   });
