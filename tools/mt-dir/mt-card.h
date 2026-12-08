@@ -319,6 +319,68 @@ inline std::string ownp_open(const std::string & a, const std::string & my_owner
     revokes_out = p.substr(96, 16); return "";
 }
 
+// ---- directory-spec 3b.9 (mt-node v9.8m): every computer of an owner knows the others. The owner's node signs one record a
+// computer (DEVREC); a removed computer that learnt its REVOKE says so once, signed by its own key (GONE). Numbers little-endian.
+//   DEVREC  "DNOD1" | owner (32) | device (32) | seq (u32) | since (u64) | flags (u8) | name length (u8) | name | system length (u8) |
+//           system | sig (64) by the owner over "DNILE-DEVREC1" | every byte before it                       148-244
+//   GONE    a REVOKE (141) | sig (64) by the revoked device's key over "DNILE-OWNGONE1" | that REVOKE          205
+//   devs    BLAKE2b-128 over, in device-key order, each DEVREC's device | seq (u32), then each GONE's 0xFF | device
+// flags: bit 0 "home" (the device whose node holds the owner key); every other bit 0. name: 0 to 64 bytes, system: 0 to 32, each
+// valid UTF-8 with no byte under 0x20 and no 0x7F (ODV-I1: a record of another form is refused whole)
+static const size_t DEVREC_MIN_B = 148, DEVREC_MAX_B = 244, DEVREC_NAME_MAX = 64, DEVREC_SYS_MAX = 32, GONE_B = REVOKE_B + 64;
+static const uint8_t DEVREC_HOME = 1;
+inline size_t utf8_whole(const std::string & s, size_t max) {   // the length of s's longest prefix of whole, well-formed UTF-8 characters within max bytes (RFC 3629: no overlong form, no surrogate, U+10FFFF at most)
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char c = (unsigned char) s[i]; const size_t n = c < 0x80 ? 0 : c >= 0xc2 && c <= 0xdf ? 1 : c >= 0xe0 && c <= 0xef ? 2 : c >= 0xf0 && c <= 0xf4 ? 3 : 9;
+        if (n == 9 || i + n >= s.size() + (n == 0 ? 1 : 0) || i + n + 1 > max) break;
+        uint32_t cp = n == 0 ? c : c & (n == 1 ? 0x1f : n == 2 ? 0x0f : 0x07); bool ok = true;
+        for (size_t k = 1; k <= n; k++) { const unsigned char d = (unsigned char) s[i + k]; if ((d & 0xc0) != 0x80) { ok = false; break; } cp = cp << 6 | (d & 0x3f); }
+        if (!ok || (n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10ffff)) || (cp >= 0xd800 && cp <= 0xdfff)) break;
+        i += n + 1;
+    }
+    return i;
+}
+inline bool devrec_text_ok(const std::string & s, size_t max) {   // a DEVREC's name or system: its form
+    if (s.size() > max || utf8_whole(s, max) != s.size()) return false;
+    for (const unsigned char ch : s) if (ch < 0x20 || ch == 0x7f) return false;
+    return true;
+}
+inline std::string devrec_text_fit(std::string s, size_t max) {   // what a record carries of a name the owner approved: a control byte a space, cut at the last whole character within the limit (the record is always made)
+    for (auto & ch : s) if ((unsigned char) ch < 0x20 || (unsigned char) ch == 0x7f) ch = ' ';
+    return s.substr(0, utf8_whole(s, max));
+}
+inline std::string devrec_make(const mtid::DevKey & owner, const std::string & device32, uint32_t seq, uint64_t since, uint8_t flags, const std::string & name, const std::string & system) {   // "" when its form is wrong
+    if (device32.size() != 32 || seq == 0 || (flags & ~DEVREC_HOME) || !devrec_text_ok(name, DEVREC_NAME_MAX) || !devrec_text_ok(system, DEVREC_SYS_MAX)) return std::string();
+    std::string b = "DNOD1"; b.append((const char *) owner.pk, 32); b += device32; put(b, seq, 4); put(b, since, 8); b.push_back((char) flags);
+    b.push_back((char) name.size()); b += name; b.push_back((char) system.size()); b += system; return b + own_sig(owner, "DNILE-DEVREC1", b);
+}
+struct DevRec { std::string owner, device, name, system; uint32_t seq = 0; uint64_t since = 0; uint8_t flags = 0; };
+inline std::string devrec_check(const std::string & r, DevRec & out) {   // "" and its fields, or why not (nothing of a record that fails is kept)
+    out = DevRec(); if (r.size() < DEVREC_MIN_B || r.size() > DEVREC_MAX_B || r.compare(0, 5, "DNOD1") != 0) return "not a DEVREC";
+    const size_t nl = (uint8_t) r[82]; if (nl > DEVREC_NAME_MAX || 83 + nl + 1 + 64 > r.size()) return "a DEVREC whose name does not fit";
+    const size_t sl = (uint8_t) r[83 + nl]; if (sl > DEVREC_SYS_MAX || 83 + nl + 1 + sl + 64 != r.size()) return "a DEVREC whose system does not fit its length";
+    const uint8_t fl = (uint8_t) r[81]; if (fl & ~DEVREC_HOME) return "a DEVREC with a flag bit that is not known";
+    const std::string name = r.substr(83, nl), sys = r.substr(84 + nl, sl);
+    if (!devrec_text_ok(name, DEVREC_NAME_MAX) || !devrec_text_ok(sys, DEVREC_SYS_MAX)) return "a DEVREC whose name or system is out of form";
+    if (get(r, 69, 4) == 0) return "a DEVREC with the sequence 0";
+    if (!own_ok(r.substr(5, 32), "DNILE-DEVREC1", r.substr(0, r.size() - 64), r.substr(r.size() - 64))) return "the DEVREC's signature is wrong";
+    out.owner = r.substr(5, 32); out.device = r.substr(37, 32); out.seq = (uint32_t) get(r, 69, 4); out.since = get(r, 73, 8); out.flags = fl; out.name = name; out.system = sys; return "";
+}
+inline int devrec_newer(uint32_t seq_new, uint32_t seq_held) { return seq_new > seq_held ? 1 : seq_new == seq_held ? 0 : -1; }   // 1: it replaces; 0: the same is kept; -1: dropped
+inline std::string devs_hash(std::vector<std::pair<std::string, uint32_t>> recs, std::vector<std::string> gones) {   // what a device holds, named without sending it: equal sets, in any order, one hash
+    std::sort(recs.begin(), recs.end()); std::sort(gones.begin(), gones.end()); gones.erase(std::unique(gones.begin(), gones.end()), gones.end());
+    std::string m; for (auto & r : recs) { m += r.first; put(m, r.second, 4); } for (auto & g : gones) { m.push_back((char) 0xff); m += g; }
+    uint8_t h[16]; crypto_blake2b(h, 16, (const uint8_t *) m.data(), m.size()); return std::string((const char *) h, 16);
+}
+inline std::string gone_make(const mtid::DevKey & device, const std::string & revoke) { return revoke.size() == REVOKE_B ? revoke + own_sig(device, "DNILE-OWNGONE1", revoke) : std::string(); }
+inline std::string gone_check(const std::string & g, std::string & owner_out, std::string & device_out, uint64_t & from_out) {   // the REVOKE inside checks, and the device it names signed it
+    owner_out.clear(); device_out.clear(); from_out = 0; if (g.size() != GONE_B) return "not a GONE";
+    std::string o, d; uint64_t f = 0; const std::string e = revoke_check(g.substr(0, REVOKE_B), o, d, f); if (!e.empty()) return e;
+    if (!own_ok(d, "DNILE-OWNGONE1", g.substr(0, REVOKE_B), g.substr(REVOKE_B))) return "the GONE is not signed by the device its REVOKE names";
+    owner_out = o; device_out = d; from_out = f; return "";
+}
+
 // ---- small helpers for the fields
 // v9.3k (link-path-spec 19a): field 17's entries (a card that passed parse(): its entries are whole)
 struct SRelay { uint8_t fam = 0; uint8_t addr[16] = { 0 }; uint16_t port = 0; uint8_t key[32] = { 0 }; };
