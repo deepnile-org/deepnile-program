@@ -343,5 +343,13 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .t-opts { max-width: 720px; margin: 6px auto 0; padding-inline: 6px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 2px; }
 .t-opts .dn-chip { background: none; color: var(--text-2); font-size: 13px; font-weight: 500; min-height: 28px; padding: 3px 8px; gap: 5px; }
 .t-opts .dn-chip:hover, .t-opts .dn-chip[aria-expanded="true"] { background: var(--ground-2); color: var(--text); }
-.t-opts .dn-chip dn-icon { width: 15px; height: 15px; }
+.t-opts .dn-chip dn-icon .dn-ic { width: 15px; height: 15px; }
 .t-opts .dn-chip bdi, .t-opts .dn-chip span { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* P138, from the screenshots' review: the page keeps its column with or without a scrollbar, and the bar is the theme's */
+.m-main { scrollbar-gutter: stable; }
+.m-main, .t-flow, .m-rows, .t-stand, .dn-menu { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
+/* a quiet action at a row's end reads as a button (two Arabic letters alone did not) */
+.m-cards .dn-btn.dn-quiet, .dv-row .dn-btn.dn-quiet, .dv-card .dn-btn.dn-quiet { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.m-cards .dn-btn.dn-quiet:hover:not(:disabled), .dv-row .dn-btn.dn-quiet:hover:not(:disabled), .dv-card .dn-btn.dn-quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); }
+/* the menu says where the window is */
+.dn-menu [data-place][aria-current="page"] { color: var(--brand); }

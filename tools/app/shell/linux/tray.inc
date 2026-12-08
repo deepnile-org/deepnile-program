@@ -191,7 +191,7 @@ static bool menu_known(int id) { return id >= 0 && id <= 6; }   // an id of an e
 static const char* menu_label(int id, bool ar) {   // the flyout's own words (ty.open, ty.again, ty.quit)
     if (id == 1) return ar ? "افتح DeepNile" : "Open DeepNile";
     if (id == 2) return ar ? "المشاركة…" : "Sharing…";
-    if (id == 4) return ar ? "أغلق DeepNile" : "Quit DeepNile";
+    if (id == 4) return ar ? "اخرج من DeepNile" : "Quit DeepNile";
     if (id == 5) return ar ? "أوقف المشاركة لمدة ساعة" : "Pause sharing for an hour";
     if (id == 6) return ar ? "شارك من جديد" : "Share again";
     return nullptr;

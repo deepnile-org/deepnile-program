@@ -38,3 +38,6 @@ html, body { margin: 0; background: var(--ground); overflow: hidden; }
   .t-pick button { border: 1px solid ButtonText; }
   .t-pick button:hover { border-color: Highlight; }
 }
+/* what Quit costs, said under it (P138) */
+.t-foot { flex-wrap: wrap; }
+.t-quits { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--text-3); }

@@ -77,7 +77,7 @@
     else if (Math.abs(hc.clock.off_s) < 300) add("clock", { dot: "ok", v: esc(t("hp.v.right")) });
     else {
       var m = Math.round(Math.abs(hc.clock.off_s) / 60);
-      add("clock", { dot: "warn", v: fill(hc.clock.off_s > 0 ? "hp.v.ahead" : "hp.v.behind", { m: bdi(m) }), fix: "hp.f06", m: m, btn: DNE.systemLink("datetime") ? ["hp.b.datetime", function () { DNE.open("datetime"); }, true] : null });   /* section 83 */
+      add("clock", { dot: "warn", v: fill(DNCountKey(hc.clock.off_s > 0 ? "hp.v.ahead" : "hp.v.behind", m), { m: bdi(m) }), fix: "hp.f06", m: m, btn: DNE.systemLink("datetime") ? ["hp.b.datetime", function () { DNE.open("datetime"); }, true] : null });   /* section 83 */
     }
     /* 97.5a: the card's set (state.get's check.card) carries the row while it is neither none nor ok */
     var cs = cardOf(ck), named = hc.card ? fill("hp.v.card", { name: bdi(hc.card.name), d: bdi(hc.card.driver) }) : "";
@@ -110,7 +110,7 @@
   var acts = [];
   function drawCheck() {
     var c = $("hp-check"), R = rows(), bad = R.filter(function (x) { return x.dot === "warn"; }).length;
-    var title = S.busy ? t("hp.busy") : !bad ? t("hp.ok") : bad === 1 ? t("hp.bad1") : t("hp.badn").replace("{n}", bad);
+    var title = S.busy ? t("hp.busy") : !bad ? t("hp.ok") : bad === 1 ? t("hp.bad1") : t(DNCountKey("hp.badn", bad)).replace("{n}", bad);
     var dot = S.busy ? " hp-busy" : bad ? " hp-warn" : "";
     acts = [];
     var h = '<h3 class="dn-h3">' + esc(t("hp.c1")) + '</h3><div class="hp-sum" role="status"><div class="hp-sum-t"><b><i class="dn-dot hp-big' + dot + '" id="hp-sumdot"></i><span id="hp-sum">' + esc(title) +
@@ -217,7 +217,7 @@
   function drawAbout() {
     var v = S.eng && S.eng.engine ? S.eng.engine.version : "";
     var h = '<h3 class="dn-h3">' + esc(t("hp.c4")) + "</h3>" +
-      row('DeepNile <span class="hp-ver" dir="ltr">' + esc(v) + "</span>", esc(t("hp.vers")), "") +
+      row('<bdi dir="ltr">DeepNile <span class="hp-ver">' + esc(v) + "</span></bdi>", esc(t("hp.vers")), "") +
       row(esc(t("hp.keys")), '<span class="dn-keys"><kbd>Ctrl</kbd><kbd>/</kbd></span>', btn("hp-keys", "hp.show")) +
       row(esc(t("hp.terms")), esc(t("hp.termss")), btn("hp-legal", "hp.read", "", true)) +
       row(esc(t("hp.parts")), esc(t("hp.partss")), btn("hp-parts", S.parts ? "hp.hide" : "hp.show"));

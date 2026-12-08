@@ -7619,11 +7619,11 @@ named G1 to G6, the new failures of 94) and the frames' part of decision 267 (2)
 | Key | Side and `why` | English | Arabic |
 |---|---|---|---|
 | `pr.lead.joined` | G6 | Your computers work together on your questions. This one is one of them. | تعمل أجهزتك معًا على أسئلتك، وهذا الجهاز واحد منها. |
-| `pr.joined.s` | G6 | New computers are added from the computer that approves them, in “My computers”. | تُضاف الأجهزة الجديدة من جهازك الذي يوافق عليها، من «أجهزتي». |
+| `pr.joined.s` | G6 | New computers are added in “My computers”, on the computer that approves new computers. | تُضاف الأجهزة الجديدة من جهازك الذي يوافق عليها، من «أجهزتي». |
 | `pr.f.h.noown` | home, "no owner step" | The two computers connected, but the other one couldn't become one of yours. Make sure DeepNile is up to date on both, then try again with a new code. | اتصل الجهازان، لكن لم يصبح الجهاز الآخر من أجهزتك. تأكد من أن DeepNile محدَّث على الجهازين، ثم حاول مرة أخرى برمز جديد. |
 | `pr.f.n.noown` | new, "no owner step" | The two computers connected, but this one couldn't become one of yours. Make sure DeepNile is up to date on both, then get a new code on your other computer and type it here. | اتصل الجهازان، لكن لم يصبح هذا الجهاز من أجهزتك. تأكد من أن DeepNile محدَّث على الجهازين، ثم احصل على رمز جديد من جهازك الآخر واكتبه هنا. |
-| `pr.f.h.other` | home, "another owner" | The other computer already belongs to someone else's computers, so it can't join yours. | الجهاز الآخر تابع بالفعل لأجهزة شخص آخر، فلا يمكنه الانضمام إلى أجهزتك. |
-| `pr.f.n.other` | new, "another owner" | This computer already belongs to someone else's computers, so it can't join yours. | هذا الجهاز تابع بالفعل لأجهزة شخص آخر، فلا يمكنه الانضمام إلى أجهزتك. |
+| `pr.f.h.other` | home, "another owner" | The other computer is already one of someone else's computers, so it can't join yours. | الجهاز الآخر تابع بالفعل لأجهزة شخص آخر، فلا يمكنه الانضمام إلى أجهزتك. |
+| `pr.f.n.other` | new, "another owner" | This computer is already one of someone else's computers, so it can't join yours. | هذا الجهاز تابع بالفعل لأجهزة شخص آخر، فلا يمكنه الانضمام إلى أجهزتك. |
 | `pr.f.h.refused` | home, "owner refused" | The other computer couldn't keep the proof that it's yours. Try again with a new code. | لم يستطع الجهاز الآخر حفظ ما يثبت أنه لك. حاول مرة أخرى برمز جديد. |
 | `pr.f.n.refused` | new, "owner refused" | This computer couldn't keep the proof that it's yours. Check that the disk has room, then get a new code on your other computer and type it here. | لم يستطع هذا الجهاز حفظ ما يثبت أنه لك. تأكد من وجود مساحة على القرص، ثم احصل على رمز جديد من جهازك الآخر واكتبه هنا. |
 | `pr.f.h.unanswered` | home, "owner unanswered" | The other computer stopped answering before this could finish. Try again with a new code. | توقف الجهاز الآخر عن الرد قبل أن يكتمل ذلك. حاول مرة أخرى برمز جديد. |
@@ -7849,10 +7849,10 @@ waits for the owner's history key (96.4's last case: `moving` and no `history.ke
 |---|---|---|
 | `pr.instead.q` | Isn't this your first computer with DeepNile? | أليس هذا أول جهاز لك عليه DeepNile؟ |
 | `pr.instead` | Join my other computers instead | انضم إلى أجهزتي الأخرى بدلًا من ذلك |
-| `pr.instead.t` | Join your other computers instead? | الانضمام إلى أجهزتك الأخرى بدلًا من ذلك؟ |
-| `pr.instead.s1` | This computer will no longer be a first computer on its own. It becomes one of your others. | لن يبقى هذا الجهاز جهازًا أول قائمًا بذاته، بل يصبح واحدًا من أجهزتك الأخرى. |
+| `pr.instead.t` | Join your other computers instead? | هل تنضم إلى أجهزتك الأخرى بدلًا من ذلك؟ |
+| `pr.instead.s1` | This computer stops being a first computer on its own and becomes one of your other computers. | لن يبقى هذا الجهاز جهازًا أول قائمًا بذاته، بل يصبح واحدًا من أجهزتك الأخرى. |
 | `pr.instead.s2` | Its conversations and projects move with it. | تنتقل معه محادثاته ومشاريعه. |
-| `pr.instead.s3` | The recovery words this computer gave you will no longer be needed. | لن تحتاج بعد ذلك إلى كلمات الاسترداد التي أعطاك إياها هذا الجهاز. |
+| `pr.instead.s3` | The recovery words this computer gave you will no longer be needed. | لن تحتاج بعد ذلك إلى كلمات الاسترجاع التي أعطاك إياها هذا الجهاز. |
 | `pr.instead.go` | Continue | متابعة |
 | `pr.instead.b1` | Nothing changes on this computer until your other computer adds it. | لن يتغير شيء على هذا الجهاز حتى يضيفه جهازك الآخر. |
 | `pr.instead.kept` | Nothing changed on this computer: it is still a first computer on its own. | لم يتغير شيء على هذا الجهاز: ما زال جهازًا أول قائمًا بذاته. |
@@ -12652,14 +12652,46 @@ the row moved, after the texts), CW1: pass. Every place shot in English light an
 line (Linux), the first run's and the installer's own cases, the Mac's and Linux's frames.
 
 ### 136.5 Named
-Left from the review, each needing code or a fact checked: (a) counted texts with one form for every number ("1 conversations", «3 جهاز»): tk.done, ty.serving, hp.v.ahead and
-   hp.v.behind, hp.badn, mo.holdn, mo.big, fr.on, pr.sr.min, pr.show.triesn, pr.moving, hp.v.repon need the forms
-   ad.row has (new keys and code); (b) "layers" in gv.holds, mo.holds, mo.holdsn, tk.layers: the person counts in
-   parts (the code fills {l} and {L}); (c) the tray's Quit has no line saying sharing stops (a new key); (d) tk.pj.bytes
-   says bytes; (e) the three confirmations that repeat their title's question (mo.rmsure, dv.rmsure, fr.endsure);
-   (f) pr.show.how names a button a new computer's first run does not show under that name; (g) the third legal text
-   is "the sharing rules" in Settings and another name where it is agreed to; (h) the four cards of a system's update
-   (up.sys*) are three sentences each; (i) hp.f08 points at a log the person cannot open; (j) who speaks, "we" or
-   "DeepNile", in the looking and checking lines; (k) se.u1s; (l) the first run's texts kept twice (words.js and
-   firstrun.js). The credits' screens do not exist: they
-get their own pass. The founder's review by place is owed.
+The twelve findings the first pass left were each settled in the second (136.6). Left after both: the founder's
+review by place; the credits' screens, which do not exist and get their own pass when built; three points of the
+look kept for his word (Sharing's tabs in the kit's approved style, Friends' card under its title, Help's card titled
+"Is everything working?" over a line that says everything is); the Mac's frame (not built or run here).
+
+### 136.6 The second pass (8 Dec 2026, the founder's word: finish all of them)
+1. **Counted texts.** A text that carries a count keeps a form for one, for two, for Arabic's 3 to 10 (the key
+   itself) and for Arabic's 11 and more (the key with `m`); English reads the key for every number but one.
+   `DNCountKey(key, n)` in main.js picks the key (key`1`, key`2`, key, key`m`); the tray keeps the same four for its
+   serving line. Counted now: tk.done, hp.v.ahead, hp.v.behind, hp.badn, mo.holdn, mo.big, fr.on, ty.serving, beside
+   ad.row and the pairing's texts that had their forms.
+2. **Parts, not layers.** gv.holds, mo.holds, mo.holdsn and tk.layers no longer say layers; tk.pj.bytes says "{n} of
+   8,192" and no unit.
+3. **The tray's Quit** has a line under the menu: quitting stops sharing until DeepNile is opened again (ty.quits; on
+   Linux the system's own menu carries the label alone, in Arabic too).
+4. **Names and steps.** pr.show.how names what the new computer shows; the third legal text is "the acceptable use
+   policy" in Settings as where it is agreed to, and Settings' row opens the three texts (DNE.open("legal")); the four
+   cards of a system's update are one or two sentences; hp.f08 no longer points at a log; the program's acts say
+   "DeepNile", people say "we"; se.u1s is gone. The three confirmations needed no change: their title is the
+   dialog's spoken name only and is not drawn.
+5. **The first run's texts kept twice** stay in two files (the first run loads without the window's file); WD1 holds
+   them to one text.
+6. **The look**, from every place shot in both languages and both looks (135 shots, read by a reader who had not
+   seen the program): the page keeps its column with or without a scrollbar and the bar is the theme's; a row whose
+   control has no second line sits at the row's middle; a quiet action at a row's end has a faint ground; the menu
+   marks where the window is (aria-current); "DeepNile" and its version stay together in Arabic; a disabled switch
+   stays visible in the dark look; the conversation's row's icons are 15 px.
+7. **Kept by a test.** tools/app/test/test_words.py: WD1 a key kept in two files says the same in both; WD2 a
+   text's two languages carry the same placeholders; WD3 every counted text has its forms and Arabic's two plurals
+   differ; WD4 the words the round replaced are in no text.
+8. **Result.** 52 more texts changed or added (results/p138/review.md, from "Parts, not layers" on). The lists
+   whole, once, on the engine 0.1.95 and the Windows frame (results/p138/lists): test_words 4 of 4, test_kit 14 of
+   14, test_main 24 of 25, test_talk 22 of 24, test_firstrun 9 of 10, test_computers_ui 7 of 7, test_friends_ui 6 of
+   6, test_pair_ui 7 of 8, test_recnew_ui 3 of 3, test_shell 28 of 28; the engine's test_identity 11 of 11,
+   test_recnew 9 of 9, test_devices 11 of 13, test_friends 10 of 10. The seven that failed, each read: CW7 a real
+   fault of this pass (the icon's box set to 15 px with an 18 px drawing in it; the drawing is sized now); CW13,
+   FR17, PU6 a text this round changed (the case's text, and for PU6 the tables of 10c section 5 and sections 95.4
+   and 96.8 here, brought to the window's 19 changed texts); MW14 and DV7 stale since rounds P134, P135 and P137 (the
+   two new places in the command menu; the recovery look's own log line counted with the devices'); DV5 passes alone
+   (the lists' load). Each ran once more after its mend: pass (lists/mended.log). MD36 with the lab's tuf module, and
+   SHL22 and SHL7 on Linux with the frame built there: pass. Not run: test_desk_real (a real desktop's session), the
+   Mac's frame.
+

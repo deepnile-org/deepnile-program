@@ -201,12 +201,13 @@ button.dn-chip[aria-pressed="true"] { background: var(--ground); color: var(--br
 .dn-item b { font-size: var(--fs-body); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
 .dn-item small { grid-column: 2; font-size: var(--fs-control-small); color: var(--text-2); }
 .dn-item > .dn-act { grid-row: 1 / span 2; grid-column: 3; }
-.dn-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; padding: 12px 2px; border-block-end: 1px solid var(--rule); }
+.dn-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; padding: 12px 0; border-block-end: 1px solid var(--rule); }
 .dn-setting:last-child { border: 0; padding-block-end: 0; }
 .dn-setting:first-child { padding-block-start: 0; }
 .dn-setting b { font-size: var(--fs-body); font-weight: 600; }
 .dn-setting small { grid-column: 1; font-size: var(--fs-control-small); color: var(--text-2); }
 .dn-setting > .dn-ctl { grid-row: 1 / span 2; grid-column: 2; }
+.dn-setting:not(:has(small)) > .dn-ctl { grid-row: 1; }   /* no second line: no empty second row under the label (P138) */
 .dn-setting.dn-na b { color: var(--text-2); }
 
 /* ---- figures (DS-15: every figure says what it is) and the fill */
@@ -318,3 +319,6 @@ dn-mark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+/* P138: a disabled switch stays visible in the dark look */
+[data-theme="dark"] .dn-switch input:disabled + .dn-track { opacity: .7; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dn-switch input:disabled + .dn-track { opacity: .7; } }

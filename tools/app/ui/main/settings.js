@@ -183,7 +183,7 @@
       ctl = check;
     }
     var auto = !u || u.mode !== "ask";
-    c.innerHTML = '<h3 class="dn-h3">' + esc(t("up.t")) + "</h3>" + row("se.u1", line, ctl).replace("{v}", bdi(v)) +
+    c.innerHTML = '<h3 class="dn-h3">' + esc(t("up.t")) + "</h3>" + row("se.u1", line, ctl).replace("DeepNile {v}", '<bdi dir="ltr">DeepNile ' + esc(v) + "</bdi>") +
       (st === "OFF" || sys ? "" : row("up.auto", esc(t("up.autos")), '<label class="dn-switch"><input type="checkbox" role="switch" id="up-auto"' + (auto ? " checked" : "") + '><span class="dn-track"></span></label>'));
     var e;
     if ((e = $("up-check")) && !S.checking) e.onclick = function () {
@@ -222,9 +222,10 @@
         if (d.length) h += '<p class="dn-lead">' + esc(t("se.r1d")) + '</p><pre class="m-diag" id="rp-d" tabindex="0"></pre>';
       }
     }
-    if (agreed) h += row("se.h2", esc(t("se.h2s")).replace("{d}", bdi(agreed)), "");
+    if (agreed) h += row("se.h2", esc(t("se.h2s")).replace("{d}", bdi(agreed)), btn("se-read", "hp.read"));   /* P138: the three texts can be read from here too */
     c.innerHTML = h;
     var e;
+    if ((e = $("se-read"))) e.onclick = function () { DNE.open("legal"); };   /* as Help's Read (P138) */
     function lines(a) { return a.map(function (r) { return JSON.stringify(r, null, 1); }).join("\n\n"); }   /* exactly what is sent, a field a line */
     if ((e = $("rp-q"))) e.textContent = lines(S.reports.queued);
     if ((e = $("rp-d"))) e.textContent = lines(S.reports.sent);

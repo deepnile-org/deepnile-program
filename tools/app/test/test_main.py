@@ -414,7 +414,7 @@ def mw14():
     finally:
         m.close()
     def want(pr):   # Help since section 44, Models since 49; the pair row of 95.1 last under "Do"
-        return ["# Do", "Show or hide the conversations", "Keyboard shortcuts", "Check this computer"] + ([pr] if pr else []) + ["# Go to", "Sharing", "See it working", "Models", "Settings", "Help"]
+        return ["# Do", "Show or hide the conversations", "Keyboard shortcuts", "Check this computer"] + ([pr] if pr else []) + ["# Go to", "My computers", "My friends", "Sharing", "See it working", "Models", "Settings", "Help"]   # the two places of sections 132 and 133
     def plain(rs):
         return [r for r in rs if r != "Pause sharing for an hour" and r != "Share again"]
     states = {}
@@ -712,8 +712,8 @@ def mw23():
         m.close()
 
 
-F12 = ("Sharing and conversations are off. One of the program's files isn't from the official release, and we couldn't repair it. Install DeepNile again to use them.",
-       "المشاركة والمحادثات متوقفتان. أحد ملفات البرنامج ليس من الإصدار الرسمي، ولم نتمكن من إصلاحه. ثبّت DeepNile من جديد لتستخدمهما.")
+F12 = ("Sharing and conversations are off. One of the program's files isn't from the official release, and DeepNile couldn't repair it. Install DeepNile again to use them.",
+       "المشاركة والمحادثات متوقفتان. أحد ملفات البرنامج ليس من الإصدار الرسمي، ولم يتمكن DeepNile من إصلاحه. ثبّت DeepNile من جديد لتستخدمهما.")
 F42 = ("DeepNile checks its files online before you can share or start a conversation. Connect to the internet and it will finish by itself.",
        "يتحقق DeepNile من ملفاته عبر الإنترنت قبل أن تتمكن من المشاركة أو بدء محادثة. اتصل بالإنترنت وسيُكمل ذلك وحده.")
 
@@ -775,9 +775,9 @@ MW25_WORDS = {   # program-spec 97.5a "The page" and "CR4", English then Arabic
     "get": ("Download", "تنزيل"),
     "fetching": ("Getting its files: {done} of {mb} MB", "يجري تنزيل ملفاته: {done} من {mb} ميجابايت"),
     "waiting": ("Its files will download when you're online", "ستُنزَّل ملفاته عند اتصالك بالإنترنت"),
-    "disk": ("The disk is full, so your graphics card's files couldn't download. Free some space; we'll try again at the next start.",
-             "القرص ممتلئ، فلم نتمكن من تنزيل ملفات كرت الشاشة. أفرغ بعض المساحة، وسنحاول مرة أخرى عند التشغيل التالي."),
-    "target": ("We couldn't get your graphics card's files. We'll try again later.", "لم نتمكن من تنزيل ملفات كرت الشاشة. سنحاول لاحقًا."),
+    "disk": ("The disk is full, so your graphics card's files couldn't download. Free some space; DeepNile tries again at the next start.",
+             "القرص ممتلئ، فتعذّر تنزيل ملفات كرت الشاشة. أفرغ بعض المساحة، وسيحاول DeepNile مرة أخرى عند التشغيل التالي."),
+    "target": ("DeepNile couldn't get your graphics card's files. It tries again later.", "تعذّر تنزيل ملفات كرت الشاشة. سيحاول DeepNile لاحقًا."),
     "line": ("NVIDIA's CUDA runtime and cuBLAS, and CCCL: the graphics card's files", "‏CUDA runtime وcuBLAS من NVIDIA، وCCCL: ملفات كرت الشاشة"),
     "licence": ("NVIDIA's licence; CCCL's Apache 2.0 and BSD 3-Clause", "ترخيص NVIDIA؛ وApache 2.0 وBSD 3-Clause لـ CCCL"),
     "read": ("Read", "اقرأها"), "hide": ("Hide", "أخفها"),

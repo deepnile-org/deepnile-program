@@ -396,7 +396,7 @@ def _fr16(f):
 
 
 # ---- the recovery sheet (section 32)
-SHEET_LINES = ("Keep this sheet somewhere safe and offline", "move it to a USB drive you keep unplugged",
+SHEET_LINES = ("Keep this sheet somewhere safe", "move it to a USB drive you keep unplugged",
                "DeepNile will never ask for these words", "Whoever has these words can take your identity")
 
 

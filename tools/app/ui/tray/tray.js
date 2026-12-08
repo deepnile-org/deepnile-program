@@ -5,11 +5,11 @@
   "use strict";
   var W = window.DN_WORDS || {}, root = document.documentElement, wv = window.chrome && window.chrome.webview;
   var own = {
-    "ty.set": ["Settings", "الإعدادات"], "ty.open": ["Open DeepNile", "افتح DeepNile"], "ty.quit": ["Quit DeepNile", "اخرج من DeepNile"],
+    "ty.set": ["Settings", "الإعدادات"], "ty.open": ["Open DeepNile", "افتح DeepNile"], "ty.quit": ["Quit DeepNile", "اخرج من DeepNile"], "ty.quits": ["Sharing stops until you open DeepNile again.", "تتوقف المشاركة حتى تفتح DeepNile من جديد."],
     "ty.work": ["Working for others", "يعمل لغيرك"], "ty.idle": ["Ready", "جاهز"], "ty.idles": ["Nobody needs it right now.", "لا أحد يحتاجه الآن."],
     "ty.paused": ["Sharing is paused", "المشاركة متوقفة مؤقتًا"], "ty.until": ["Until {h}. Your own conversations still work.", "حتى {h}. ومحادثاتك أنت ما زالت تعمل."],
     "ty.untilyou": ["Until you share again. Your own conversations still work.", "حتى تشارك من جديد. ومحادثاتك أنت ما زالت تعمل."],
-    "ty.serving": ["{n} conversations", "{n} محادثات"],
+    "ty.serving": ["{n} conversations", "{n} محادثات"], "ty.serving1": ["1 conversation", "محادثة واحدة"], "ty.serving2": ["2 conversations", "محادثتان"], "ty.servingm": ["{n} conversations", "{n} محادثة"],
     "ty.pause": ["Pause", "أوقف مؤقتًا"], "ty.again": ["Share again", "شارك من جديد"],
     "ty.p1": ["For an hour", "لمدة ساعة"], "ty.p2": ["Until tomorrow", "حتى الغد"], "ty.p3": ["Until I share again", "حتى أشارك من جديد"]
   };
@@ -38,7 +38,7 @@
     $("t-state").textContent = paused ? t("ty.paused") : working ? t("ty.work") : t("ty.idle");
     var line = "";
     if (paused) line = why.until ? esc(t("ty.until")).replace("{h}", "<bdi>" + esc(clock(why.until)) + "</bdi>") : esc(t("ty.untilyou"));
-    else if (working) { var n = (now.sessions || []).reduce(function (a, s) { return a + (s.n || 0); }, 0); line = n ? esc(t("ty.serving")).replace("{n}", "<bdi>" + n + "</bdi>") : ""; }
+    else if (working) { var n = (now.sessions || []).reduce(function (a, s) { return a + (s.n || 0); }, 0); line = n ? esc(t(n === 1 ? "ty.serving1" : n === 2 ? "ty.serving2" : document.documentElement.lang === "ar" && (n % 100 > 10 || n % 100 < 3) ? "ty.servingm" : "ty.serving")).replace("{n}", "<bdi>" + n + "</bdi>") : "";   /* P138: the count's own form */ }
     else line = esc(t("ty.idles"));
     $("t-line").innerHTML = line;
     var ready = !!(upd && upd.state === "STAGED" && upd.available);   /* 42.4c: an update that is ready, and its button */

@@ -1167,7 +1167,7 @@ def pk2():
            f"the daemon then {p6}; the lab's package by the same daemon: exit {rc}, {vc}, the daemon {p7} ({tail(oc)}); "
            f"after {after}; tidied {tidy}")
 
-SYS_REFUSED_11 = ("Your system was offered DeepNile 0.1.1, but DeepNile couldn't confirm it came from us, so it won't be installed. "
+SYS_REFUSED_11 = ("DeepNile 0.1.1 was offered to your system, but couldn't be confirmed as ours, so it won't be installed. "
                   "Your other updates go on as usual.")
 
 
@@ -1230,7 +1230,7 @@ def pk3():
     ug = vm("update", "update.get")
     sc = ug.get("sys_check") or {}
     page_js("DNMain.go('settings'); return true;")
-    card_ok = js_wait("var c = document.getElementById('set-about'); return !!c && c.innerText.indexOf('Your system was offered DeepNile 0.1.1') >= 0;", 30)
+    card_ok = js_wait("var c = document.getElementById('set-about'); return !!c && c.innerText.indexOf('DeepNile 0.1.1 was offered to your system') >= 0;", 30)
     page_js("var c = document.getElementById('set-about'); if (c) c.scrollIntoView({block: 'center'}); return true;")
     time.sleep(1.5)
     shot("PK3-card")

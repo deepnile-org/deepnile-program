@@ -273,9 +273,9 @@ def dv7():
             script(e, raw=raw)
         e, c, ok_up = up(True, pre)
         try:
-            wait_for(lambda: "another form" in e.log(), 8)
+            wait_for(lambda: "dir owner devices was of another form" in e.log(), 8)
             r = lst(c)
-            said = e.log().count("another form")
+            said = e.log().count("dir owner devices was of another form")   # the recovery look says its own line (section 135)
             out.append((name, ok_up and r.get("known") is False and said == 1))
             c.close()
         finally:

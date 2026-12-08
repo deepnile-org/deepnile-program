@@ -14,6 +14,8 @@
   };
   function t(k) { var v = W[k]; return v ? v[lang === "ar" ? 1 : 0] : k; }
   window.DNWords = t;
+  /* a counted text's key by its number (P138): key1 for one, key2 for two, the key itself for the plural (Arabic: 3 to 10), keym for Arabic's 11 and more */
+  window.DNCountKey = function (key, n) { if (n === 1 && W[key + "1"]) return key + "1"; if (n === 2 && W[key + "2"]) return key + "2"; var r = n % 100; return lang === "ar" && (r > 10 || r < 3) && W[key + "m"] ? key + "m" : key; };
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -194,6 +196,7 @@
     $("eng-word").textContent = t("chip." + st.engine);
     $("start").removeAttribute("aria-busy");
     recDraw();   /* section 135 */
+    document.querySelectorAll("#menu [data-place]").forEach(function (b) { if (b.getAttribute("data-place") === st.place) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });   /* P138 */
     $("place-share").hidden = !up || st.place !== "share";
     var talkWas = $("place-talk").hidden;   /* section 53 */
     $("place-talk").hidden = !up || st.place !== "talk";

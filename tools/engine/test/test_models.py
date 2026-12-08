@@ -1155,7 +1155,7 @@ def md36():
         n_cards = pg.evaluate("document.querySelectorAll('#mo-cards .mo-main').length")
         json.dump({"ram_free_mb": 10000, "card_free_mb": -1, "disk_free_mb": 100000, "card_unified": False}, open(room, "w"))
         pg.evaluate("DNModels.show()")
-        wait_js(pg, "[...document.querySelectorAll('#mo-cards .mo-ask')].some(x => x.textContent.indexOf('can ask') >= 0)", 10000)
+        wait_js(pg, "[...document.querySelectorAll('#mo-cards .mo-ask')].some(x => x.textContent.indexOf('can talk to it') >= 0)", 10000)
         can = pg.evaluate("[...document.querySelectorAll('#mo-cards .mo-ask')].map(x => x.textContent)")
         ok = need == ["Talking to it from this computer needs 3 GB of unused memory."] and can == ["You can talk to it from this computer."] and n_cards == 2
         report("MD36", ok, f"with 4000 MB free: {need}; with 10000: {can}; cards {n_cards} (the line on the one with ask_mb alone)")

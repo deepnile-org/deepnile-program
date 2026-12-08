@@ -361,7 +361,7 @@ def cw13():
     members load, then the answer; the failure `load` in words; in both languages"""
     out = []
     for lang, words in (("en", ("Your first question loads the model on this computer first.", "Loading the model on this computer")),
-                        ("ar", ("سؤالك الأول يحمّل النموذج على هذا الجهاز أولًا.", "نحمّل النموذج على هذا الجهاز"))):
+                        ("ar", ("سؤالك الأول يجهّز النموذج على هذا الجهاز أولًا.", "يُجهَّز النموذج على هذا الجهاز"))):
         t = Talk(member="slow", share={"on": False})
         try:
             if lang == "ar":
@@ -803,7 +803,7 @@ def cw22():
         t.p.click("#t-in")   # leaving the field saves it
         saved = wait_for(lambda: (lambda l: l and l[0]["instructions"] == "Answer in two lines.")(t.c.call("project.list")["r"]["projects"]), 5, 0.1)
         count = t.p.evaluate("document.querySelector('#t-col .t-pj small').textContent")
-        out.append(("instructions saved, counted", bool(saved) and count == "20 of 8,192 bytes", count))
+        out.append(("instructions saved, counted", bool(saved) and count == "20 of 8,192", count))
         t.shot("cw22-project-en")
         t.ask("first in the project")
         ended(t)

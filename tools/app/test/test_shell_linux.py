@@ -2959,21 +2959,21 @@ def shl21():
 SYS_PLAIN = "Your system installs DeepNile's updates with its own."
 SYS_HALTED = "This version was withdrawn. The next one comes with your system's updates."
 SYS_LINES = {   # 128.6's card lines for 0.1.2, by (by, verdict, where)
-    ("deb", "refused", "index"): "Your system was offered DeepNile 0.1.2, but DeepNile couldn't confirm it came from us, so it won't be "
+    ("deb", "refused", "index"): "DeepNile 0.1.2 was offered to your system, but couldn't be confirmed as ours, so it won't be "
                                  "installed. Your other updates go on as usual.",
-    ("deb", "cannot_ask", "index"): "Your system was offered DeepNile 0.1.2. DeepNile couldn't reach its update servers to check it yet, and "
-                                    "checks again with your system's next update check. Your other updates go on as usual.",
-    ("deb", "refused", "install"): "Your system tried to install a DeepNile 0.1.2 that DeepNile couldn't confirm came from us, so DeepNile "
-                                   "stopped it. Install your updates again: the others will go through.",
-    ("deb", "cannot_ask", "install"): "Your system tried to install DeepNile 0.1.2, but DeepNile couldn't reach its update servers to check "
-                                      "it, so it stopped it for now. Install your updates again: the others will go through.",
+    ("deb", "cannot_ask", "index"): "DeepNile 0.1.2 was offered to your system. It is checked at your system's next update check. "
+                                    "Your other updates go on as usual.",
+    ("deb", "refused", "install"): "DeepNile 0.1.2 couldn't be confirmed as ours, so its install was stopped. "
+                                   "Install your updates again: the others will go through.",
+    ("deb", "cannot_ask", "install"): "DeepNile 0.1.2 couldn't be checked yet, so its install was stopped for now. "
+                                      "Install your updates again: the others will go through.",
 }
 # 131.5 (round P133): dnf keeps a refused version out from the next run too, so the .rpm's lines are the .deb's, at the
 # index (now Fedora's too) and at the install; the command of 128.6's .rpm lines is gone
 SYS_LINES.update({("rpm",) + k[1:]: v for k, v in list(SYS_LINES.items())})
 SYS_AR = {
-    "index": "عُرض على نظامك DeepNile 0.1.2، لكن DeepNile لم يستطع التأكد من أنه منّا، فلن يُثبَّت. وتستمر تحديثاتك الأخرى كالمعتاد.",
-    "install": "حاول نظامك تثبيت إصدار DeepNile 0.1.2 لم يستطع DeepNile التأكد من أنه منّا، فأوقفه. ثبّت تحديثاتك مرة أخرى وستمرّ البقية.",
+    "index": "عُرض على نظامك DeepNile 0.1.2، لكن تعذّر التأكد من أنه منّا، فلن يُثبَّت. وتستمر تحديثاتك الأخرى كالمعتاد.",
+    "install": "تعذّر التأكد من أن DeepNile 0.1.2 منّا، فأُوقف تثبيته. ثبّت تحديثاتك مرة أخرى وستمرّ البقية.",
 }
 
 

@@ -48,7 +48,7 @@
   function onWords(f) {
     if (f.state === "waiting") return t("fr.waiting");
     if (f.devices <= 1) return t(f.on > 0 ? "fr.on1" : "fr.off1");
-    return f.on > 0 ? plain("fr.on", { n: f.on, m: f.devices }) : t("fr.off");
+    return f.on > 0 ? plain(DNCountKey("fr.on", f.devices), { n: f.on, m: f.devices }) : t("fr.off");
   }
   function row(f, home) {
     var id = esc(f.id);
@@ -72,7 +72,7 @@
         (home ? '<button type="button" class="dn-btn dn-quiet dn-round dv-pen" data-act="edit" data-f="edit" aria-label="' + esc(f.name ? plain("dv.rename", { name: f.name }) : t("fr.nameit")) + '" title="' + esc(t(f.name ? "dv.renamet" : "fr.nameit")) + '"><dn-icon name="edit"></dn-icon></button>' : "") + "</div>";
     }
     h += '<div class="dv-state"><i class="dn-dot' + (f.on > 0 ? "" : f.state === "waiting" ? " dn-waits" : " dn-not") + '"></i><span>' +
-      (f.state === "mutual" && f.devices > 1 && f.on > 0 ? fill("fr.on", { n: bdi(f.on), m: bdi(f.devices) }) : esc(onWords(f))) + "</span></div>";
+      (f.state === "mutual" && f.devices > 1 && f.on > 0 ? fill(DNCountKey("fr.on", f.devices), { n: bdi(f.on), m: bdi(f.devices) }) : esc(onWords(f))) + "</span></div>";
     if (since && f.state === "mutual") h += '<small class="dv-holds">' + fill("fr.since", { d: bdi(day(f.since)) }) + "</small>";
     h += "</div>";
     if (home && S.edit !== f.id) h += '<span class="dn-ctl"><button type="button" class="dn-btn dn-quiet dn-small" data-act="ask" data-f="ask">' + esc(t("fr.end")) + "</button></span>";

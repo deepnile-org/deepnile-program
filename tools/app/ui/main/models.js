@@ -80,12 +80,12 @@
     var p = S.plans[m.id], n = p ? p.parts.length : 0;
     if (!p) return h;
     if (n) {
-      h += '<span class="mo-main">' + fill("mo.big", { p: bdi(K), g: bdi(size(unitMb)), n: bdi(n) }) + "</span>";
+      h += '<span class="mo-main">' + fill(DNCountKey("mo.big", K), { p: bdi(K), g: bdi(size(unitMb)), n: bdi(n) }) + "</span>";
       var pl = p.run ? p.run[1] - p.run[0] : 0;   /* section 70 (LK-E4) */
       if (p.disk_runs && p.disk_runs.length) h += '<span class="mo-line">' + fill("mo.disk", { l: bdi(pl), d: bdi(n - pl) }) + "</span>";
-      h += '<div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-act="hold">' + (n === 1 ? esc(t("mo.hold1")) : fill("mo.holdn", { n: bdi(n) })) + '</button><button type="button" class="dn-btn dn-quiet dn-small" data-act="change">' + esc(t("mo.change")) + "</button></div>";
+      h += '<div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-act="hold">' + (n === 1 ? esc(t("mo.hold1")) : fill(DNCountKey("mo.holdn", n), { n: bdi(n) })) + '</button><button type="button" class="dn-btn dn-quiet dn-small" data-act="change">' + esc(t("mo.change")) + "</button></div>";
     } else {
-      h += '<span class="mo-main">' + fill("mo.big", { p: bdi(K), g: bdi(size(unitMb)), n: bdi(0) }) + '</span><span class="mo-line">' +
+      h += '<span class="mo-main">' + fill(DNCountKey("mo.big", K), { p: bdi(K), g: bdi(size(unitMb)), n: bdi(0) }) + '</span><span class="mo-line">' +
         fill("mo.cant", { why: esc(t("mo.why." + (p.limit === "disk" ? "disk" : "memory"))) }) + "</span>";
     }
     return h;
