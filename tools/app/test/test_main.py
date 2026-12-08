@@ -80,7 +80,7 @@ def mw1():
           const places = [...document.querySelectorAll('#menu [data-place]')].map(b => b.getAttribute('data-place'));
           document.getElementById('menu-btn').click();
           return {input: q('textarea, .dn-input'), search: q('input[type=search], .dn-search'), rows: q('.dn-row'), places}; }""")
-        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["computers", "share", "models", "settings", "help"]
+        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["computers", "friends", "share", "models", "settings", "help"]
         report("MW1", ok, f"the conversation's input (its field and its box: {shown['input']} of 2), no search {shown['search'] == 0}, no conversation rows {shown['rows'] == 0}; the menu's places: {shown['places']}")
     finally:
         m.close()

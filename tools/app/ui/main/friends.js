@@ -1,0 +1,264 @@
+/* The place Friends (docs/program-spec.md 133; design spec 9b2, approved 25 Nov). main.js shows the place; this file
+   fills it from friend.list and its watch: one sentence on what a friendship is, a row a friend, and on the computer
+   that approves the card that invites one or takes a friend's code. The page never holds a friend's key (P-I28): a
+   friend is named by his id. The code is on the screen only while this place shows (as section 95's). */
+(function () {
+  "use strict";
+  function t(k) { return window.DNWords ? window.DNWords(k) : k; }
+  function $(id) { return document.getElementById(id); }
+  function ar() { return document.documentElement.lang === "ar"; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function bdi(s) { return "<bdi>" + esc(s) + "</bdi>"; }
+  function name(s) { return '<bdi class="pr-name">' + esc(s) + "</bdi>"; }
+  function fill(k, o) { var s = esc(t(k)); Object.keys(o || {}).forEach(function (n) { s = s.split("{" + n + "}").join(o[n]); }); return s; }
+  function plain(k, o) { var s = t(k); Object.keys(o || {}).forEach(function (n) { s = s.split("{" + n + "}").join(o[n]); }); return s; }
+  function day(unix) { return new Intl.DateTimeFormat(ar() ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(unix * 1000)); }
+  function grouped(d) { return d.replace(/(\d{3})(?=\d)/g, "$1 "); }
+  /* a code as typed: 0-9, the Arabic-Indic and the Persian digits; everything else dropped; nine at most */
+  function digits(s) {
+    var o = "";
+    for (var i = 0; i < s.length && o.length < 9; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 48 && c <= 57) o += s.charAt(i);
+      else if (c >= 0x660 && c <= 0x669) o += String(c - 0x660);
+      else if (c >= 0x6F0 && c <= 0x6F9) o += String(c - 0x6F0);
+    }
+    return o;
+  }
+  /* list: friend.list's object; view: the card's own step while no run lives (menu, name, have); edit, ask: the row
+     being renamed, the row whose ending is asked; typed: what the card's fields hold across a draw */
+  var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "" } };
+  var host = null, headEl = null, rowsEl = null, cardEl = null, live = null;
+
+  function take(r) { S.list = r; S.err = null; draw(); }
+  function load() {
+    if (DNE.state !== "up" || S.sub !== null || S.asking) return;
+    S.asking = true;
+    DNE.watch("friend.list", function (ev, d) { if (ev === "friend.list" && d) take(d); }).then(function (m) {
+      S.asking = false;
+      if (m.ok) { S.sub = m.sub; take(m.r); if ($("place-friends").hidden) leave(); }
+      else { S.err = (m.err && m.err.code) || "not_ready"; S.list = null; draw(); }
+    });
+  }
+  function leave() { if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; } S.edit = null; S.ask = null; S.fail = null; S.cardFail = null; S.copied = false; if (cardEl) cardEl.innerHTML = ""; }
+  function say(w) { if (live) { live.textContent = ""; setTimeout(function () { live.textContent = w; }, 30); } }
+  function label(f) { return f.name || t("fr.noname"); }
+  function find(id) { return ((S.list && S.list.friends) || []).filter(function (f) { return f.id === id; })[0]; }
+
+  function onWords(f) {
+    if (f.state === "waiting") return t("fr.waiting");
+    if (f.devices <= 1) return t(f.on > 0 ? "fr.on1" : "fr.off1");
+    return f.on > 0 ? plain("fr.on", { n: f.on, m: f.devices }) : t("fr.off");
+  }
+  function row(f, home) {
+    var id = esc(f.id);
+    if (S.ask === f.id) {
+      return '<div class="dv-row dv-asks" data-id="' + id + '"><div class="dn-warn" role="group" aria-label="' + esc(plain("fr.endt", { name: label(f) })) + '"><p>' + fill("fr.endsure", { name: name(label(f)) }) + "</p>" +
+        (S.fail === f.id ? '<p class="m-bad" role="alert">' + esc(t("dv.fail")) + "</p>" : "") +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-act="keep" data-f="keep"' + (S.busy ? " disabled" : "") + ">" + esc(t("fr.endno")) +
+        '</button><button type="button" class="dn-btn dn-removes dn-small" data-act="end" data-f="end"' + (S.busy ? " disabled" : "") + ">" + esc(t("fr.endyes")) + "</button></div></div></div>";
+    }
+    var since = f.since ? plain("fr.since", { d: day(f.since) }) : "";
+    var words = [label(f), onWords(f)].concat(since && f.state === "mutual" ? [since] : []);
+    var h = '<div class="dv-row' + (f.on > 0 ? "" : " is-off") + '" data-id="' + id + '" role="group" aria-label="' + esc(words.join(". ")) + '">';
+    h += '<dn-icon name="friends"></dn-icon><div class="dv-body">';
+    if (S.edit === f.id) {
+      h += '<form class="dv-edit"><input class="dn-field" data-f="name" maxlength="64" spellcheck="false" autocomplete="off" aria-label="' + esc(t("fr.inv.name")) + '" value="' + esc(f.name || "") + '">' +
+        '<button type="submit" class="dn-btn dn-main dn-small" data-act="save" data-f="save"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.save")) +
+        '</button><button type="button" class="dn-btn dn-quiet dn-small" data-act="leave" data-f="leave">' + esc(t("dv.cancel")) + "</button></form>" +
+        (S.fail === f.id ? '<p class="m-bad" role="alert">' + esc(t("dv.fail")) + "</p>" : "");
+    } else {
+      h += '<div class="dv-who"><b>' + name(label(f)) + "</b>" +
+        (home ? '<button type="button" class="dn-btn dn-quiet dn-round dv-pen" data-act="edit" data-f="edit" aria-label="' + esc(f.name ? plain("dv.rename", { name: f.name }) : t("fr.nameit")) + '" title="' + esc(t(f.name ? "dv.renamet" : "fr.nameit")) + '"><dn-icon name="edit"></dn-icon></button>' : "") + "</div>";
+    }
+    h += '<div class="dv-state"><i class="dn-dot' + (f.on > 0 ? "" : f.state === "waiting" ? " dn-waits" : " dn-not") + '"></i><span>' +
+      (f.state === "mutual" && f.devices > 1 && f.on > 0 ? fill("fr.on", { n: bdi(f.on), m: bdi(f.devices) }) : esc(onWords(f))) + "</span></div>";
+    if (since && f.state === "mutual") h += '<small class="dv-holds">' + fill("fr.since", { d: bdi(day(f.since)) }) + "</small>";
+    h += "</div>";
+    if (home && S.edit !== f.id) h += '<span class="dn-ctl"><button type="button" class="dn-btn dn-quiet dn-small" data-act="ask" data-f="ask">' + esc(t("fr.end")) + "</button></span>";
+    return h + "</div>";
+  }
+  function act(id, a, el) {
+    var f = find(id); if (!f) return;
+    if (a === "edit") { S.edit = id; S.ask = null; S.fail = null; draw({ id: id, f: "name", select: true }); }
+    else if (a === "leave") { S.edit = null; S.fail = null; draw({ id: id, f: "edit" }); }
+    else if (a === "save") {
+      var inp = el.closest(".dv-row").querySelector("[data-f=name]"), v = inp ? inp.value.trim() : "";
+      if (!v || v === f.name) { S.edit = null; S.fail = null; draw({ id: id, f: "edit" }); return; }
+      S.busy = true; S.fail = null; draw();
+      DNE.call("friend.rename", { id: id, name: v }).then(function (m) {
+        S.busy = false;
+        if (m.ok) { S.edit = null; f.name = v; say(plain("dv.sr.named", { name: v })); draw({ id: id, f: "edit" }); }
+        else { S.fail = id; draw({ id: id, f: "name" }); }
+      });
+    }
+    else if (a === "ask") { S.ask = id; S.edit = null; S.fail = null; draw({ id: id, f: "keep" }); }
+    else if (a === "keep") { S.ask = null; S.fail = null; draw({ id: id, f: "ask" }); }
+    else if (a === "end") {
+      S.busy = true; S.fail = null; draw();
+      var was = label(f);
+      DNE.call("friend.remove", { id: id }).then(function (m) {
+        S.busy = false;
+        if (m.ok) { S.ask = null; S.list.friends = S.list.friends.filter(function (x) { return x.id !== id; }); say(plain("fr.sr.ended", { name: was })); draw({ card: true }); }
+        else { S.fail = id; draw({ id: id, f: "keep" }); }
+      });
+    }
+  }
+
+  /* ---- the card that makes a friend (the home only): this home's code, or a friend's */
+  function triesText(n) { return n === 2 ? t("pr.show.tries2") : n === 1 ? t("pr.show.tries1") : t("pr.show.triesn").replace("{n}", n); }
+  function cardHTML(inv) {
+    var h = '<h3 class="dn-h3" id="fr-card-t">' + esc(t("fr.inv.t")) + "</h3>";
+    var st = inv ? inv.state : S.view, nm = inv && inv.name ? name(inv.name) : "";
+    if (st === "showing") {
+      h += '<p class="dn-lead">' + fill("fr.inv.send", { name: nm }) + "</p>" +
+        '<div class="pr-codeline"><span class="dn-code" id="fr-code" data-f="code" tabindex="-1" aria-label="' + esc(inv.code.split("").join(" ")) + '">' + esc(grouped(inv.code)) + "</span>" +
+        '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied ? "fr.inv.copied" : "fr.inv.copy")) + "</span></button></div>" +
+        (typeof inv.tries_left === "number" && inv.tries_left < 5 ? '<p class="dn-state" role="status"><i class="dn-dot pr-warn"></i><span>' + esc(triesText(inv.tries_left)) + "</span></p>" : "") +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("fr.inv.cancel")) + "</button></div>";
+    } else if (st === "joining") {
+      h += '<div class="pr-run"><dn-chain links="2" r="14" running aria-hidden="true"></dn-chain><p class="pr-say" role="status">' + esc(t("fr.acc.joining")) + "</p></div>" +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("dv.cancel")) + "</button></div>";
+    } else if (st === "done") {
+      h += '<p class="m-okline" role="status"><i class="m-dot"></i><span>' + fill("fr.inv.done", { name: nm }) + "</span></p>" +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.inv.ok")) + "</button></div>";
+    } else if (st === "failed") {
+      var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1 }[inv.why] ? inv.why : "other";
+      h += '<p class="m-bad" role="alert">' + esc(t("fr.f." + why)) + "</p>" +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.again")) + "</button></div>";
+    } else if (st === "name") {
+      h += '<form class="pr-field" data-form="invite"><label class="dn-label" for="fr-name">' + esc(t("fr.inv.name")) + "</label>" +
+        '<input class="dn-field" id="fr-name" data-f="iname" maxlength="64" spellcheck="false" autocomplete="off" value="' + esc(S.typed.name) + '"><p class="pr-hint">' + esc(t("fr.inv.nameh")) + "</p>" +
+        (S.cardFail ? '<p class="m-bad" role="alert">' + esc(t(S.cardFail)) + "</p>" : "") +
+        '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="go"' + (S.busy || !S.typed.name.trim() ? " disabled" : "") + ">" + esc(t("fr.inv.get")) +
+        '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>";
+    } else if (st === "have") {
+      h += '<form class="pr-field" data-form="accept"><label class="dn-label" for="fr-codein">' + esc(t("pr.join.label")) + "</label>" +
+        '<input class="dn-field dn-code-in" id="fr-codein" data-f="icode" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="fr-codeh" value="' + esc(grouped(S.typed.code)) + '">' +
+        '<p class="pr-hint" id="fr-codeh">' + esc(t("pr.join.hint")) + "</p>" +
+        '<label class="dn-label" for="fr-name">' + esc(t("fr.inv.name")) + "</label>" +
+        '<input class="dn-field" id="fr-name" data-f="iname" maxlength="64" spellcheck="false" autocomplete="off" value="' + esc(S.typed.name) + '"><p class="pr-hint">' + esc(t("fr.inv.nameh")) + "</p>" +
+        (S.cardFail ? '<p class="m-bad" role="alert">' + esc(t(S.cardFail)) + "</p>" : "") +
+        '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="go"' + (S.busy || S.typed.code.length !== 9 || !S.typed.name.trim() ? " disabled" : "") + ">" + esc(t("fr.acc.go")) +
+        '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>";
+    } else {
+      h += '<p class="dn-lead">' + esc(t("fr.inv.s")) + "</p>" +
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-c="new" data-f="new">' + esc(t("fr.inv.new")) +
+        '</button><button type="button" class="dn-btn dn-second dn-small" data-c="have" data-f="have">' + esc(t("fr.inv.have")) + "</button></div>";
+    }
+    return h;
+  }
+  function failKey(m) {
+    var e = m.err || {}, why = e.d && e.d.why;
+    if (e.code === "busy") return "fr.f.busy";
+    if (why === "full") return "fr.f.full";
+    return "dv.fail";
+  }
+  function cardAct(a) {
+    if (a === "new") { S.view = "name"; S.cardFail = null; draw({ card: "iname" }); }
+    else if (a === "have") { S.view = "have"; S.cardFail = null; draw({ card: "icode" }); }
+    else if (a === "back") { S.view = "menu"; S.cardFail = null; S.typed = { name: "", code: "" }; draw({ card: "new" }); }
+    else if (a === "copy") {
+      var code = S.list && S.list.invite && S.list.invite.code;
+      if (code && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { S.copied = true; say(t("fr.inv.copied")); draw({ card: "copy" }); }, function () { /* the code stays on the screen to be read */ });
+    }
+    else if (a === "cancel" || a === "ok") {
+      S.copied = false;
+      DNE.call("friend.invite.cancel").then(function () { S.view = "menu"; S.typed = { name: "", code: "" }; if (S.list) S.list.invite = null; draw({ card: "new" }); });
+    }
+  }
+  function submit(kind) {
+    if (S.busy) return;
+    var nm = S.typed.name.trim();
+    if (!nm || (kind === "accept" && S.typed.code.length !== 9)) return;
+    S.busy = true; S.cardFail = null; draw();
+    (kind === "invite" ? DNE.call("friend.invite", { name: nm }) : DNE.call("friend.accept", { code: S.typed.code, name: nm })).then(function (m) {
+      S.busy = false;
+      if (m.ok) {
+        S.typed = { name: "", code: "" }; S.view = "menu";
+        if (S.list) S.list.invite = kind === "invite" ? { state: "showing", code: m.r.code, life_s: m.r.life_s, tries_left: 5, name: nm } : { state: "joining", name: nm };
+        draw({ card: kind === "invite" ? "code" : "cancel" });
+      } else { S.cardFail = failKey(m); draw({ card: kind === "invite" ? "iname" : "icode" }); }
+    });
+  }
+
+  function build() {
+    host = $("fr-cards"); if (!host || headEl) return;
+    headEl = document.createElement("section"); headEl.className = "dn-card fr-head"; headEl.id = "fr-head";
+    rowsEl = document.createElement("section"); rowsEl.className = "dn-card dv-list"; rowsEl.id = "fr-list";
+    cardEl = document.createElement("section"); cardEl.className = "dn-card pr-card fr-card"; cardEl.id = "fr-card"; cardEl.setAttribute("aria-labelledby", "fr-card-t");
+    live = document.createElement("p"); live.className = "dn-vh"; live.setAttribute("role", "status"); live.setAttribute("aria-live", "polite");
+    host.appendChild(headEl); host.appendChild(rowsEl); host.appendChild(cardEl); host.appendChild(live);
+    rowsEl.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act]"); if (!b || b.disabled || b.type === "submit") return;
+      act(b.closest("[data-id]").getAttribute("data-id"), b.getAttribute("data-act"), b);
+    });
+    rowsEl.addEventListener("submit", function (e) { e.preventDefault(); var r = e.target.closest("[data-id]"); act(r.getAttribute("data-id"), "save", e.target); });
+    rowsEl.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      var r = e.target.closest("[data-id]"); if (!r) return;
+      var id = r.getAttribute("data-id");
+      if (S.edit === id) { e.preventDefault(); e.stopPropagation(); act(id, "leave"); }
+      else if (S.ask === id && !S.busy) { e.preventDefault(); e.stopPropagation(); act(id, "keep"); }
+    });
+    cardEl.addEventListener("click", function (e) { var b = e.target.closest("[data-c]"); if (b && !b.disabled) cardAct(b.getAttribute("data-c")); });
+    cardEl.addEventListener("submit", function (e) { e.preventDefault(); submit(e.target.getAttribute("data-form")); });
+    cardEl.addEventListener("input", function (e) {
+      var f = e.target.getAttribute("data-f");
+      if (f === "iname") S.typed.name = e.target.value;
+      else if (f === "icode") { S.typed.code = digits(e.target.value); var g = grouped(S.typed.code); if (e.target.value !== g) e.target.value = g; }
+      var go = cardEl.querySelector("[data-f=go]");
+      if (go) go.disabled = S.busy || !S.typed.name.trim() || (S.view === "have" && S.typed.code.length !== 9);
+    });
+    cardEl.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !(S.list && S.list.invite) && S.view !== "menu") { e.preventDefault(); e.stopPropagation(); cardAct("back"); }
+    });
+  }
+
+  /* to: where the focus goes after this draw ({id, f} a row's control; {card: f} the card's); else it stays */
+  function draw(to) {
+    build(); if (!host) return;
+    var agreed = window.DNMain && DNMain.state().agreed, note = $("fr-note");
+    if (!agreed || (!S.list && S.err === "not_ready")) {
+      headEl.hidden = rowsEl.hidden = cardEl.hidden = true; note.hidden = false;
+      note.innerHTML = '<div class="dn-notice"><b>' + esc(t("fr.wait")) + "</b></div>";
+      return;
+    }
+    note.hidden = true; note.innerHTML = "";
+    headEl.hidden = false;
+    headEl.innerHTML = '<p class="fr-what">' + esc(t("fr.lead")) + '</p><p class="dv-line fr-priv">' + esc(t("fr.priv")) + "</p>";
+    var L = S.list;
+    if (!L) { rowsEl.hidden = cardEl.hidden = true; return; }
+    var act0 = document.activeElement, keep = null, typedName = null;
+    if (!to && act0 && act0.getAttribute && act0.getAttribute("data-f")) {
+      if (rowsEl.contains(act0)) { keep = { id: act0.closest("[data-id]").getAttribute("data-id"), f: act0.getAttribute("data-f") }; if (keep.f === "name") typedName = [act0.value, act0.selectionStart, act0.selectionEnd]; }
+      else if (cardEl.contains(act0)) keep = { card: act0.getAttribute("data-f"), sel: act0.selectionStart !== undefined ? [act0.selectionStart, act0.selectionEnd] : null };
+    }
+    var home = !!L.home, fs = L.friends || [];
+    rowsEl.hidden = false;
+    rowsEl.innerHTML = (fs.length ? fs.map(function (f) { return row(f, home); }).join("") : L.known ? '<p class="dv-look fr-none">' + esc(t("fr.none")) + "</p>" : "") +
+      (!home && L.known ? '<p class="dv-line">' + esc(t("fr.joined0")) + "</p>" : "");
+    if (!fs.length && !L.known) rowsEl.hidden = true;
+    cardEl.hidden = !home;
+    if (home) cardEl.innerHTML = cardHTML(L.invite || null);
+    var go = to || keep;
+    if (go && go.card) {
+      var cf = go.card === true ? cardEl.querySelector("[data-f]") : cardEl.querySelector('[data-f="' + go.card + '"]') || cardEl.querySelector("[data-f]");
+      if (cf) { cf.focus(); if (keep && keep.sel && cf.setSelectionRange) { try { cf.setSelectionRange(keep.sel[0], keep.sel[1]); } catch (x) { /* not a text field */ } } }
+    } else if (go && go.id) {
+      var r = rowsEl.querySelector('[data-id="' + go.id + '"]'), f = r && (r.querySelector('[data-f="' + go.f + '"]') || r.querySelector("[data-f]"));
+      if (f) {
+        f.focus();
+        if (typedName && f.getAttribute("data-f") === "name") { f.value = typedName[0]; try { f.setSelectionRange(typedName[1], typedName[2]); } catch (x) { /* not a text field */ } }
+        else if (go.select && f.select) f.select();
+      }
+    }
+  }
+
+  window.DNFriends = {
+    show: function () { S.view = "menu"; S.typed = { name: "", code: "" }; draw(); load(); },
+    hide: leave,
+    render: function () { draw(); },
+    engine: function (s) { if (s !== "up") { S.sub = null; S.asking = false; S.list = null; S.busy = false; } else if (!$("place-friends").hidden) load(); }
+  };
+})();

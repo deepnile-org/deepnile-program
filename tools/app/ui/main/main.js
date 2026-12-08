@@ -36,6 +36,7 @@
     if (window.DNHelp && !$("place-help").hidden) DNHelp.render();
     if (window.DNModels && !$("place-models").hidden) DNModels.render();
     if (window.DNComputers && !$("place-computers").hidden) DNComputers.render();   /* section 132 */
+    if (window.DNFriends && !$("place-friends").hidden) DNFriends.render();   /* section 133 */
     if (window.DNGauge && !$("give").hidden) DNGauge.render();
     if (window.DNTalk) DNTalk.render();   /* section 53 */
     if (window.DNFrame) { DNFrame.sync(); DNFrame.barColour(); }
@@ -159,6 +160,9 @@
     if (window.DNTalk) { if (!$("place-talk").hidden) { if (talkWas) DNTalk.show(); } else if (!talkWas) DNTalk.hide(); }
     var wasHidden = $("place-settings").hidden;
     $("place-settings").hidden = !up || st.place !== "settings";
+    var frWas = $("place-friends").hidden;   /* section 133: its watch lives while the place shows */
+    $("place-friends").hidden = !up || st.place !== "friends";
+    if (window.DNFriends) { if (frWas && !$("place-friends").hidden) DNFriends.show(); else if (!frWas && $("place-friends").hidden) DNFriends.hide(); }
     var modelsWas = $("place-models").hidden;   /* section 49 */
     $("place-models").hidden = !up || st.place !== "models";
     if (modelsWas && !$("place-models").hidden && window.DNModels) DNModels.show();
@@ -173,7 +177,7 @@
     $("menu").querySelectorAll("[data-place]").forEach(function (b) { b.hidden = !up && b.getAttribute("data-place") !== "help"; });
     $("share-card").hidden = !up;
     $("title").textContent = st.place === "help" ? t("hp.t") : !up ? "" : st.place === "talk" ? (window.DNTalk ? DNTalk.title() : "") :
-      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : st.place === "computers" ? "dv.t" : "mn.settings");
+      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : st.place === "computers" ? "dv.t" : st.place === "friends" ? "fr.t" : "mn.settings");
     var reason = st.why && st.why.reason, paused = reason === "OWNER", working = !!(st.now && st.now.working);
     /* the sharing card at the list's foot */
     var dot = $("sc-dot"), btn = $("sc-toggle");
@@ -340,6 +344,7 @@
     if (window.DNHelp) DNHelp.engine();   /* Help open: checked again when the engine comes or goes */
     if (window.DNModels) DNModels.engine(s);
     if (window.DNComputers) DNComputers.engine(s);
+    if (window.DNFriends) DNFriends.engine(s);
     if (window.DNGauge) DNGauge.engine(s);
     if (window.DNTalk) DNTalk.engine(s);   /* section 53 */
   });

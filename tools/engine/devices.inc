@@ -48,6 +48,8 @@ static bool devs_file_keys(std::vector<string>& out) {
     return true;
 }
 
+static bool devs_any_key(const string& k) { for (auto& d : g_devs) if (d.key == k) return true; return false; }
+
 // a stat's parts (132.1): {"v":1,"parts":[{"model","held","of"}]}, at most 8 models and 512 bytes; anything else: null
 static string g_devs_stat, g_devs_stat_sent;   // this computer's own stat (JSON), and the one the node has
 static J devs_parts(const string& hexs) {

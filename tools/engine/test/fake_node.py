@@ -126,6 +126,10 @@ def serve(c):
                 with open(os.path.join(mark, f"node-ports-{pid}.txt"), "a", encoding="utf-8") as f:
                     f.write(json.dumps({"list": lst, "mono": mono()}) + "\n")
                 c.sendall(f"ok {0 if lst == '-' else len(lst.split(','))}\n".encode())
+        elif cmd.startswith(b"dir friend "):   # program-spec 133 (P135): directory-spec 3b.10's lines, as MARKDIR/friends.json scripts them
+            c.sendall(friend(cmd.decode("utf-8", "replace")).encode())
+        elif cmd.startswith(b"pake ") and cmd.split()[-2:] in ([b"friend", b"sign"], [b"cancel", b"friend"]):   # the friend's slot (3b.10)
+            c.sendall((frpake(cmd.decode("utf-8", "replace")) + "\n").encode())
         elif cmd.startswith(b"pake "):   # program-spec 92 (P83): link-pake-spec 12.2's lines, as MARKDIR/pake.json scripts them
             c.sendall((pake(cmd.decode("utf-8", "replace")) + "\n").encode())
         elif cmd.startswith(b"dir want ") or cmd.startswith(b"dir drop "):   # program-spec 72 (CS-E2): recorded, taken
@@ -190,6 +194,97 @@ def owner(line):
             say({"ev": "owner", "what": "devices"})
         return ans + "\n"
     return "bad: dir owner ...\n"
+
+
+def fr_script():
+    try:
+        with open(os.path.join(mark, "friends.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def fr_keep(sc):
+    fn = os.path.join(mark, "friends.json")
+    with open(fn + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(sc, f)
+    os.replace(fn + ".tmp", fn)
+
+
+def friend(line):
+    """`dir friend list|name|end|look` (directory-spec 3b.10; program-spec 133, P135). MARKDIR/friends.json: {"lines":
+    [FRIEND and FDEV lines], "raw": a whole answer instead, "name" and "end": their answers, "pake": the friend's slot
+    (frpake)}; no file: `bad: dir friend` (an older node). Each line taken is kept in MARKDIR/node-friend-<pid>.txt; a name
+    and an end that answer ok change the script's lines, as the real node's next answer would show them"""
+    with open(os.path.join(mark, f"node-friend-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+    if not os.path.exists(os.path.join(mark, "friends.json")):
+        return "bad: dir friend\n"
+    sc = fr_script()
+    w = line.split(" ")
+    what = w[2] if len(w) > 2 else ""
+    if what == "list":
+        if "raw" in sc:
+            return sc["raw"]
+        lines = sc.get("lines", [])
+        return "".join(x + "\n" for x in lines) + f"ok {len([x for x in lines if x.startswith('FRIEND ')])}\n"
+    if what == "look":
+        return "ok\n"
+    if what in ("name", "end") and len(w) >= 4:
+        ans = sc.get(what, "ok")
+        if ans == "ok":
+            out = []
+            for x in sc.get("lines", []):
+                t = x.split(" ")
+                if len(t) > 1 and t[1] == w[3]:
+                    if what == "end":
+                        if t[0] == "FDEV":
+                            continue
+                        t = ["state=ended" if y.startswith("state=") else y for y in t]
+                    elif len(w) >= 5 and t[0] == "FRIEND":
+                        t = ["name=" + w[4] if y.startswith("name=") else y for y in t]
+                out.append(" ".join(t))
+            sc["lines"] = out
+            fr_keep(sc)
+            say({"ev": "friend", "what": "ended" if what == "end" else "name"})
+        return ans + "\n"
+    return "bad: dir friend ...\n"
+
+
+FRPAKE = {"side": ""}
+FRPAKE_DEFAULT = {"show": {"answer": "code 517204963 life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]},
+                  "enter": {"answer": "ok", "events": [[0.1, {"state": "looking"}]]},
+                  "cancel": {"answer": "ok", "events": [[0.05, {"state": "failed", "why": "cancelled"}]]}}
+
+
+def frpake(line):
+    """the friend's slot (3b.10): `pake show NAME friend sign`, `pake enter CODE - - NAME friend sign`, `pake cancel friend`,
+    kept in MARKDIR/node-frpake-<pid>.txt and answered as friends.json's "pake" scripts it ({"show"|"enter"|"cancel":
+    {"answer", "events"}}). Its events carry "kind": "friend"; an event's "_lines": [lines] are added to the script's
+    lines first (the new friend, as the real node's next list would show him)"""
+    with open(os.path.join(mark, f"node-frpake-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+    words = line.split()
+    key = words[1] if len(words) > 1 else ""
+    if key in ("show", "enter"):
+        FRPAKE["side"] = "home" if key == "show" else "new"
+    step = fr_script().get("pake", {}).get(key, FRPAKE_DEFAULT.get(key, {"answer": "ok", "events": []}))
+    side = FRPAKE["side"]
+
+    def later():
+        for d, ev in step.get("events", []):
+            time.sleep(d)
+            ev = dict(ev)
+            add = ev.pop("_lines", None)
+            if add:
+                sc = fr_script()
+                sc["lines"] = sc.get("lines", []) + add
+                fr_keep(sc)
+            say(dict({"ev": "pake", "kind": "friend", "side": side}, **ev))
+            if add:
+                say({"ev": "friend", "what": "made"})
+    threading.Thread(target=later, daemon=True).start()
+    return step.get("answer", "ok")
 
 
 PAKE = {"side": ""}

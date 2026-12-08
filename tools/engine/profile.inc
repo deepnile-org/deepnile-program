@@ -186,23 +186,27 @@ static void friends_write() {
     }
     string had, own = want;
     bool read = dnos::read_file(friends_path(), had);
-    std::vector<string> others;
-    if (own.empty()) others.clear();
-    else if (!devs_file_keys(others) && read) {   // not known yet: the keys the file holds stay (DV-I5)
+    std::vector<string> others, fk;
+    bool dkn = devs_file_keys(others), fkn = frs_file_keys(fk);   // section 133.1 (P135): then every mutual friend's devices
+    auto has = [&](const string& k) { for (auto& x : others) if (x == k) return true; return false; };
+    if (own.empty() || devs_removed_now()) others.clear();   // a removed computer trusts its own key alone
+    else for (auto& k : fk) if (!has(k) && k + "\n" != own && others.size() < 600) others.push_back(k);
+    if (!own.empty() && !devs_removed_now() && !(dkn && fkn) && read) {   // a list not known yet: the keys the file holds stay (DV-I5, FRD-I5)
         size_t i = 0;
         while (i < had.size()) {
             size_t e = had.find('\n', i); if (e == string::npos) e = had.size();
             string k = had.substr(i, e - i); i = e + 1;
             while (!k.empty() && (k.back() == '\r' || k.back() == ' ')) k.pop_back();
             bool hex64 = k.size() == 64; for (char ch : k) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) hex64 = false;
-            if (hex64 && k + "\n" != own && others.size() < 64) others.push_back(k);
+            // the computers unknown: every key stays; the friends alone unknown: a key that is no computer of the owner's may be a friend's
+            if (hex64 && k + "\n" != own && !has(k) && (!dkn || !devs_any_key(k)) && others.size() < 600) others.push_back(k);
         }
     }
     for (auto& k : others) want += k + "\n";
     g_friends_others = (int)others.size();   // part 2b: {open}'s wider rule
     if (read && had == want) return;
     if (!write_atomic(friends_path(), want)) { LOG.line("FRIENDS", "the friends file could not be written"); return; }
-    LOG.line("FRIENDS", "the friends file written: " + std::to_string(want.size() / 65) + " key(s), this device's" + (want.empty() ? " (none: no device key)" : g_friends_others ? " first, then its owner's other computers'" : ""));
+    LOG.line("FRIENDS", "the friends file written: " + std::to_string(want.size() / 65) + " key(s), this device's" + (want.empty() ? " (none: no device key)" : g_friends_others ? " first, then its owner's other computers' and his friends' computers'" : ""));
 }
 
 // ---- mt-node (role node): its values at each start (4.2)
@@ -464,7 +468,8 @@ static void net_event(Child& c, const string& line) {
     J before = net_obj();
     if (ev == "start") { ev_version(c, e); return; }
     if (ev == "stop") { c.stop_why = e.str("why"); c.stop_which = e.str("which"); return; }   // section 69 (NS-E1): v9.6s, before its exit 4
-    if (ev == "pake") { pair_event(e); return; }   // section 92 (P83): link-pake-spec 12.3
+    if (ev == "pake") { if (e.str("kind") == "friend") frs_event(e); else pair_event(e); return; }   // section 92 (P83): link-pake-spec 12.3; the friend's run apart (133.1, FRD-I6)
+    if (ev == "friend") { g_frs_want = true; return; }   // section 133.1 (P135): directory-spec 3b.10's event
     if (ev == "partner") {
         J ps = g_net.get("partners") ? *g_net.get("partners") : J::obj();
         J p = J::obj(); p.set("state", e.str("state")); p.set("via", e.str("via"));

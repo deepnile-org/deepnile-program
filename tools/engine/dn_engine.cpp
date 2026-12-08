@@ -42,7 +42,7 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.92";
+static const char* VERSION = "0.1.93";
 static const char* ROUND = "P129";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
@@ -1465,6 +1465,10 @@ static uint64_t now_ms() { return (uint64_t)(unix_now() * 1000.0); }
 static bool g_devs_want = false;                        // section 132 (P134): the node's list asked again (devices.inc)
 static bool g_node_open_given = false;                  // section 132.1: the {open} the running node was started with
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
+static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
+static bool g_frs_want = false;                         // section 133 (P135): the node's list of friends asked again (friends.inc)
+static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
+static void frs_event(const J& e);                      // friends.inc: a `pake` event of the friend's run
 #include "profile.inc"  // the children from the release profile (section 52)
 static bool history_key(unsigned char out[32]);   // below (section 34)
 static string hist_keep(const unsigned char k[32]);   // below (section 94.3)
@@ -1832,6 +1836,7 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 
 #include "ask.inc"      // asking: the engine's client of head-serve (section 52, part 3)
 #include "devices.inc"  // My computers: the list, a rename, a removal (section 132, P134)
+#include "friends.inc"  // Friends: the list, the invite, an ending (section 133, P135)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
 
@@ -1846,7 +1851,8 @@ static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "pre
                             "model.list", "model.fetch", "model.pause", "model.resume", "model.peer_yes", "model.remove", "model.watch", "model.assemble", "model.plan", "model.check",
                             "advice.get", "advice.decline",
                             "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get",
-                            "device.list", "device.rename", "device.remove"};
+                            "device.list", "device.rename", "device.remove",
+                            "friend.list", "friend.invite", "friend.invite.cancel", "friend.accept", "friend.rename", "friend.remove"};
 static void request_stop(const string& why);
 
 static J tail_lines(int n) {
@@ -2216,6 +2222,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (op == "id.get") { joined_refresh(); c->reply(id, id_obj()); return; }   // 94.4: read again, so an edited .owner is seen
     if (pair_op(c, id, op, a, g)) return;              // section 92 (P83)
     if (devs_op(c, id, op, a, g)) return;              // section 132 (P134)
+    if (frs_op(c, id, op, a, g)) return;               // section 133 (P135)
     if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
         if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
         unsigned char os[32];
@@ -2789,6 +2796,7 @@ int main(int argc, char** argv) {
             pair_look();      // section 92 (P83): a pairing's node gone, its backstop, confirm's status
             leave_look();     // section 96.4 (P86): a join instead's move, 150 ms of it a turn
             devs_look();      // section 132 (P134): the owner's computers, as the node knows them
+            frs_look();       // section 133 (P135): his friends, and the friend's code
             g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
         }
         devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers

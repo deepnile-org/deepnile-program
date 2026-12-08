@@ -172,6 +172,14 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .dv-edit .dn-field { flex: 1 1 200px; max-width: 340px; }
 .dv-look, .dv-line { font-size: var(--fs-control); color: var(--text-2); padding-block-start: 14px; }
 #dv-gone b { font-size: var(--fs-body); }
+/* Friends (docs/program-spec.md 133): the rows are My computers' rows; the head's sentence and the card's fields */
+.fr-head { display: grid; gap: var(--sp-2); }
+.fr-what { font-size: 15px; font-weight: 600; }
+.fr-head .fr-priv { padding-block-start: 0; }
+.fr-card { display: grid; gap: var(--sp-3); justify-items: start; }
+.fr-card .pr-field { width: 100%; }
+.fr-card .pr-field .dn-field:not(.dn-code-in) { max-width: 340px; }
+.fr-none { padding-block-start: 0; }
 .mo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mo-head b { font-size: 17px; font-weight: 700; }
 .mo-head dn-icon { color: var(--text-2); }

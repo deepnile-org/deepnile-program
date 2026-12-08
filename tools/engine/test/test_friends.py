@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Friends, the engine's half (docs/program-spec.md 133, round P135): FD1-FD10 with test_profile's engine and
+fake_node.py's `dir friend` lines and friend's `pake` slot (directory-spec 3b.10), scripted by MARKDIR/friends.json.
+Every key, name and code here is the suite's own.
+
+    python tools/engine/test/test_friends.py [FD1 ...]
+"""
+import glob
+import hashlib
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engtest import report, run, wait_for  # noqa: E402
+from histseal_ref import ed_pub  # noqa: E402
+import test_devices as TD  # noqa: E402
+from test_devices import NEWK, SELF, dev, friends, q  # noqa: E402
+from test_pair import err, home_keys, keyfile, new_keys, owner_text, up  # noqa: E402
+
+
+def key(s):
+    return ed_pub(hashlib.sha256(s.encode()).digest()).hex()
+
+
+FA, FB, FC = key("P135 friend A's owner"), key("P135 friend B's owner"), key("P135 friend C's owner")
+A1, A2, A3 = key("P135 A's first"), key("P135 A's second"), key("P135 A's third")
+B1 = key("P135 B's first")
+C1 = key("P135 C's first")
+A_NAME, B_NAME, C_NAME = "Karim كريم", "Dana", "Noor at work"
+CODE = "517204963"   # the fake node's own friend's code
+
+
+def fr(k, state="mutual", made=1765100000, ndev=1, up_=0, seen=-1, name=""):
+    return f"FRIEND {k} state={state} made={made} ended=0 ndev={ndev} up={up_} seen={seen} name={q(name)}"
+
+
+def fdev(k, d):
+    return f"FDEV {k} {d}"
+
+
+TWO = [fr(FA, made=1765100000, ndev=3, up_=2, seen=0, name=A_NAME), fdev(FA, A1), fdev(FA, A2), fdev(FA, A3),
+       fr(FB, state="unconfirmed", made=1765200000, ndev=1, name=B_NAME), fdev(FB, B1)]
+
+
+def frscript(e, **sc):
+    fn = os.path.join(e.marks, "friends.json")
+    with open(fn + ".w", "w", encoding="utf-8") as f:
+        json.dump(sc, f)
+    os.replace(fn + ".w", fn)
+
+
+def taken(e, what="friend"):
+    out = []
+    for fn in sorted(glob.glob(os.path.join(e.marks, f"node-{what}-*.txt"))):
+        with open(fn, encoding="utf-8") as f:
+            out += [json.loads(x)["line"] for x in f if x.strip()]
+    return out
+
+
+def lst(c):
+    return c.call("friend.list").get("r") or {}
+
+
+def known(c, n=None, timeout=10):
+    out = {}
+
+    def ok():
+        out.clear()
+        out.update(lst(c))
+        return out.get("known") and (n is None or len(out.get("friends", [])) == n)
+    wait_for(ok, timeout)
+    return dict(out)
+
+
+def home(lines=None, script=True, **sc):
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0)])
+        if script:
+            frscript(e, lines=lines or [], **sc)
+    return up(True, pre)
+
+
+def joined(lines):
+    def pre(e):
+        new_keys(e)
+        keyfile(e, "device.key.owner", owner_text().encode())
+        TD.script(e, lines=[dev(SELF, "Home", "Windows 11", home=1, since=1765000000), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0, since=1765000200)])
+        frscript(e, lines=lines)
+    return up(False, pre)
+
+
+def invite(c):
+    return lst(c).get("invite")
+
+
+def fd1():
+    e, c, ok_up = home()
+    try:
+        r = known(c, 0)
+        asked = "dir friend list" in taken(e)
+        looked = wait_for(lambda: "dir friend look" in taken(e), 10)
+        ok = ok_up and r.get("known") is True and r.get("home") is True and r.get("friends") == [] and r.get("invite") is None and asked and bool(looked)
+        report("FD1", ok, f"up {ok_up}; known {r.get('known')}, home {r.get('home')}, no friends {r.get('friends') == []}, no invite {r.get('invite') is None}; "
+               f"the node was asked {asked}; look sent while the list is watched {bool(looked)}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd2():
+    e, c, ok_up = home(TWO)
+    try:
+        r = known(c, 2)
+        fs = r.get("friends") or []
+        want = [{"id": FB[:16], "name": B_NAME, "state": "waiting", "devices": 1, "on": 0, "since": 1765200000, "seen": None},
+                {"id": FA[:16], "name": A_NAME, "state": "mutual", "devices": 3, "on": 2, "since": 1765100000, "seen": 0}]
+        file_ok = wait_for(lambda: friends(e) == [SELF, A1, A2, A3], 10)
+        whole = any(k in json.dumps(r) for k in (FA, FB, A1, B1))
+        ok = ok_up and fs == want and bool(file_ok) and not whole
+        report("FD2", ok, f"up {ok_up}; the two friends, the newer first, each field {fs == want}; the friends file: this key, then the mutual friend's three, none of the waiting one's {bool(file_ok)} "
+               f"({len(friends(e) or [])} keys); a whole key in the answer {whole}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd3():
+    show = {"answer": f"code {CODE} life 86400",
+            "events": [[0.1, {"state": "showing", "tries_left": 5}], [1.2, {"state": "showing", "tries_left": 4}],
+                       [1.2, {"state": "done", "friend": FC, "_lines": [fr(FC, made=1765300000, ndev=1, up_=1, seen=0), fdev(FC, C1)]}]]}
+    e, c, ok_up = home([], pake={"show": show})
+    try:
+        known(c, 0)
+        empty = err(c.call("friend.invite", {"name": "  "}))
+        r = c.call("friend.invite", {"name": " " + C_NAME + " "})
+        line = (taken(e, "frpake") or [""])[-1].split(" ")
+        i1 = invite(c) or {}
+        busy = err(c.call("friend.invite", {"name": "Another"}))
+        four = wait_for(lambda: (invite(c) or {}).get("tries_left") == 4, 6)
+        done = wait_for(lambda: (invite(c) or {}).get("state") == "done", 8)
+        named = wait_for(lambda: next((x for x in taken(e) if x.startswith("dir friend name " + FC + " ")), None), 8) or ""
+        row = wait_for(lambda: next((f for f in lst(c).get("friends", []) if f.get("id") == FC[:16] and f.get("name") == C_NAME), None), 10) or {}
+        file_ok = wait_for(lambda: friends(e) == [SELF, C1], 10)
+        rr = r.get("r") or {}
+        ok = (ok_up and empty == ("bad_request", "name") and r.get("ok") and rr.get("code") == CODE and rr.get("life_s") == 86400 and rr.get("link") is None
+              and len(line) == 5 and line[:2] == ["pake", "show"] and line[2].startswith("fr-") and line[3:] == ["friend", "sign"]
+              and i1.get("state") == "showing" and i1.get("code") == CODE and i1.get("name") == C_NAME and 86000 < i1.get("life_s", 0) <= 86400
+              and busy == ("busy", "inviting") and bool(four) and bool(done) and named == f"dir friend name {FC} {q(C_NAME)}"
+              and row.get("state") == "mutual" and row.get("on") == 1 and bool(file_ok))
+        report("FD3", ok, f"an empty name {empty}; the invite's answer holds the code and 24 hours {rr.get('code') == CODE}/{rr.get('life_s')}, no link {rr.get('link') is None}; the node's line "
+               f"{[x if not x.startswith('fr-') else 'fr-…' for x in line]}; the watch says showing with the name {i1.get('state')}/{i1.get('name') == C_NAME}; a second invite {busy}; "
+               f"a wrong try shows 4 left {bool(four)}; done {bool(done)}; the typed name given to the node for his key {named == f'dir friend name {FC} {q(C_NAME)}'}; "
+               f"the list holds him, mutual, one on {row.get('state')}/{row.get('on')}; his device in the friends file {bool(file_ok)}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd4():
+    enter = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.8, {"state": "failed", "why": "clocks apart"}]]}
+    e, c, ok_up = home([], pake={"enter": enter})
+    try:
+        known(c, 0)
+        bad = [err(c.call("friend.accept", {"code": x, "name": "N"})) for x in ("12345678", "1234567890", "12345678a", "")]
+        n0 = len(taken(e, "frpake"))
+        noname = err(c.call("friend.accept", {"code": "123456789", "name": ""}))
+        r = c.call("friend.accept", {"code": "123456789", "name": A_NAME})
+        line = (taken(e, "frpake") or [""])[-1].split(" ")
+        joining = wait_for(lambda: (invite(c) or {}).get("state") == "joining", 4)
+        failed = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+        i = invite(c) or {}
+        again = c.call("friend.accept", {"code": "123456789", "name": A_NAME})   # a new run after a failure
+        ok = (ok_up and all(x == ("bad_request", "code") for x in bad) and noname == ("bad_request", "name") and n0 == 0 and r.get("ok")
+              and len(line) == 8 and line[:5] == ["pake", "enter", "123456789", "-", "-"] and line[5].startswith("fr-") and line[6:] == ["friend", "sign"]
+              and bool(joining) and bool(failed) and i.get("why") == "clock" and i.get("name") == A_NAME and "code" not in i and again.get("ok"))
+        report("FD4", ok, f"malformed codes refused before the node {bad} (lines sent: {n0}); no name {noname}; accept ok {r.get('ok')}; the node got the nine digits with no name of this computer "
+               f"{line[:5] == ['pake', 'enter', '123456789', '-', '-']}; joining {bool(joining)}; then failed with why {i.get('why')!r}; no code in the watch's object {'code' not in i}; a new run after it {again.get('ok')}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd5():
+    e, c, ok_up = home([])
+    try:
+        known(c, 0)
+        idle = c.call("friend.invite.cancel")
+        c.call("friend.invite", {"name": A_NAME})
+        showing = (invite(c) or {}).get("state") == "showing"
+        r = c.call("friend.invite.cancel")
+        sent = "pake cancel friend" in taken(e, "frpake")
+        gone = wait_for(lambda: invite(c) is None, 4)
+        wait_for(lambda: False, 0.5)   # the node's own `failed cancelled` comes after: it must start nothing
+        still = invite(c) is None
+        r2 = c.call("friend.invite", {"name": A_NAME})
+        ok = ok_up and idle.get("ok") and showing and r.get("ok") and sent and bool(gone) and still and r2.get("ok")
+        report("FD5", ok, f"a cancel with no run {idle.get('ok')}; showing {showing}; cancel ok {r.get('ok')}, the node told {sent}; the invite gone {bool(gone)} and still gone after the node's own word {still}; "
+               f"a new invite after it {r2.get('ok')}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd6():
+    e, c, ok_up = home(TWO)
+    try:
+        known(c, 2)
+        wait_for(lambda: friends(e) == [SELF, A1, A2, A3], 10)
+        new = "Karim's home"
+        r = c.call("friend.rename", {"id": FA[:16], "name": new})
+        got = next((x for x in taken(e) if x.startswith("dir friend name ")), "")
+        shown = wait_for(lambda: any(f.get("id") == FA[:16] and f.get("name") == new for f in lst(c).get("friends", [])), 10)
+        unknown = (c.call("friend.rename", {"id": "00" * 8, "name": "x"}).get("err") or {}).get("code")
+        empty = err(c.call("friend.rename", {"id": FA[:16], "name": " "}))
+        rm = c.call("friend.remove", {"id": FA[:16]})
+        at_answer = friends(e)
+        ended = next((x for x in taken(e) if x.startswith("dir friend end ")), "")
+        out = wait_for(lambda: all(f.get("id") != FA[:16] for f in lst(c).get("friends", [{"id": FA[:16]}])), 10)
+        again = (c.call("friend.remove", {"id": FA[:16]}).get("err") or {}).get("code")
+        frscript(e, lines=[x for x in TWO if FB in x], end="err no")
+        refused = (c.call("friend.remove", {"id": FB[:16]}).get("err") or {}).get("code")
+        ok = (ok_up and r.get("ok") and got == f"dir friend name {FA} {q(new)}" and bool(shown) and unknown == "not_found" and empty == ("bad_request", "name")
+              and rm.get("ok") and at_answer == [SELF] and ended == "dir friend end " + FA and bool(out) and again == "not_found" and refused == "not_ready")
+        report("FD6", ok, f"rename ok {r.get('ok')}, the node's line {got == f'dir friend name {FA} {q(new)}'}, shown {bool(shown)}; an unknown id {unknown}; an empty name {empty}; "
+               f"remove ok {rm.get('ok')}: his three keys out of the friends file when the answer came {at_answer == [SELF]}, the node's line {ended == 'dir friend end ' + FA}, "
+               f"gone from the list {bool(out)}; again {again}; the node's refusal {refused}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd7():
+    e, c, ok_up = joined(TWO)
+    try:
+        r = known(c, 2)
+        file_ok = wait_for(lambda: sorted(friends(e) or [])[0:0] == [] and set(friends(e) or []) == {NEWK, SELF, A1, A2, A3}, 10)
+        ops = {"friend.invite": {"name": "x"}, "friend.accept": {"code": "123456789", "name": "x"}, "friend.invite.cancel": {},
+               "friend.rename": {"id": FA[:16], "name": "x"}, "friend.remove": {"id": FA[:16]}}
+        got = {op: err(c.call(op, a)) for op, a in ops.items()}
+        sent = [x for x in taken(e) if not x.startswith("dir friend list") and not x.startswith("dir friend look")] + taken(e, "frpake")
+        ok = (ok_up and r.get("home") is False and len(r.get("friends", [])) == 2 and r.get("invite") is None and bool(file_ok)
+              and all(v == ("not_available", "not_home") for v in got.values()) and not sent)
+        report("FD7", ok, f"a joined computer: home {r.get('home')}, the two friends listed, no invite {r.get('invite') is None}; its friends file holds its owner's home and the mutual friend's three "
+               f"{bool(file_ok)}; every changing op {sorted(set(got.values()))}; a changing line sent to the node: {len(sent)}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd8():
+    out = []
+    # an older node: no friends.json, `bad:` to the list
+    e, c, ok_up = home(script=False)
+    try:
+        wait_for(lambda: "dir friend list" in taken(e), 10)
+        wait_for(lambda: False, 0.6)
+        r = lst(c)
+        said = e.log().count("the node's list of friends was not read")
+        out.append(("an older node", ok_up and r.get("known") is False and r.get("friends") == [] and said == 1, f"known {r.get('known')}, said in the log {said} time(s)"))
+        c.close()
+    finally:
+        e.close()
+    # a bad line among good ones, and a cut answer after a good list
+    e, c, ok_up = home([fr(FA, ndev=1, name=A_NAME), fdev(FA, A1), "FRIEND nothex state=mutual made=1 ended=0 ndev=1 up=0 seen=-1 name=-", fr(FB, state="odd", name=B_NAME)])
+    try:
+        r = known(c, 1)
+        one = [f.get("id") for f in r.get("friends", [])] == [FA[:16]]
+        frscript(e, raw=fr(FB, name=B_NAME) + "\n")   # no `ok N`: cut
+        c.call("friend.rename", {"id": FA[:16], "name": "z"})   # asks the node again (the name's answer is the default ok)
+        wait_for(lambda: False, 0.8)
+        kept = [f.get("id") for f in lst(c).get("friends", [])] == [FA[:16]]
+        out.append(("a bad line, a cut answer", ok_up and one and kept, f"the good friend alone {one}; the last good list kept after a cut answer {kept}"))
+        c.close()
+    finally:
+        e.close()
+    # the node down: the friends file's keys stay
+    def pre(e):
+        home_keys(e)
+        os.makedirs(os.path.join(e.data, "keys"), exist_ok=True)
+        with open(os.path.join(e.data, "keys", "friends.txt"), "w", encoding="ascii", newline="\n") as f:
+            f.write(SELF + "\n" + A1 + "\n")
+    e, c, ok_up = up(True, pre)   # no devices.json and no friends.json: both lists unknown (`ok 0` for devices: known)
+    try:
+        wait_for(lambda: False, 1.0)
+        kept = friends(e)
+        out.append(("lists not known", ok_up and kept == [SELF, A1], f"a friend's key the file held before stays while the friends' list is unknown {kept == [SELF, A1]}"))
+        c.close()
+    finally:
+        e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD8", not bad, "; ".join(f"{n} {'ok' if ok else 'NO'} ({d})" for n, ok, d in out))
+
+
+def fd9():
+    show = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}], [1.0, {"state": "showing", "tries_left": 3}]]}
+    e, c, ok_up = home([], pake={"show": show})
+    try:
+        known(c, 0)
+        p = c.call("device.pair.new")
+        f = c.call("friend.invite", {"name": A_NAME})
+        pc, fc = (p.get("r") or {}).get("code"), (f.get("r") or {}).get("code")
+        three = wait_for(lambda: (invite(c) or {}).get("tries_left") == 3, 6)
+        pg = c.call("device.pair.get").get("r") or {}
+        c.call("friend.invite.cancel")
+        wait_for(lambda: False, 0.6)
+        pg2 = c.call("device.pair.get").get("r") or {}
+        c.call("device.pair.cancel")
+        wait_for(lambda: (c.call("device.pair.get").get("r") or {}).get("state") in ("failed", "idle"), 5)
+        f2 = c.call("friend.invite", {"name": A_NAME})
+        i2 = invite(c) or {}
+        log = e.log()
+        ok = (ok_up and p.get("ok") and f.get("ok") and pc and fc == CODE and pc != fc and bool(three) and pg.get("state") == "showing" and pg.get("tries_left") == 5
+              and pg.get("code") == pc and pg2.get("state") == "showing" and f2.get("ok") and i2.get("state") == "showing" and "of no pairing of ours" not in log)
+        report("FD9", ok, f"a pairing code and a friend's code at once {p.get('ok')}/{f.get('ok')}, two codes {bool(pc) and pc != fc}; the friend's wrong tries reach the friend's run {bool(three)} and "
+               f"not the pairing (its tries {pg.get('tries_left')}, still {pg.get('state')}); the friend's cancel leaves the pairing {pg2.get('state')}; the pairing's cancel leaves a new friend's run "
+               f"{i2.get('state')}; no event went astray {'of no pairing of ours' not in log}")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd10():
+    show = {"answer": f"code {CODE} life 86400",
+            "events": [[0.1, {"state": "showing", "tries_left": 5}], [0.6, {"state": "done", "friend": FC, "_lines": [fr(FC, ndev=1), fdev(FC, C1)]}]]}
+    e, c, ok_up = home(TWO, pake={"show": show})
+    try:
+        known(c, 2)
+        c.call("friend.invite", {"name": C_NAME})
+        wait_for(lambda: (invite(c) or {}).get("state") == "done", 6)
+        c.call("friend.accept", {"code": "246813579", "name": "Typed name"})
+        c.call("friend.rename", {"id": FA[:16], "name": "Renamed friend"})
+        c.call("friend.remove", {"id": FA[:16]})
+        wait_for(lambda: False, 0.6)
+        log = e.log()
+        d = c.call("diag.make")
+        text = log + json.dumps(d, ensure_ascii=False)
+        leaks = [n for n, v in (("an owner key", FA), ("an owner key", FC), ("a device key", A1), ("a device key", C1), ("a key's first 16", FA[:16]), ("a name", A_NAME), ("a name", C_NAME),
+                                ("an encoded name", q(A_NAME)), ("the new name", "Renamed friend"), ("the typed name", "Typed name"), ("the shown code", CODE), ("the typed code", "246813579")) if v in text]
+        ok = ok_up and not leaks and "FRIENDS" in log
+        report("FD10", ok, f"the log and the diagnostics file after a list, an invite that ended in a friend, an accept, a rename and a remove: {leaks or 'no key, no name and no code'} (FRD-I4); "
+               f"the log's own lines there {'FRIENDS' in log}")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10}
+
+if __name__ == "__main__":
+    sys.exit(run(TESTS, sys.argv))

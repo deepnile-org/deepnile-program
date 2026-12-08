@@ -12329,3 +12329,128 @@ the others' count crosses 0 and the wanted value differs from the one the runnin
 test_profile 43 of 43, test_identity 11 of 11. The window: MW26-MW32 7 of 7 (MW28 mended by its driver: the screen
 reader's line is said a moment after the draw). All against the fake node: the real node is mt-node v9.8m (directory-spec
 3b.9), and the run on two real computers is owed.
+
+## 133. Friends: the invite, the list, an ending (round P135; design spec 9b2; the network's directory-spec 3b.10, mt-node v9.8n; the founder's «اعمل دول» of 8 Dec; written 8 Dec before its code)
+The place "Friends" of design spec 9b2 and section 4's `friend.*` ops (10.7). The network's half is directory-spec
+3b.10: a friendship both owner keys sign inside a friend's pairing, each friend's device list, the owner's own name for
+him, an ending that arrives. This section is the engine's use of it and the screen. Like section 132, the engine holds
+nothing of it on disk: the node's answer is the one source.
+
+### 133.1 What the engine reads and writes
+- **The list:** `dir friend list` (3b.10's control line), kept in memory (`g_frs`). Asked when the node comes up, at each
+  `friend` event, and every 60 s while a page watches; one ask at a time on the supervisor's turn, 2 s at most; an answer
+  of another form (an older node's `bad:`) leaves the last one and is said once in the log, with no key and no name.
+- **The friends file (section 52 part 1c; open item B.52 (h)'s friends' half):** after this device's key and its owner's
+  other computers (132.1), the device keys of every `mutual` friend (`FDEV` lines), 512 keys at most in all. A friend
+  that is ended or unconfirmed gives none. Before the node's first answer of a run the file's keys stay (DV-I5 holds for
+  friends' keys too). `g_friends_others` counts them all, so `{open}` follows as 132.1 says.
+- **Looking:** while a page watches, `dir friend look` at the watch's start and every 100 s.
+- **The invite's run** is the node's friend slot (3b.10: one pairing code and one friend's code at a time), a state of
+  its own in the engine (`g_fr`), apart from section 92's pairing: `idle`, `showing` (this home shows a code), `joining`
+  (this home typed a friend's code), `done`, `failed`. The node's `pake` events with `"kind":"friend"` go to it and to
+  nothing else; section 92's run never sees them.
+- **The name:** the owner's name for a friend is typed at the invite or at the accept and held in memory with the run;
+  at the run's `done` (the event carries the friend's owner key) the engine sends `dir friend name <key> <name>` once.
+  If the engine stops between the two, the friend is listed without a name and the page asks for one (133.3).
+- **The code** lives in `g_fr.code` while showing, and in `friend.invite`'s answer and `friend.list`'s `invite` alone:
+  never in a log, an event of another kind, a file or a report (DP-I1's rule for this code).
+
+### 133.2 The ops
+- **`friend.list {}`** -> `{"known":bool,"home":bool,"friends":[{"id","name","state","devices","on","since","seen"}],
+  "invite":null|{...}}`, and its request id becomes a watch (the event `friend.list`, the same object, at each change).
+  - `id`: the first 16 hexadecimal characters of the friend's owner key; a whole key reaches no page (P-I28).
+  - `state`: `mutual`, or `waiting` (3b.10's unconfirmed: he has not finished accepting). An ended friendship is not
+    listed. `devices`: his computers (`ndev`); `on`: how many this computer saw on (`up`); `since`: the FRIEND's `made`;
+    `seen`: seconds since any of his was last on, or null.
+  - `invite` (the home only): `{"state":"showing","code","life_s","tries_left","name"}` while this home shows a code;
+    `{"state":"joining","name"}` while it enters a friend's; `{"state":"done","name"}` or `{"state":"failed","why","name"}`
+    after a run, until the next run or `friend.invite.cancel`.
+  - The order: by `since`, newest first. With no owner: `not_ready`, `{"for":"id.owner.new"}`.
+- **`friend.invite {"name"}`** (the home only; else `not_available` `{"why":"not_home"}`): the name fitted (valid UTF-8, no
+  control byte, at most 64 bytes; empty: `bad_request` "name"); a run that lives: `busy` `{"why":"inviting"}`; 256 friends:
+  `not_available` `{"why":"full"}`. `pake show <local name> friend sign`. -> `{"code","life_s","link":null}` (the invite
+  link of 10.7 is not built: named).
+- **`friend.accept {"code","name"}`** (the home only): exactly nine ASCII digits (the page drops spaces and marks and turns
+  Arabic-Indic and Persian digits before it asks; anything else: `bad_request`); `pake enter <code> - - <local name> friend sign`. -> `{}` when the node took the line; the
+  run's end comes by the watch.
+- **`friend.invite.cancel {}`**: `pake cancel friend` when a run lives; the invite's object becomes null. -> `{}`.
+- **`friend.rename {"id","name"}`** (the home only): `dir friend name`. **`friend.remove {"id"}`** (the home only):
+  `dir friend end`; the friends file is written without his keys before the op is answered (FRD-I2). An unknown id:
+  `not_found`. The node down or not `ok`: `not_ready` `err.f01`, nothing changed.
+
+### 133.3 The place in the window
+The menu's second row, "Friends" (the kit's `friends` icon), after My computers. As 9b2 draws it:
+- **The head:** one sentence: "A friend's computers and yours work on each other's questions, free both ways. Neither
+  pays and neither earns." and one line: "Neither of you sees the other's address or key."
+- **A row a friend:** the owner's name for the friend ("Friend" when none, with "Give this friend a name" as the
+  pencil's words); "Friends since <day>"; "N of M computers on" (M = 1: "Their computer is on" / "Their computer is
+  off"; none on: "No computer on now"); for `waiting`: "Waiting for them to finish accepting." The page's words name
+  no gender in English. A pencil renames, as 132.3's. "End" (the home only) asks first, in a card in the row's
+  place: "End the friendship with <name>? Your computers and theirs stop answering for each other at once." with
+  "Keep it" (focused) and "End it".
+- **Invite a friend** (the home only), a card under the list with two ways in:
+  - "Invite a friend": a field for the owner's name for him and "Get a code"; then the code in three groups (`dn-code`),
+    "Copy", "Send this code to <name>. It works once, for 24 hours." and the tries left when one was wrong; "Cancel the code".
+    When he has typed it: "<name> is now your friend." and the row appears.
+  - "I have a code": the code's field (section 95's field: nine digits, grouped as typed) and the name's field, "Accept";
+    then "Joining…", then the same last line, or the failure's words with "Try again".
+- **On a joined computer:** the list as it is, no pencil, no End, no invite; one line: "To invite a friend or end a
+  friendship, use the computer that approves your new ones." (no name: the list of section 132 may not be in yet).
+  Before the first run is agreed: "Friends appear here after the first run." alone.
+- No friends and no run: the head, the invite card, and "No friends yet." in the list's place.
+- Both languages and both looks; the keyboard reaches every control; a screen reader hears each row as one sentence.
+
+### 133.4 Failure cases
+| case | what the engine does | what the person sees |
+|---|---|---|
+| the node is down or starting | `known` false; ops `not_ready` f01 | "No friends yet" is not said; F01's card |
+| the node is older than v9.8n (`bad:`) | `known` false, said once in the log | the place without a list; the invite refuses with F01 |
+| a line whose key is not 64 hex, or more than 256 friends | the line skipped; the first 256 taken | the rest |
+| the code is wrong (his side): a try spent | `invite.tries_left` falls | "A wrong code was tried. N tries left." |
+| the code ran out, or five wrong tries | `failed`, why `timeout` or `tries` | "The code ran out. Get a new one." / "Too many wrong tries. Get a new one." |
+| he typed his own code, or it was this owner's own | `failed` "own" | "That code is from one of your own computers." |
+| the two clocks are more than ten minutes apart | `failed` "clock" | "The two computers' clocks disagree. Set the time on both and try again." |
+| no answer in the step, or the node stopped | `failed` "no_answer" / "node_gone" | "It didn't finish. Try again with a new code." |
+| a pairing code (section 92) runs at the same time | both run (FRC-I7) | each card its own |
+| rename or remove on a joined computer | `not_available` not_home | the line naming the home |
+| the engine stopped between `done` and the name | the friend has no name | "Friend", and the pencil says "Name him" |
+| the friends file cannot be written | said in the log; the op still answers | nothing (the next write tries again) |
+
+### 133.5 Invariants
+- **FRD-I1** the list shows only what the node's signed messages say; the engine adds no friend of its own.
+- **FRD-I2** an ended friend's device keys are out of the friends file before `friend.remove` is answered.
+- **FRD-I3** invite, accept, rename and remove are taken only on the home.
+- **FRD-I4** no owner key, device key, name or code of this section is written to the log, a report or the diagnostics
+  file; a whole key reaches no page.
+- **FRD-I5** the friends file never loses a key because the node has not answered yet (DV-I5's rule).
+- **FRD-I6** the friend's run and section 92's pairing never take each other's events or states.
+- **FRD-I7** every ending is a person's press in the page, after the card's second press.
+
+### 133.6 Tests
+The engine's suite `test_friends.py` against the fake node (its new words `dir friend list|name|end|look`, and
+`pake show|enter|cancel ... friend`, scripted by MARKDIR/friends.json):
+**FD1** no friends: `known`, an empty list, `invite` null; **FD2** two friends (one `mutual` with three devices, two on;
+one `waiting`): the fields, the order; the friends file holds this key, then the mutual friend's three, none of the
+waiting one's; **FD3** `friend.invite`: the node got `pake show ... friend sign`, the answer holds the code, the watch
+shows `showing` with the name; a second invite `busy`; a wrong try lowers `tries_left`; `done` with a key: `dir friend
+name` sent with the typed name, the list holds him; **FD4** `friend.accept`: the node got the nine digits with `- -`; a
+malformed code refused before the node; `failed` whys reach the watch; **FD5** `friend.invite.cancel`; **FD6**
+`friend.rename` and `friend.remove`: the node's lines; his keys out of the file when the answer comes; unknown ids;
+**FD7** a joined computer: the list, every changing op refused; **FD8** the node down, an old node (`bad:`), a bad line:
+133.4; **FD9** a pairing of section 92 and a friend's run at once: each sees its own events only (FRD-I6); **FD10** the
+log, the diagnostics file and a report after FD1-FD9 hold no key, no name and no code (FRD-I4).
+The window's suite `tools/app/test/test_friends_ui.py`: **MW33** the menu's second row and the place, empty; **MW34** the
+rows and their sentences in both languages; **MW35** the invite: name, code, copy, the friend arriving; **MW36** "I have
+a code": the field, Accept, a failure's words, then success; **MW37** End's card, "Keep it" first; **MW38** a joined
+computer. MW1's list of places gains `friends`.
+
+### 133.8 The result (8 Dec)
+Against the fake node, with the engine 0.1.93: FD1-FD10 10 of 10 at the first run; MW33-MW38 6 of 6 after one mend
+(MW35: the watch's next draw took the focus off the code; the code now keeps it across a draw); test_devices 13 of 13,
+test_pair 19 of 19 and MW1 as before. The words as built are words.js's `fr.*`.
+
+### 133.7 Named
+- The real run between two owners waits for mt-node v9.8n and a second owner's computer; owed.
+- The invite link (`deepnile://friend/`): not built; `link` is null.
+- An invite's code is lost when the engine or its node stops (the node's memory); the page says so at the next open by
+  showing no code.
