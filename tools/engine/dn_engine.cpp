@@ -42,7 +42,7 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.93";
+static const char* VERSION = "0.1.94";
 static const char* ROUND = "P129";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB

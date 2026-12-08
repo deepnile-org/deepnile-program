@@ -1000,6 +1000,164 @@ def as29():
         c.close(); e.close()
 
 
+# ---- section 134: continue, after the conversation's head is gone (round P136; block-layer-spec 7z's HS-O5)
+def head_as(mode="slow", ver="mt-block v2.233", start_s=None):
+    def edit(p):
+        for ch in p["children"]:
+            if ch["role"] == "head-serve":
+                ch["version"] = ver
+                ch["argv"][1] = mode
+                ch["argv"][3] = ver   # the fake says the version its argv gives (RP-I5)
+                if start_s:
+                    ch["start_s"] = start_s
+    return edit
+
+
+def restarted(e, c, edit=None):
+    """the engine killed and started again (its profile changed first by `edit`): its new channel"""
+    e.p.kill(); e.p.wait(10)
+    c.close()
+    if edit:
+        edit(e.prof)
+        write_json(os.path.join(e.base, "profile.json"), e.prof)
+    e.start()
+    return e.chan()
+
+
+def continued_again(e, c, conv, aid, first, n0, name, how):
+    """the checks AS60 and AS61 share: the continue taken by a head opened again"""
+    k = c.call("ask.continue", {"answer": aid, "conv": conv, "max_words": 5})
+    sub = c.next_id
+    evs = collect(c, sub, 60)
+    added = "".join(x["d"]["text"] for x in evs if x["ev"] == "ask.words")
+    recs = records(c, conv)
+    repl = [x for x in recs if x["t"] == "answer" and x.get("replaces") == aid]
+    answers = [x for x in recs if x["t"] == "answer" and not x.get("replaces")]
+    turns = [x for x in recs if x["t"] == "turn"]
+    ops = head_ops(e)
+    o = [x for x in ops if x.get("op") == "open"]
+    last_open = max(i for i, x in enumerate(ops) if x.get("op") == "open") if o else -1
+    after = [x.get("op") for x in ops[last_open + 1:]]
+    marks = [x.get("stopped") for x in (o[-1].get("resume") or [])] if o else []
+    st = [x["d"]["state"] for x in evs if x["ev"] == "ask.state"]
+    ok = (k.get("ok") and k["r"]["answer"] == aid and k["r"]["turn"] == turns[0]["id"] and len(added.split()) == 5 and len(answers) == 1 and len(turns) == 1
+          and bool(repl) and repl[-1]["text"] == first["text"] + added and repl[-1]["reason"] == "done" and repl[-1]["words"] == first["words"] + 5
+          and len(o) == n0 + 1 and marks == [True] and after == ["continue"] and "STREAMING" in st and st[-1:] == ["DONE"])
+    report(name, ok, f"{how}; the continue {k.get('ok') or k.get('err')}, the same answer and its turn {bool(k.get('ok')) and k['r']['answer'] == aid}; one open more {len(o) == n0 + 1}, "
+           f"its resume's marks {marks}; the new head got {after}; {len(added.split())} words added; answers {len(answers)}, turns {len(turns)}; the replacing record "
+           f"{repl[-1]['reason'] if repl else None} with the whole text {bool(repl) and repl[-1]['text'] == first['text'] + added} and {repl[-1]['words'] if repl else None} words; states {st}")
+
+
+def as60():
+    """a slow answer stopped, its head closed, then continued (max_words 5): the head opened again with the resume's last
+    entry marked, a continue and no turn, the same answer, five words more, a replacing record done, one turn (CR-E1, CR-E2)"""
+    e, c, conv = started_with(head_as(), head="slow")
+    try:
+        ready(c, conv)
+        r, seen = stopped_answer(c, conv, 4)
+        aid = r["r"]["answer"]
+        first = [x for x in records(c, conv) if x["t"] == "answer" and x["id"] == aid][0]
+        closed_head(c, conv)
+        gone = wait_for(lambda: not head_children(c), 10)
+        continued_again(e, c, conv, aid, first, len(opens(e)), "AS60", f"the stopped answer {first['words']} words, its head closed {bool(gone)}")
+    finally:
+        c.close(); e.close()
+
+
+def as61():
+    """the same with the engine stopped and started again between the stop and the continue"""
+    e, c, conv = started_with(head_as(), head="slow")
+    try:
+        ready(c, conv)
+        r, seen = stopped_answer(c, conv, 4)
+        aid = r["r"]["answer"]
+        first = [x for x in records(c, conv) if x["t"] == "answer" and x["id"] == aid][0]
+        n0 = len(opens(e))
+        c = restarted(e, c)
+        same = [x for x in records(c, conv) if x["t"] == "answer"]
+        continued_again(e, c, conv, aid, first, n0, "AS61", f"the engine started again, the answer still one record and stopped {len(same) == 1 and same[0]['reason'] == 'stopped'}")
+    finally:
+        c.close(); e.close()
+
+
+def as62():
+    """refused not_available continue, nothing sent to a head: no conv; an answer followed by a turn; an unknown answer; an
+    answer that ended done; a profile naming v2.232 (CR-I3, CR-I4)"""
+    out = []
+
+    def why(m):
+        return (m.get("err", {}).get("code"), m.get("err", {}).get("d", {}).get("why"))
+    e, c, conv = started_with(head_as(), head="slow")
+    try:
+        ready(c, conv)
+        ra, _ = stopped_answer(c, conv, 3)
+        rb, _ = stopped_answer(c, conv, 3)
+        a, b = ra["r"]["answer"], rb["r"]["answer"]
+        closed_head(c, conv)
+        wait_for(lambda: not head_children(c), 10)
+        n0 = len(head_ops(e))
+        out.append(("no conv", why(c.call("ask.continue", {"answer": b}))))
+        out.append(("followed by a turn", why(c.call("ask.continue", {"answer": a, "conv": conv}))))
+        out.append(("an unknown answer", why(c.call("ask.continue", {"answer": "0" * 32, "conv": conv}))))
+        out.append(("another conversation's id", why(c.call("ask.continue", {"answer": b, "conv": "0" * 32}))))
+        quiet1 = len(head_ops(e)) == n0
+        k = c.call("ask.continue", {"answer": b, "conv": conv, "max_words": 5})
+        collect(c, c.next_id, 60)
+        closed_head(c, conv)
+        wait_for(lambda: not head_children(c), 10)
+        n1 = len(head_ops(e))
+        out.append(("ended done", why(c.call("ask.continue", {"answer": b, "conv": conv}))))
+        quiet2 = len(head_ops(e)) == n1
+    finally:
+        c.close(); e.close()
+    e, c, conv = started_with(head_as(ver="mt-block v2.232"), head="slow")
+    try:
+        ready(c, conv)
+        r, _ = stopped_answer(c, conv, 3)
+        closed_head(c, conv)
+        wait_for(lambda: not head_children(c), 10)
+        n2 = len(head_ops(e))
+        out.append(("head-serve v2.232", why(c.call("ask.continue", {"answer": r["r"]["answer"], "conv": conv}))))
+        quiet3 = len(head_ops(e)) == n2
+    finally:
+        c.close(); e.close()
+    ok = all(w == ("not_available", "continue") for _, w in out) and k.get("ok") and quiet1 and quiet2 and quiet3
+    report("AS62", ok, "; ".join(f"{n}: {w[0]} {w[1]}" for n, w in out) + f"; the stopped one between them was taken {bool(k.get('ok'))}; nothing sent to a head by a refusal {quiet1 and quiet2 and quiet3}")
+
+
+def unchanged_after(name, mode, code, what):
+    """a continuation that tells no word: the end says stopped with the code, the records as they were (CR-E3, CR-I2)"""
+    e, c, conv = started_with(head_as(), head="slow")
+    try:
+        ready(c, conv)
+        r, seen = stopped_answer(c, conv, 4)
+        aid = r["r"]["answer"]
+        c = restarted(e, c, head_as(mode=mode, start_s=60))
+        recs0 = records(c, conv)
+        k = c.call("ask.continue", {"answer": aid, "conv": conv, "max_words": 5})
+        evs = collect(c, c.next_id, 90)
+        en = ends(evs)
+        st = [x["d"]["state"] for x in evs if x["ev"] == "ask.state"]
+        recs1 = records(c, conv)
+        sent = [x.get("op") for x in head_ops(e)]
+        ok = (k.get("ok") and len(en) == 1 and en[0].get("reason") == "stopped" and en[0].get("code") == code and en[0].get("words") == recs0[-1].get("words")
+              and st[-1:] == ["STOPPED"] and recs1 == recs0 and not any(x["t"] == "part" for x in recs1))
+        report(name, ok, f"{what}: the continue taken {bool(k.get('ok'))}; its end {[(x.get('reason'), x.get('code'), x.get('words')) for x in en]}; states {st}; "
+               f"the records as they were {recs1 == recs0} ({len(recs1)}); the head's ops in all {sent}")
+    finally:
+        c.close(); e.close()
+
+
+def as63():
+    """a head that never says ready"""
+    unchanged_after("AS63", "noready", "start", "a head that never says ready")
+
+
+def as64():
+    """a head that refuses the continue (the fake's `normal` forgets the mark: wrong_state)"""
+    unchanged_after("AS64", "normal", "wrong_state", "a head that refuses the continue")
+
+
 # ---- section 65: projects
 def opens(e):
     return [o for o in head_ops(e) if o.get("op") == "open"]
@@ -1717,7 +1875,8 @@ def as52():
 TESTS = {"AS1": as1, "AS2": as2, "AS3": as3, "AS4": as4, "AS5": as5, "RP10": rp10, "AS6": as6, "AS7": as7, "AS8": as8, "AS9": as9,
          "AS10": as10, "AS11": as11, "AS12": as12, "AS13": as13, "AS14": as14, "AS15": as15,
          "AS16": as16, "AS17": as17, "AS18": as18, "AS19": as19, "AS20": as20, "AS21": as21, "AS22": as22, "AS23": as23, "AS24": as24, "AS25": as25, "AS26": as26, "AS27": as27, "AS28": as28, "AS29": as29, "AS30": as30, "AS31": as31, "AS32": as32, "AS33": as33, "AS34": as34, "AS35": as35, "AS36": as36, "AS37": as37, "AS38": as38, "AS39": as39, "AS40": as40, "AS41": as41, "AS42": as42,
-         "AS43": as43, "AS44": as44, "AS45": as45, "AS46": as46, "AS47": as47, "AS48": as48, "AS49": as49, "AS50": as50, "AS51": as51, "AS52": as52}
+         "AS43": as43, "AS44": as44, "AS45": as45, "AS46": as46, "AS47": as47, "AS48": as48, "AS49": as49, "AS50": as50, "AS51": as51, "AS52": as52,
+         "AS60": as60, "AS61": as61, "AS62": as62, "AS63": as63, "AS64": as64}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

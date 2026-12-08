@@ -9,6 +9,9 @@ struct AskAnswer {
     J positions;
     bool closed = false, dirty = false;      // dirty: changed after its record was written (a retract reaching back)
     bool continued = false;                  // section 64 (CT-E2): opened again by `continue`: its end writes a replacing record
+    bool reopened = false;                   // section 134 (CR-E1): continued in a head opened again for it
+    string base_text;                        // and its text as the history held it (CR-I2: no new word, no record)
+    double base = 0;                         // and its words then
     string written;                          // section 59 (AF-E1): its text as the last part left it on the disk
     J rec;                                   // section 73 (RC-E2): the head's record of its steps (v2.173's `rec`), kept sealed with it
     uint64_t part_at = 0;                    // and when
@@ -139,6 +142,17 @@ static void ask_close(AskHead& h, const string& aid, const string& reason, const
     auto it = h.ans.find(aid);
     if (it == h.ans.end() || it->second.closed) return;
     AskAnswer& a = it->second;
+    if (a.reopened && a.text == a.base_text && reason != "done" && reason != "cut") {   // section 134 (CR-E3, CR-I2): no word came: stopped as it was, no record
+        a.closed = true; a.reason = "stopped"; a.code.clear(); a.words = a.base;
+        J d = J::obj(); d.set("reason", "stopped"); if (!code.empty()) d.set("code", code);
+        d.set("words", a.base); d.set("ms", 0.0); d.set("positions", a.positions.is_obj() ? a.positions : positions);
+        if (more) for (auto& kv : more->o) d.set(kv.first, kv.second);
+        ask_emit(h, "ask.end", aid, d);
+        ask_state(h, aid, "STOPPED");
+        LOG.line("ASK", string("a continuation told no word (") + (code.empty() ? reason : ev_kind(code)) + "): its answer stays stopped, nothing written (section 134)");
+        if (h.open == aid) h.open.clear();
+        return;
+    }
     a.closed = true; a.reason = reason; a.code = code; a.words = words; a.ms = ms; a.positions = positions;
     if (more && more->get("why") && more->get("why")->is_str()) a.why = more->str("why");
     ask_used(h.model);   // section 56: its members stay 600 s after the last answer
@@ -180,7 +194,7 @@ static bool ask_any_open() {   // section 96.1 (P86): any answer a head of this 
     return false;
 }
 static void ask_fail(AskHead& h, const string& aid, const string& code, const J* more = nullptr) {   // the words told so far counted
-    double w = h.ans.count(aid) ? h.ans[aid].seen : 0;
+    double w = h.ans.count(aid) ? h.ans[aid].seen + h.ans[aid].base : 0;
     ask_close(h, aid, "failed", code, w, h.turn_at ? (double)(mono_ms() - h.turn_at) : 0, ask_positions(h.used, h.limit), more);
 }
 
@@ -307,7 +321,8 @@ static void conv_answers(const std::vector<J>& recs, std::map<string, const J*>&
     }
 }
 // `resume`: the turns from the root to the parent, oldest first, at most 64 (the first and the last 63)
-static J ask_resume(const std::vector<J>& recs, const string& parent) {
+// stopped_last (section 134, CR-I4): the last entry, the parent's own, marked `"stopped": true`; last_ok: it is there
+static J ask_resume(const std::vector<J>& recs, const string& parent, bool stopped_last = false, bool* last_ok = nullptr) {
     std::map<string, const J*> by; std::map<string, string> text_of; string newest;
     conv_answers(recs, by, text_of, newest);
     std::vector<std::pair<string, string>> pairs;
@@ -321,7 +336,7 @@ static J ask_resume(const std::vector<J>& recs, const string& parent) {
         auto ti = by.find(ai->second->str("parent"));
         if (ti == by.end() || ti->second->str("t") != "turn") break;
         string user, answer = text_of[at];
-        if (ask_sent(*ti->second, user) && !answer.empty()) { pairs.push_back({user, answer}); recs_of.push_back(rec_by.count(at) ? rec_by[at] : J()); }
+        if (ask_sent(*ti->second, user) && !answer.empty()) { pairs.push_back({user, answer}); recs_of.push_back(rec_by.count(at) ? rec_by[at] : J()); if (at == parent && last_ok) *last_ok = true; }
         at = ti->second->str("parent");
     }
     std::reverse(pairs.begin(), pairs.end()); std::reverse(recs_of.begin(), recs_of.end());
@@ -341,6 +356,7 @@ static J ask_resume(const std::vector<J>& recs, const string& parent) {
     for (size_t i = 0; i < pairs.size(); i++) {
         J o = J::obj(); o.set("user", pairs[i].first); o.set("answer", pairs[i].second);
         if (give && i >= from && recs_of[i].is_obj()) o.set("rec", recs_of[i]);   // section 73: none is no field (7z: rec is optional)
+        if (stopped_last && i + 1 == pairs.size()) o.set("stopped", true);
         r.push(o);
     }
     return r;
@@ -468,6 +484,7 @@ static void head_event(Child& c, const string& line) {
         h->st = "READY";
         LOG.line("UP", c.name + ": ready");
         head_send_turn(*h);
+        if (!h->open.empty() && h->ans.count(h->open) && h->ans[h->open].reopened && !h->streaming_said) { ask_state(*h, h->open, "STREAMING"); h->streaming_said = true; }   // section 134: its continue was just sent
         return;
     }
     if (ev == "want") {   // section 72 (CS-E2): the blocks its choose needs, wanted by the engine (7z: the head never wants); under
@@ -739,6 +756,73 @@ static void ask_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             if (it->second.closed && it->second.reason == "stopped" && h->last == ans && h->st == "WAITING" && h->c && h->c->proc.running()) hp = h.get();
         }
         if (busy) { c->error(id, "busy", "err.busy"); return; }
+        if (!hp && a.get("conv") && a.get("conv")->is_str() && !a.str("conv").empty() && head_at_least(233)) {   // section 134 (CR-E1): its head opened again
+            if (leave_pending()) { J d = J::obj(); d.set("why", "moving"); c->error(id, "not_ready", "err.not_ready", d); return; }
+            if (!has_identity()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return; }
+            if (!ensure_history_key()) { c->error(id, "not_available", "err.history_key"); return; }
+            auto no = [&]() { J d = J::obj(); d.set("why", "continue"); c->error(id, "not_available", "err.not_available", d); };
+            string conv = a.str("conv");
+            unsigned char cid[16];
+            std::vector<J> recs;
+            if (open_conv(conv, cid, recs) != Got::OK) { no(); return; }
+            conv_settle(conv, recs);
+            J meta = conv_meta(recs);   // sorts the records
+            std::map<string, const J*> by; std::map<string, string> text_of; string newest;
+            conv_answers(recs, by, text_of, newest);
+            const J* nr = nullptr; bool followed = false;   // the answer's newest record (a replacing one wins); a turn after it
+            for (auto& r : recs) {
+                if (r.str("t") == "answer" && (r.get("replaces") ? r.str("replaces") : r.str("id")) == ans) nr = &r;
+                if (r.str("t") == "turn" && r.str("parent") == ans) followed = true;
+            }
+            if (!by.count(ans) || by[ans]->str("t") != "answer" || !nr || nr->str("reason") != "stopped" || text_of[ans].empty() || followed) { no(); return; }   // CR-I4
+            auto ti = by.find(by[ans]->str("parent"));
+            if (ti == by.end() || ti->second->str("t") != "turn") { no(); return; }
+            string model = !by[ans]->str("model").empty() ? by[ans]->str("model") : meta.str("model");
+            string reach = !ti->second->str("reach").empty() ? ti->second->str("reach") : meta.str("reach", "mine");
+            if (reach.empty()) reach = "mine";
+            AskPlan p;
+            if (!ask_plan(model, reach, p)) { no(); return; }
+            bool last_ok = false;
+            J resume = ask_resume(recs, ans, true, &last_ok);
+            if (!last_ok) { no(); return; }
+            ask_used(model);
+            for (auto& h : g_heads) if (h->st == "WAITING") head_close(*h, "a continuation opens its conversation's head again");   // AS-I2
+            J r = J::obj(); r.set("answer", ans); r.set("turn", ti->second->str("id"));
+            c->reply(id, r);
+            Child* ch = profile_child("head-serve");
+            auto nh = std::make_unique<AskHead>();
+            nh->n = ++g_head_n; nh->conv = conv; nh->model = model; nh->reach = reach; nh->tail = p.tail;
+            nh->project = meta.str("project"); nh->system = pj_system_of(nh->project);
+            nh->limit = p.positions;
+            nh->status = dnos::join(P.run, W("head-" + std::to_string(nh->n) + ".status"));
+            AskHead* h = nh.get();
+            g_heads.push_back(std::move(nh));
+            if (ch) { ch->name = "head-" + std::to_string(h->n); h->c = ch; }
+            h->who = c; h->sub = id.n; h->streaming_said = false;
+            h->turns = 1; h->by_turn[1] = ans; h->open = ans; h->turn_at = mono_ms();   // 7z (HS-O5): the continued answer is this head's turn 1
+            AskAnswer an; an.id = ans; an.turn = ti->second->str("id"); an.model = model;
+            an.text = text_of[ans]; an.written = an.text; an.base_text = an.text; an.base = nr->num("words", 0); an.words = an.base;
+            if (const J* pp = nr->get("positions")) an.positions = *pp;
+            an.continued = true; an.reopened = true;
+            h->ans[ans] = an;
+            J o = J::obj(); o.set("op", "continue"); o.set("max_words", mw);
+            h->pending = dn::dump(o) + "\n";   // sent at the head's `ready`
+            h->resume = resume;
+            LOG.line("ASK", "head-" + std::to_string(h->n) + ": opened again for a stopped answer's continuation (at most " + std::to_string((long long)mw) + " words; section 134)");
+            bool other = false;
+            for (auto& x : g_heads) if (x.get() != h && x->c && x->c->proc.running()) other = true;
+            if (p.loads > 0 || other) {
+                h->st = "MEMBERS";
+                h->loading = p.loads > 0;
+                double wait_s = std::max(p.loads > 0 ? p.load_s + 60 : 0.0, (h->c ? h->c->stop_wait_s : 10.0) + 30);
+                h->load_by = mono_ms() + scaled(wait_s);
+                ask_state(*h, ans, h->loading ? "LOADING" : "CHOOSING");
+                return;
+            }
+            ask_state(*h, ans, "CHOOSING");
+            head_start(*h, p);
+            return;
+        }
         if (!hp) { J d = J::obj(); d.set("why", "continue"); c->error(id, known ? "not_available" : "not_available", "err.not_available", d); return; }   // CT-I2
         AskAnswer& an = hp->ans[ans];
         an.closed = false; an.continued = true; an.reason.clear(); an.code.clear();

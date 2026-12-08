@@ -23,8 +23,11 @@ SHOTS = os.environ.get("DN_SHOTS")   # a folder: each case leaves its screenshot
 class Talk:
     """an engine with a chain of fakes, an owner past the first run, and the main window on it"""
 
-    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=()):
+    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=(), edit=None):
         self.e = TA.prepare(head, runs, True, head_file, member=member)
+        if edit:   # the prepared profile changed before the engine reads it (section 134: the head-serve it names)
+            edit(self.e.prof)
+            TA.write_json(os.path.join(self.e.base, "profile.json"), self.e.prof)
         self.e.start()
         c = self.e.chan()
         docs = c.call("legal.get")["r"]["docs"]
@@ -741,6 +744,42 @@ def cw21():
         t.close()
 
 
+def cw40():
+    """section 134 (CR-E4): Stop, the head closed, then Continue: the same answer grows in its place from a head opened
+    again; no second turn, no "Continue." turn"""
+    t = Talk("slow", edit=TA.head_as())
+    try:
+        t.ready()
+        t.ask("a long one")
+        wait_for(lambda: len((t.p.evaluate("DNTalk.state().live") or {}).get("text") or "") > 6, 10, 0.05)
+        t.p.click("#t-send")
+        ended(t)
+        stopped_text = t.text_shown()[-1]
+        conv = t.p.evaluate("DNTalk.state().cur")
+        t.c.call("conv.move", {"conv": conv, "project": ""})   # closes the waiting head (section 65)
+        gone = wait_for(lambda: not TA.head_children(t.c), 10)
+        n0 = len(TA.opens(t.e))
+        wait_for(lambda: t.p.evaluate("(b => !!b && !b.disabled)(document.querySelector('#t-col .t-cont'))"), 5, 0.1)
+        t.p.click("#t-col .t-cont")
+        grew = wait_for(lambda: len((t.p.evaluate("DNTalk.state().live") or {}).get("text") or "") > len(stopped_text) + 6, 30, 0.05)
+        answers_shown = t.p.evaluate("document.querySelectorAll('#t-col .t-answer').length")
+        t.shot("cw40-continued-en")
+        t.p.click("#t-send")
+        ended(t)
+        recs = t.records()
+        turns = [r for r in recs if r["t"] == "turn"]
+        repl = [r for r in recs if r["t"] == "answer" and r.get("replaces")]
+        shown = t.text_shown()
+        o = TA.opens(t.e)
+        marks = [x.get("stopped") for x in (o[-1].get("resume") or [])] if o else []
+        ok = (bool(gone) and bool(grew) and answers_shown == 1 and len(turns) == 1 and bool(repl) and shown and shown[-1] == repl[-1]["text"]
+              and shown[-1].startswith(stopped_text) and len(shown[-1]) > len(stopped_text) and len(o) == n0 + 1 and marks == [True])
+        report("CW40", ok, f"the head closed {bool(gone)}; Continue: grew in its place {bool(grew)} (answers drawn {answers_shown}); turns {len(turns)}; one open more {len(o) == n0 + 1}, "
+               f"its resume's marks {marks}; a replacing record {bool(repl)}; shown the replacement's text {bool(shown) and bool(repl) and shown[-1] == repl[-1]['text']}")
+    finally:
+        t.close()
+
+
 # ---- section 65: projects in the window
 JS_PJ = r"""() => [...document.querySelectorAll('.m-rows > *')].map(e => e.dataset.g === 'projects' ? '#P' : e.classList.contains('t-newpj') ? '+' :
   e.classList.contains('dn-group') ? '#' + e.textContent : (e.querySelector('.t-pjicon') ? 'P:' : (e.classList.contains('t-sub') ? '  ' : '')) + ((e.querySelector('.dn-row span') || {}).textContent || '(editing)'))"""
@@ -821,7 +860,7 @@ def cw23():
     report("CW23", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({w})" for n, ok, w in out))
 
 
-TESTS = {"CW1": cw1, "CW2": cw2, "CW3": cw3, "CW4": cw4, "CW5": cw5, "CW6": cw6, "CW7": cw7, "CW8": cw8, "CW9": cw9, "CW10": cw10, "CW11": cw11, "CW12": cw12, "CW13": cw13, "CW14": cw14, "CW15": cw15, "CW16": cw16, "CW17": cw17, "CW18": cw18, "CW19": cw19, "CW20": cw20, "CW21": cw21, "CW22": cw22, "CW23": cw23}
+TESTS = {"CW1": cw1, "CW2": cw2, "CW3": cw3, "CW4": cw4, "CW5": cw5, "CW6": cw6, "CW7": cw7, "CW8": cw8, "CW9": cw9, "CW10": cw10, "CW11": cw11, "CW12": cw12, "CW13": cw13, "CW14": cw14, "CW15": cw15, "CW16": cw16, "CW17": cw17, "CW18": cw18, "CW19": cw19, "CW20": cw20, "CW21": cw21, "CW22": cw22, "CW23": cw23, "CW40": cw40}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

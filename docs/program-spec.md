@@ -12454,3 +12454,75 @@ test_pair 19 of 19 and MW1 as before. The words as built are words.js's `fr.*`.
 - The invite link (`deepnile://friend/`): not built; `link` is null.
 - An invite's code is lost when the engine or its node stops (the node's memory); the page says so at the next open by
   showing no code.
+
+## 134. Continue, after the conversation's head is gone (round P136; section 64 widened; the network's HS-O5, block-layer-spec 7z, mt-block v2.233 of round 954; the founder's «اعمل دول» of 8 Dec; written 8 Dec before its code)
+
+**What changes.** Section 64's Continue goes on in the same answer only while the head that wrote it still waits. After
+its 600 s, after another conversation, or after the program was closed and opened, the window fell back to a new turn,
+"Continue.", which the person sees and the model reads as a new request. head-serve v2.233 takes a resume whose last
+entry is marked `"stopped": true` and then a `continue` before any turn: the stopped answer goes on as the same answer,
+from its records when they check, from its text when not. The engine now uses it.
+
+### 134.1 The op
+`ask.continue {"answer","conv"?,"max_words"?}`. Section 64's path first, unchanged. When no waiting head can take it
+and `conv` is given, the engine opens a head for that conversation again (**CR-E1**), when all of these hold:
+- the profile's head-serve is mt-block v2.233 or later (an older one refuses the mark: never sent to it, CR-I3);
+- the conversation opens, and the answer is in it; its newest record (a replacing one wins) ended `stopped` with some
+  text; no turn follows it;
+- the turn it answers can be sent again (section 55's rule), so the resume's last entry is this answer;
+- the model can be asked here (AS-E1's plan), and no answer streams or waits anywhere (`busy` otherwise, as 64).
+Anything else: `not_available` `{"why":"continue"}` as section 64, so the window's fallback still does something.
+The first-run and moving refusals of `ask.send` come first, as there.
+
+Then, as a turn's start (sections 56 and 60): every other waiting head is closed; the reply `{"answer","turn"}`; the
+states LOADING (its members), CHOOSING, and STREAMING once the head said `ready` and the engine sent
+`{"op":"continue","max_words":N}`. The open's `resume` is section 56's, from the root to this answer, its last entry
+carrying `"stopped": true`. This head's turn 1 is the continued answer.
+
+### 134.2 The record (CR-E2)
+The answer is open again with its stored text; the words go on onto it; parts (section 59) are written against that
+text. Its end writes a replacing record (CT-E2) with the whole text, the end's reason, and the end's `words` (the
+head counts the whole answer). A crash in it is section 64's CT-E3.
+
+### 134.3 Failure cases (CR-E3)
+| what happens | what the engine does |
+|---|---|
+| the members do not load, the head does not start or never says `ready`, its open is refused | the answer stays `stopped` as it was: `ask.end {"reason":"stopped","code":<the failure's code>}`, state STOPPED, **no record** |
+| head-serve refuses the `continue` (`wrong_state`: the open's own cut dropped the answer's text) | section 64's: stopped again as it was, no record; the head waits and a turn may follow |
+| the head fails after some words | a replacing record, `failed`, with the text so far (the words are kept) |
+| `ask.stop` while it loads | stopped as it was, no record |
+| the engine stops while it loads | nothing was written: the answer is as it was |
+
+### 134.4 The window (CR-E4)
+Continue gives the conversation's id with the answer's. The answer grows in its place whether its head waited or was
+opened again; while the members load it shows the loading state a new turn shows. Refused: section 62's turn, as before.
+
+### 134.5 Invariants
+- **CR-I1** a continuation never makes a second answer or a second turn (CT-I1, whichever head takes it).
+- **CR-I2** a continuation that told no word leaves the history byte for byte as it was.
+- **CR-I3** the mark is sent only to a head-serve the profile names as v2.233 or later.
+- **CR-I4** the mark is on the resume's last entry alone, and only for an answer whose newest record ended `stopped`.
+
+### 134.6 Tests
+test_ask.py, with fake_head.py's `slow` taking a marked resume (its stopped answer's words counted from the text; its
+turn 1) and the profile naming v2.233: **AS60** a slow answer stopped, its head closed at its idle time, then
+continued with max_words 5: one open more whose resume's last entry alone is marked, a `continue` and no `turn` to
+the new head, the same answer id, five words more, a replacing record `done` with the whole text, one turn in the
+conversation; **AS61** the engine stopped and started again between the stop and the continue: the same; **AS62**
+refused `not_available` each: no `conv`, a profile naming v2.232, an answer that ended `done`, an answer followed by a
+turn, an unknown answer; nothing sent to any head; **AS63** a head that never says `ready` (mode `noready`): the end
+says stopped with the code `start`, the records unchanged (CR-I2), Continue possible again; **AS64** a head whose
+`continue` is refused (a fake that forgets the mark): stopped as it was, no record. The window: **CW40** Stop, the
+head closed, Continue: the same answer grows, no second turn; AS27-AS29 once (section 64's path is untouched).
+
+### 134.7 The result (8 Dec)
+The engine 0.1.94 (dn-engine-p136.exe) against the fake head: AS60-AS64 5 of 5 at the first run; AS27-AS29, AS39 and
+AS40 as before; the window's CW40 and CW21 pass. As built: ask.inc (`ask.continue`'s second path, `ask_resume`'s
+mark, `ask_close` keeping an answer stopped when no word came), fake_head.py (`slow` takes a marked resume),
+talk.js (Continue gives the conversation's id).
+
+### 134.8 Named
+- The release's profile names a head-serve older than v2.233, so on a real install this path stays closed and the
+  window falls back to the turn "Continue." until the profile moves (CR-I3). The run on the real head is owed with it.
+- An answer that ended `cut` is not continued this way (7z's mark is for `stopped`); its Continue stays a turn.
+- `ask.stop` while the opened head loads (after its members, before `ready`) answers `not_found`, as for a turn.

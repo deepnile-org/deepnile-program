@@ -256,6 +256,10 @@ while True:
         m = op.get("members") or []
         blocks = len(m) if m and isinstance(m[0], list) else 1
         used = 10 * len(op.get("resume") or [])
+        tail_e = (op.get("resume") or [{}])[-1]
+        if tail_e.get("stopped") is True and mode in ("slow", "slowback"):   # program-spec 134 (7z HS-O5): the resume's stopped answer may go on
+            stopped_at = len(tail_e.get("answer", "").split())
+            j = 1   # the continued answer is this head's turn 1
         if mode == "system" and len(op.get("system") or "") > 100:   # program-spec 65: too long for the model (7z)
             say({"ev": "end", "turn": 0, "reason": "failed", "code": "start", "words": 0, "ms": 1, "positions": {"used": 0, "limit": limit}})
             stopped("system")

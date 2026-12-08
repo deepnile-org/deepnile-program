@@ -659,7 +659,7 @@
     S.live = { answer: p.answer.id, turn: p.turn.id, turnText: p.turn.text || "", text: p.answer.text || "", open: true, state: "STREAMING", chain: { own: 1 }, wps: 0, notes: [], parent: p.parent, continuing: true };
     S.last = null;
     render();
-    DNE.watch("ask.continue", onEvent, { answer: p.answer.id }).then(function (r) {
+    DNE.watch("ask.continue", onEvent, { answer: p.answer.id, conv: cv })   /* section 134: its head opened again when it is gone */.then(function (r) {
       S.sending = false;
       if (r.ok) { S.liveSub = r.sub; input(); return; }
       S.live = null;
