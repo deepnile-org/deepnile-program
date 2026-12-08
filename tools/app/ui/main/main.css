@@ -339,3 +339,9 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 /* a change of recovery words that waits (program-spec 135): the notice above every place */
 #recnote { margin-block-end: 16px; }
 .m-main.is-talk > #recnote { flex: none; width: min(820px, calc(100% - 32px)); margin: 12px auto 0; }
+/* the conversation's three choices under the box: one quiet row, side by side (P138) */
+.t-opts { max-width: 720px; margin: 6px auto 0; padding-inline: 6px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 2px; }
+.t-opts .dn-chip { background: none; color: var(--text-2); font-size: 13px; font-weight: 500; min-height: 28px; padding: 3px 8px; gap: 5px; }
+.t-opts .dn-chip:hover, .t-opts .dn-chip[aria-expanded="true"] { background: var(--ground-2); color: var(--text); }
+.t-opts .dn-chip dn-icon { width: 15px; height: 15px; }
+.t-opts .dn-chip bdi, .t-opts .dn-chip span { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

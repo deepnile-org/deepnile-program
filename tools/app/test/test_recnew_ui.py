@@ -111,7 +111,7 @@ def mw39():
         back = to_id(w)
         card2 = w.p.evaluate(CARD)
         ok = (opened and w.node_ok and len(nw) == 24 and step["go"] == "Start the two days" and "two days" in step["warn"] and got
-              and card["wait"].startswith("Your new words start working on ") and day and day in card["wait"] and card["stop"] and not card["fresh"] and "not your words yet" in card["ok"]
+              and card["wait"].startswith("Your new words start working on ") and day and day in card["wait"] and card["stop"] and not card["fresh"] and "they don't work yet" in card["ok"]
               and note["t"].startswith("New recovery words start working on ") and "any of them can stop it" in note["p"] and note["stop"] and note["live"] == note["t"]
               and card_ar["wait"].startswith("تبدأ كلماتك الجديدة العمل") and note_ar["t"].startswith("تبدأ كلمات الاسترجاع الجديدة العمل")
               and not other_place["hidden"] and wide and held and stopped and asked and after["t"] == "The change was stopped. Your current words stay." and after["p"] == ""

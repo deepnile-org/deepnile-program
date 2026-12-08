@@ -413,7 +413,7 @@ def cw14():
     t = Talk()
     try:
         t.ready()
-        for lang, theme, rec_word in (("en", "light", "Recommended"), ("ar", "dark", "مستحسن")):
+        for lang, theme, rec_word in (("en", "light", "Recommended"), ("ar", "dark", "موصى به")):
             t.p.evaluate(f"DNMain.look('{lang}', '{theme}')")
             t.p.wait_for_timeout(200)
             t.p.click("#t-reach")

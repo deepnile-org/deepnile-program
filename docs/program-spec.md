@@ -12622,3 +12622,44 @@ before. Not run: RN6's node down (only its `bad:`), a real node (mt-node v9.8o i
   `bad:`), and the page says "This needs the next version of DeepNile on your computers."; a lone computer works today.
 - Which computers have not taken the new words yet is not shown (the node's `recstat` does not say it).
 - The power for another computer to start a change is not built (3b.11 R3): a lost home is replaced by recovery.
+
+## 136. The polish round over the program's texts, and the conversation's choices under its box (round P138; open item E.21; the founder, 6 and 8 Dec 2026)
+
+### 136.1 The conversation's three choices
+Where the question goes, the model and the speed leave the box and stand under it in one quiet row, side by side at
+the row's end: 13 px, no ground until the pointer or the open menu, each with its icon and a small arrow. The row
+says them short ("My computers", "No model yet", "Your speed"); the whole text is the button's hover and the column
+"This conversation" beside it. The box keeps the text, Attach and Send. The menus open and close as before (section
+62; CW14).
+
+### 136.2 The texts' rules
+Each setting one line: what the person gets first, what it costs after. A plain word where one serves (no "port",
+"traffic", "relay", "signed", "build", "compute"). One name for one thing: "the computer that approves new
+computers", "part" (never "piece"), "set up" (never "the first run"), "conversation" (never "asking" as a feature),
+"unused" for memory where "free" could mean no cost; in Arabic «جيجابايت» and «ميجابايت», «مدير الجهاز», «مطفأ» for
+a computer that is off («متوقف» is paused sharing), «تجهيز» for loading a model («تحميل» reads as download), «حاول
+مرة أخرى», a question that opens with «هل». The program is "DeepNile" where it acts; "we" is the people.
+
+### 136.3 What changed
+129 texts, read by fresh eyes over the window, the first run, the installer and the tray, in both languages; each
+with its old and new text by place in results/p138/review.md. Sharing's "Settings to think twice about" and "What it
+does" say what the person gets (the founder's example among them). No behaviour changed.
+
+### 136.4 Tests and result (8 Dec 2026)
+The cases that name a changed text, each once on the engine 0.1.95: MW18, MW21, MW24, MW33, MW39, CW14 (twice: after
+the row moved, after the texts), CW1: pass. Every place shot in English light and Arabic dark before and after
+(results/p138/shots-a, -b, -c). Not run: MD36 (its Python lacks the tuf module on this run), test_shell_linux's halted
+line (Linux), the first run's and the installer's own cases, the Mac's and Linux's frames.
+
+### 136.5 Named
+Left from the review, each needing code or a fact checked: (a) counted texts with one form for every number ("1 conversations", «3 جهاز»): tk.done, ty.serving, hp.v.ahead and
+   hp.v.behind, hp.badn, mo.holdn, mo.big, fr.on, pr.sr.min, pr.show.triesn, pr.moving, hp.v.repon need the forms
+   ad.row has (new keys and code); (b) "layers" in gv.holds, mo.holds, mo.holdsn, tk.layers: the person counts in
+   parts (the code fills {l} and {L}); (c) the tray's Quit has no line saying sharing stops (a new key); (d) tk.pj.bytes
+   says bytes; (e) the three confirmations that repeat their title's question (mo.rmsure, dv.rmsure, fr.endsure);
+   (f) pr.show.how names a button a new computer's first run does not show under that name; (g) the third legal text
+   is "the sharing rules" in Settings and another name where it is agreed to; (h) the four cards of a system's update
+   (up.sys*) are three sentences each; (i) hp.f08 points at a log the person cannot open; (j) who speaks, "we" or
+   "DeepNile", in the looking and checking lines; (k) se.u1s; (l) the first run's texts kept twice (words.js and
+   firstrun.js). The credits' screens do not exist: they
+get their own pass. The founder's review by place is owed.

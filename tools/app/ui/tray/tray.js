@@ -5,7 +5,7 @@
   "use strict";
   var W = window.DN_WORDS || {}, root = document.documentElement, wv = window.chrome && window.chrome.webview;
   var own = {
-    "ty.set": ["Settings", "الإعدادات"], "ty.open": ["Open DeepNile", "افتح DeepNile"], "ty.quit": ["Quit DeepNile", "أغلق DeepNile"],
+    "ty.set": ["Settings", "الإعدادات"], "ty.open": ["Open DeepNile", "افتح DeepNile"], "ty.quit": ["Quit DeepNile", "اخرج من DeepNile"],
     "ty.work": ["Working for others", "يعمل لغيرك"], "ty.idle": ["Ready", "جاهز"], "ty.idles": ["Nobody needs it right now.", "لا أحد يحتاجه الآن."],
     "ty.paused": ["Sharing is paused", "المشاركة متوقفة مؤقتًا"], "ty.until": ["Until {h}. Your own conversations still work.", "حتى {h}. ومحادثاتك أنت ما زالت تعمل."],
     "ty.untilyou": ["Until you share again. Your own conversations still work.", "حتى تشارك من جديد. ومحادثاتك أنت ما زالت تعمل."],

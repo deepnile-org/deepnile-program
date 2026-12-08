@@ -2957,7 +2957,7 @@ def shl21():
 
 
 SYS_PLAIN = "Your system installs DeepNile's updates with its own."
-SYS_HALTED = "This version was stopped. Your system's updates bring the next one."
+SYS_HALTED = "This version was withdrawn. The next one comes with your system's updates."
 SYS_LINES = {   # 128.6's card lines for 0.1.2, by (by, verdict, where)
     ("deb", "refused", "index"): "Your system was offered DeepNile 0.1.2, but DeepNile couldn't confirm it came from us, so it won't be "
                                  "installed. Your other updates go on as usual.",

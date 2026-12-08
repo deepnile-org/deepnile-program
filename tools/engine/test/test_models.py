@@ -1133,7 +1133,7 @@ def md35():
 
 
 def md36():
-    """section 78 (AK): the Models page says "This computer can ask it." or "It needs 3 GB of free memory to ask it here.",
+    """section 78 (AK): the Models page says "You can talk to it from this computer." or "Talking to it from this computer needs 3 GB of unused memory.",
     and nothing for a model without ask_mb"""
     fr = frame("MD36")
     if not fr:
@@ -1157,7 +1157,7 @@ def md36():
         pg.evaluate("DNModels.show()")
         wait_js(pg, "[...document.querySelectorAll('#mo-cards .mo-ask')].some(x => x.textContent.indexOf('can ask') >= 0)", 10000)
         can = pg.evaluate("[...document.querySelectorAll('#mo-cards .mo-ask')].map(x => x.textContent)")
-        ok = need == ["It needs 3 GB of free memory to ask it here."] and can == ["This computer can ask it."] and n_cards == 2
+        ok = need == ["Talking to it from this computer needs 3 GB of unused memory."] and can == ["You can talk to it from this computer."] and n_cards == 2
         report("MD36", ok, f"with 4000 MB free: {need}; with 10000: {can}; cards {n_cards} (the line on the one with ask_mb alone)")
     finally:
         if s:

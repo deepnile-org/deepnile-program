@@ -550,7 +550,7 @@ def mw18():
         summary = m.p.evaluate("document.getElementById('hp-sum').textContent")
         warns = sum(1 for r in rows if r["warn"])
         good = (keys == ["engine", "files", "net", "link", "clock", "card", "disk", "up", "rep"] and clock.get("warn")
-                and not by["files"]["warn"] and by["files"]["v"] == "Not checked in this build"   # 97.4: a lab build's check is off and "12 minutes behind" in clock.get("v", "")
+                and not by["files"]["warn"] and by["files"]["v"] == "Not checked in this copy"   # 97.4: a lab build's check is off and "12 minutes behind" in clock.get("v", "")
                 and clock.get("fix") and not by["engine"]["warn"] and by["engine"]["v"].startswith("Running since")
                 and (summary == "One thing needs you" if warns == 1 else summary == f"{warns} things need you"))
         ok &= good
@@ -635,7 +635,7 @@ def mw20():
 
 
 def mw21():
-    """section 57: a limit's steps by number: "What is free" checked and recommended, 3 picks 6 GB, the check follows; the
+    """section 57: a limit's steps by number: "Only what is unused" checked and recommended, 3 picks 6 GB, the check follows; the
     upload's menu recommends nothing"""
     m = Main()
     try:
@@ -712,10 +712,10 @@ def mw23():
         m.close()
 
 
-F12 = ("Sharing and asking are off. One of the program's files isn't the released one, and we couldn't repair it. Install DeepNile again to use them.",
-       "المشاركة والسؤال متوقفان. أحد ملفات البرنامج ليس من الإصدار الرسمي، ولم نتمكن من إصلاحه. ثبّت DeepNile من جديد لتستخدمهما.")
-F42 = ("DeepNile checks its files online before you can ask or share. Connect to the internet and it will finish by itself.",
-       "يتحقق DeepNile من ملفاته عبر الإنترنت قبل أن تتمكن من السؤال أو المشاركة. اتصل بالإنترنت وسيُكمل ذلك وحده.")
+F12 = ("Sharing and conversations are off. One of the program's files isn't from the official release, and we couldn't repair it. Install DeepNile again to use them.",
+       "المشاركة والمحادثات متوقفتان. أحد ملفات البرنامج ليس من الإصدار الرسمي، ولم نتمكن من إصلاحه. ثبّت DeepNile من جديد لتستخدمهما.")
+F42 = ("DeepNile checks its files online before you can share or start a conversation. Connect to the internet and it will finish by itself.",
+       "يتحقق DeepNile من ملفاته عبر الإنترنت قبل أن تتمكن من المشاركة أو بدء محادثة. اتصل بالإنترنت وسيُكمل ذلك وحده.")
 
 
 def mw24():
@@ -727,7 +727,7 @@ def mw24():
     fake = os.path.join(d, "fake.json")
     shots = os.environ.get("DN_SHOTS")
     notes, ok = [], True
-    for state, words, value, why, files in (("failed", F12, ("One isn't the released one", "أحدها ليس من الإصدار الرسمي"), "files", ["mt-node.exe"]),
+    for state, words, value, why, files in (("failed", F12, ("One isn't from the official release", "أحدها ليس من الإصدار الرسمي"), "files", ["mt-node.exe"]),
                                             ("waiting", F42, ("Not checked yet", "لم تُفحص بعد"), "no_targets", [])):
         json.dump({"check": {"state": state, "why": why, "files": files}}, open(fake, "w"))
         m = Main(engine_extra=["--help-fake", fake])

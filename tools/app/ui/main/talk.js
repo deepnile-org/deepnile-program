@@ -504,8 +504,9 @@
     var friends = S.reach === "friends";
     $("t-reach-t").textContent = t("tk.r." + S.reach);
     $("t-reach-i").setAttribute("name", friends ? "friends" : "computer");
-    $("t-model-t").textContent = modelName(S.model);
-    $("t-speed-t").textContent = t("tk.spown");
+    $("t-model-t").textContent = S.model ? modelName(S.model) : t("tk.nomodel.s");   /* P138: the row under the box says it short; the whole name is the hover's */
+    $("t-model").title = modelName(S.model);
+    $("t-speed-t").textContent = t("tk.spown.s"); $("t-speed").title = t("tk.spown");
     $("t-cost").textContent = t("tk.free");
     $("t-cost").hidden = true;   /* section 62: while a question is free the column's Cost says it; the bar keeps its room for Attach (stage B's price shows here) */
     $("sd-reach").textContent = t("tk.r." + S.reach);
@@ -741,7 +742,7 @@
   }
 
   /* ---- the menus under the input: where it goes, the model, the speed */
-  function closePop() { var p = $("t-pop"); if (!p.hidden) { p.hidden = true; document.querySelectorAll(".t-input [aria-expanded=true], .t-stand [aria-expanded=true], .m-rows [aria-expanded=true]").forEach(function (b) { b.setAttribute("aria-expanded", "false"); }); } }
+  function closePop() { var p = $("t-pop"); if (!p.hidden) { p.hidden = true; document.querySelectorAll(".t-input [aria-expanded=true], .t-opts [aria-expanded=true], .t-stand [aria-expanded=true], .m-rows [aria-expanded=true]").forEach(function (b) { b.setAttribute("aria-expanded", "false"); }); } }
   function pop(button, title, items, below) {   /* below: under its button (the list's rows); else above it (the input's) */
     var p = $("t-pop"); closePop(); if (window.DNMain) DNMain.closeMenus();
     S.popBy = button;   /* section 57: Escape gives the focus back to it */
