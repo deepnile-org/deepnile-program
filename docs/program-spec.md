@@ -12526,3 +12526,99 @@ talk.js (Continue gives the conversation's id).
   window falls back to the turn "Continue." until the profile moves (CR-I3). The run on the real head is owed with it.
 - An answer that ended `cut` is not continued this way (7z's mark is for `stopped`); its Continue stays a turn.
 - `ask.stop` while the opened head loads (after its members, before `ready`) answers `not_found`, as for a turn.
+
+## 135. New recovery words with other computers, and the two days without the current words (round P137; section 38 widened; design spec 9e; the network's directory-spec 3b.11, mt-node v9.8o; the founder's choice of 24 Nov and his «اعمل دول» of 8 Dec; written 8 Dec before its code)
+
+**What changes.** Section 38 made new words on a home that was the owner's only computer, and showed "I lost my words"
+with its button unavailable. Now: (1) new words reach every computer of the owner; (2) an owner who lost his words can
+ask for new ones without them: at once when this is his only computer, else after two days, during which every one of
+his computers says so and any of them can stop it (3b.11).
+
+### 135.1 The engine
+- **`id.recovery.renew`** takes `{"words":[24]}` as before, or `{"lost":true}` when the words were confirmed (both or
+  neither: `bad_request`). With words the engine keeps, in memory until the check or a cancel, the old recovery seed
+  beside the new one. Refused `busy` `{"why":"change"}` while a change waits.
+- **At `id.recovery.check`'s yes** the engine makes the new OWNREC and gives it to the node:
+  `dir owner recnew <OWNREC> <old recovery public key> <signature or ->`, the signature by the old recovery key when
+  the words were given (3b.11's RECNEW).
+  - `ok applied`: the two files written as section 38 did; `{"ok":true,"when":"now"}`.
+  - `ok waiting <s>`: nothing written; the new OWNREC kept in the engine's state (`recnew`, public bytes);
+    `{"ok":true,"when":"later","left_s":s}`. The current words stay the identity's until the node says `applied`.
+  - the node down, or an older node (`bad:`): when this computer is the owner's only one (96.1's test: no other key
+    and no REVOKE in the node's folder), section 38's way, at once; else `not_available` `{"why":"node"}` and nothing
+    changes (the new words stay held: the owner may try again or cancel).
+  - `err recnew: ...`: `not_available` `{"why":"refused"}`.
+- **The change waiting.** The engine asks `dir owner recstat` at its start, at each `recnew` event and every 60 s
+  while one waits. `id.get`'s owner gains `"change"`: null, or `{"state":"waiting","left_s":N,"mine":bool}` (`mine`:
+  started on this computer). The same object is told to every page as `state.changed {"recovery":{"change":...}}`
+  and is in `state.get`.
+  - On the home, at `applied` with the kept OWNREC equal to the node's: the two files written, the kept one dropped,
+    the recovery state `confirmed`. At `cancelled`: the kept one dropped; nothing else changes.
+- **`id.recovery.stop`** (every computer of the owner, the home too): `dir owner recno`. `{}`; `not_available`
+  `{"why":"none"}` when nothing waits or the node cannot take it.
+- **Failure cases.**
+
+| what happens | what the engine does |
+|---|---|
+| the engine stops between the check and the node's answer | nothing was written; the new words are gone with the memory; the owner asks again |
+| the engine stops during the two days | the node holds the change; at the next start `recstat` says where it is; an `applied` that came while the engine was down is seen by the OWNREC `recstat` gives being the kept one: the files written then |
+| the node cannot be asked | `change` stays what it was last known, null at a start; asked again every 60 s |
+| the files cannot be written at `applied` | said in the log (F07), tried again at each look; the kept OWNREC stays until written |
+| a `recstat` line of another form | skipped, said once |
+
+- **Invariants.** **RW-I1** the home's files change only by section 38's own way (its only computer) or at the node's
+  `applied`; **RW-I2** no word, seed, key or signature of this section is logged or written to the state (the kept
+  OWNREC is public); **RW-I3** the old seed is wiped at the check, a cancel, and the engine's stop; **RW-I4** a stop is
+  one press and needs no words.
+
+### 135.2 The window
+- **Settings, Your identity.** "I don't have them" now leads somewhere. Alone (`id.get`'s `owner.alone`): "This is
+  your only computer, so it can make new words now. Your current words stop working the moment the new ones are
+  checked." with "Make new words now". With other computers: section 38's text of the two days, with "Start the two
+  days". Then the new words as before (shown, written down, two of them asked).
+- After the check, when it waits: "Your new words start working on <day and time>. Until then your current words stay
+  your words." with "Stop the change", and under it "Written down and checked. Keep them safe: they are not your words
+  yet." While a change waits the card offers no other new words. With the words given: done as before.
+- A node older than the change, with other computers: "This needs the next version of DeepNile on your computers.";
+  the new words are dropped, nothing changed.
+- **On every computer of the owner, in every place:** a notice above the place while a change waits: on the computer
+  that started it, "New recovery words start working on <day and time>." and "Until then your current words stay your
+  words. Every computer of yours says so, and any of them can stop it."; on the others, "New recovery words were asked
+  for from another of your computers. They start working on <day and time>." and "If this wasn't you, stop it now.";
+  both with "Stop the change". After a stop, where it was pressed: "The change was stopped. Your current words stay.",
+  gone by itself after twelve seconds. The day and time are the reader's own (weekday, day, month, hour, minute) and
+  keep their minute from look to look; the card says the notice's minute.
+- Both languages and both looks; the notice is a region, and a line a screen reader is told of once says it.
+
+### 135.3 Tests
+`tools\engine\test\test_recnew.py`, the fake node's `dir owner recnew|recno|recstat` scripted by MARKDIR/recnew.json:
+**RN1** words given, another computer: the node's line carries the new OWNREC, the old key and a signature that checks;
+`ok applied`: the files as section 38's; **RN2** lost, another computer: the line ends `-`; `ok waiting`: nothing
+written, `change` waiting with the time left, told to a watching page; **RN3** the node says applied later: the files
+written then, `change` null, the state confirmed; **RN4** `id.recovery.stop`: the node's `recno`, `change` null, the
+files untouched, a second stop `not_available`; **RN5** a joined computer: `change` from `recstat` (not mine), its stop;
+renew refused as before; **RN6** the only computer: lost at once without the node's help (its `bad:`); with another
+computer and an old node: `not_available`, nothing changed; **RN7** the engine stopped during the wait and the node
+applied meanwhile: written at the start; **RN8** a renew while a change waits `busy`; both `words` and `lost`
+`bad_request`; **RN9** the log, the state file and the diagnostics hold no word, seed or signature (RW-I2).
+ID12-ID15 once (section 38's way untouched on a lone computer). The window, `tools\app\test\test_recnew_ui.py`:
+**MW39** the home with another computer, the words lost, through the page: the card's waiting line and the notice name
+the same day, in both languages, above the conversation too; "Stop the change" on the notice: the node asked, the
+stopped line, the card as before; **MW40** another computer of the owner whose node holds a change it did not ask for:
+the notice with its warning in every place, Arabic, its stop; **MW41** (a) the only computer: its own text, the words
+made at once, the file names the new key; (b) another computer and an older node: the next version's line, nothing
+changed, no words held.
+
+### 135.5 Result (8 Dec 2026)
+The engine 0.1.95 against the fake node: RN1-RN9 9 of 9 at the first run, ID12-ID15 4 of 4. The window: MW39-MW41 3
+of 3 at the first run, but the screenshots showed three faults the cases had not asked about: the card's day came out
+empty (a second function of the same name in the file), the notice stood beside the conversation instead of above
+it, and the read-out line was compared before it was written (the driver's). Mended; MW39 now asks for the day in the
+card and the notice's width above the conversation; it passed again. MW10 and CW1, CW2 once on the new build: as
+before. Not run: RN6's node down (only its `bad:`), a real node (mt-node v9.8o is not built), the Mac's and Linux's frames.
+
+### 135.4 Named
+- Until mt-node v9.8o runs, a real home with other computers answers `not_available` to a change (its node says
+  `bad:`), and the page says "This needs the next version of DeepNile on your computers."; a lone computer works today.
+- Which computers have not taken the new words yet is not shown (the node's `recstat` does not say it).
+- The power for another computer to start a change is not built (3b.11 R3): a lost home is replaced by recovery.

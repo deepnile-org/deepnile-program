@@ -193,6 +193,48 @@ def owner(line):
             os.replace(tmp, fn)
             say({"ev": "owner", "what": "devices"})
         return ans + "\n"
+    if what in ("recnew", "recno", "recstat"):   # program-spec 135 (P137): directory-spec 3b.11's lines, as MARKDIR/recnew.json scripts them
+        rf = os.path.join(mark, "recnew.json")
+        try:
+            with open(rf, encoding="utf-8") as f:
+                rs = json.load(f)
+        except (OSError, ValueError):
+            return "bad: dir owner ...\n"   # no script: a node older than 3b.11
+
+        def keep():
+            with open(rf + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(rs, f)
+            os.replace(rf + ".tmp", rf)
+        if what == "recstat":
+            if "raw" in rs:
+                return rs["raw"]
+            st = "REC state=waiting left=%d mine=%d hash=%s" % (rs.get("left", 172800), rs.get("mine", 0), "ab" * 8) if rs.get("state") == "waiting" else "REC state=none"
+            return st + "\n" + ("OWNREC " + rs["ownrec"] + "\n" if rs.get("ownrec") else "") + "ok\n"
+        if what == "recnew" and len(w) >= 6:
+            ans = rs.get("recnew", "ok applied")
+            if ans == "ok applied":
+                rs["ownrec"] = w[3]
+                rs["state"] = "none"
+                keep()
+                say({"ev": "recnew", "what": "applied"})
+            elif ans.startswith("ok waiting"):
+                rs["state"] = "waiting"
+                rs["left"] = int(ans.split()[2])
+                rs["mine"] = 1
+                rs["pending"] = w[3]
+                keep()
+                say({"ev": "recnew", "what": "waiting"})
+            return ans + "\n"
+        if what == "recno":
+            if rs.get("state") != "waiting":
+                return "err recno: none waits\n"
+            if rs.get("recno", "ok") != "ok":
+                return rs["recno"] + "\n"
+            rs["state"] = "none"
+            rs.pop("pending", None)
+            keep()
+            say({"ev": "recnew", "what": "cancelled"})
+            return "ok\n"
     return "bad: dir owner ...\n"
 
 

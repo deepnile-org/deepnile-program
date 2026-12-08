@@ -42,7 +42,7 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.94";
+static const char* VERSION = "0.1.95";
 static const char* ROUND = "P129";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
@@ -581,18 +581,6 @@ static std::vector<string> bip39_words(const unsigned char ent[32]) {
 
 // a new recovery key for the owner: its seed held in memory, a new OWNREC signed, this device's pairing written again
 // the OWNREC for a recovery seed, signed now, and this device's pairing written again with it
-static bool write_ownrec(const mtid::DevKey& owner, const unsigned char rs[32]) {
-    mtid::DevKey r; mtid::ed25519_keypair(rs, r.sk, r.pk); dnos::wipe(r.sk, sizeof r.sk);
-    const std::string rec = mtcard::ownrec_make(owner, r.pk, (uint64_t)time(nullptr));
-    mtid::DevKey dev;
-    if (!read_protected_key(keyp(DN_T("device.key")), dev)) { LOG.line("IDENTITY", "the device key cannot be read: no pairing written"); return false; }
-    const std::string f13 = mtcard::owner_field(owner, dev.pk);
-    dnos::wipe(dev.sk, sizeof dev.sk);
-    if (!write_atomic(keyp(DN_T("owner.key.ownrec")), hexs(rec) + "\n") || !write_atomic(keyp(DN_T("device.key.owner")), hexs(f13) + "\n" + hexs(rec) + "\n")) {
-        LOG.line("IDENTITY", "the owner's record could not be written (F07)"); return false;
-    }
-    return true;
-}
 static bool new_recovery(const mtid::DevKey& owner) {
     unsigned char rs[32];
     if (!random_bytes(rs, 32)) return false;
@@ -623,7 +611,14 @@ static void identity_at_start() {
 // the new seed lives in memory only until the new words are confirmed; only then is the OWNREC signed (ID-I2)
 static unsigned char g_renew_seed[32];
 static bool g_renew_held = false;
-static void renew_wipe() { dnos::wipe(g_renew_seed, sizeof g_renew_seed); g_renew_held = false; }
+static void renew_old_wipe();                     // recnew.inc: the old seed the typed words gave (RW-I3)
+static void renew_wipe() { dnos::wipe(g_renew_seed, sizeof g_renew_seed); g_renew_held = false; renew_old_wipe(); }
+static J rc_change();                             // recnew.inc: the change of words the node holds, or null
+static J rc_obj();
+static const string& rc_kept();                   // recnew.inc: the home's new OWNREC the node holds (hex), or ""
+static void rc_keep(const string& hex);
+static void rc_hold_old(const unsigned char seed[32]);
+static string rc_give(std::unique_lock<std::mutex>& g, const mtid::DevKey& owner, const unsigned char new_seed[32], double& left_s);
 // 24 BIP 39 words back to their 32 bytes; false when a word is not the list's or the checksum is wrong
 static bool bip39_seed(const J& words, unsigned char out[32]) {
     std::vector<string> ws;
@@ -665,13 +660,14 @@ static bool ownrec_recovery(unsigned char out[32]) {
 
 static bool devs_removed_now();   // devices.inc (section 132, P134)
 static string devs_self_name();
+static bool leave_has_computers();                 // leave.inc
 static J id_obj() {
     J r = J::obj();
     string dname = devs_self_name();   // 132.2: this computer's record's name, once the list is known
     J d = J::obj(); d.set("name", dname.empty() ? J() : J(dname)); d.set("since", J()); d.set("keys", keys_form()); r.set("device", d);   // keys: E.9
     J o = J::obj(); o.set("state", devs_removed_now() ? "removed" : owner_exists() ? "home" : g_joined ? "joined" : "none");   // 132.2: removed   // 94.4: joined
     o.set("recovery", owner_exists() ? g_rec_state : "none");
-    o.set("renewing", g_renew_held); r.set("owner", o);
+    o.set("renewing", g_renew_held); o.set("change", rc_change()); o.set("alone", owner_exists() && !leave_has_computers()); r.set("owner", o);   // change, alone: section 135
     r.set("instead", leave_offered());                 // section 96.1
     if (leave_pending()) r.set("moving", leave_moving_obj());   // 96.5
     return r;
@@ -692,6 +688,7 @@ static bool save_state(bool clean) {
     J s = J::obj(); s.set("version", VERSION); s.set("clean_stop", clean); s.set(clean ? "stopped" : "started", iso_now());
     s.set("first_run", g_first);
     s.set("recovery", g_rec_state);
+    if (!rc_kept().empty()) s.set("recnew", rc_kept());   // section 135: the new OWNREC the node holds (public bytes)
     if (g_udp_port) s.set("udp_port", (double)g_udp_port);   // section 52
     if (!g_member_ports.empty()) { J mp = J::obj(); for (auto& kv : g_member_ports) mp.set(kv.first, (double)kv.second); s.set("member_ports", mp); }   // part 2
     if (!g_start_rates.empty()) { J a = J::arr(); for (double r : g_start_rates) a.push(r); s.set("start_rates", a); }   // section 68
@@ -708,6 +705,7 @@ static J state_obj() {
     s.set("children", children_obj());
     s.set("first_run", first_obj());
     s.set("net", net_obj());                   // section 52: mt-node's events, counts and states
+    s.set("recovery", rc_obj());               // section 135: a change of recovery words that waits
     J fake;
     s.set("check", help_fake_check(fake) ? fake : g_check);   // section 97.4: the install check (null while it runs at the start)
     return s;
@@ -1466,6 +1464,7 @@ static bool g_devs_want = false;                        // section 132 (P134): t
 static bool g_node_open_given = false;                  // section 132.1: the {open} the running node was started with
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
+static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
 static bool g_frs_want = false;                         // section 133 (P135): the node's list of friends asked again (friends.inc)
 static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
 static void frs_event(const J& e);                      // friends.inc: a `pake` event of the friend's run
@@ -1837,13 +1836,14 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 #include "ask.inc"      // asking: the engine's client of head-serve (section 52, part 3)
 #include "devices.inc"  // My computers: the list, a rename, a removal (section 132, P134)
 #include "friends.inc"  // Friends: the list, the invite, an ending (section 133, P135)
+#include "recnew.inc"   // new recovery words with other computers, the two days (section 135, P137)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
 
 static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "prefs.get", "prefs.set", "legal.get", "legal.agree", "engine.quit", "log.tail",
                             "offer.get", "offer.set", "offer.why", "offer.preview", "share.pause", "share.resume", "share.watch",
                             "diag.make", "diag.save", "diag.drop", "first.measure", "first.finish", "check.card_yes", "notices.get",
-                            "id.get", "id.owner.new", "id.recovery.show", "id.recovery.check", "id.recovery.skip", "id.recovery.renew", "id.recovery.cancel",
+                            "id.get", "id.owner.new", "id.recovery.show", "id.recovery.check", "id.recovery.skip", "id.recovery.renew", "id.recovery.cancel", "id.recovery.stop",
                             "conv.new", "conv.list", "conv.get", "conv.rename", "conv.pin", "conv.delete", "conv.restore", "conv.search", "conv.export", "conv.move",
                             "project.list", "project.new", "project.set", "project.delete",
                             "ask.quote", "ask.send", "ask.stop", "ask.watch", "ask.continue",
@@ -2222,6 +2222,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (op == "id.get") { joined_refresh(); c->reply(id, id_obj()); return; }   // 94.4: read again, so an edited .owner is seen
     if (pair_op(c, id, op, a, g)) return;              // section 92 (P83)
     if (devs_op(c, id, op, a, g)) return;              // section 132 (P134)
+    if (rc_op(c, id, op, a, g)) return;                // section 135 (P137)
     if (frs_op(c, id, op, a, g)) return;               // section 133 (P135)
     if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
         if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
@@ -2250,8 +2251,11 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (op == "id.recovery.renew") {                   // section 38: new words, held until they are confirmed
         if (!owner_exists()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return; }
         if (g_renew_held || g_rec_state == "unconfirmed") { c->error(id, "busy", "err.busy"); return; }
+        if (rc_change().is_obj() || !rc_kept().empty()) { J d = J::obj(); d.set("why", "change"); c->error(id, "busy", "err.busy", d); return; }   // section 135: one waits
         const J* ws = a.get("words");
-        if (g_rec_state == "confirmed") {
+        bool lost = a.flag("lost", false);   // section 135: without the current words
+        if (lost && (ws || g_rec_state != "confirmed")) { J d = J::obj(); d.set("field", "lost"); c->error(id, "bad_request", "err.bad_request", d); return; }
+        if (g_rec_state == "confirmed" && !lost) {
             if (!ws) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
             unsigned char given[32], rec[32];
             bool match = false;
@@ -2260,9 +2264,10 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
                 match = memcmp(k.pk, rec, 32) == 0;
                 dnos::wipe(k.sk, sizeof k.sk);
             }
+            if (match) rc_hold_old(given);   // section 135: its signature on the change, at the check
             dnos::wipe(given, sizeof given);
             if (!match) { LOG.line("IDENTITY", "new words asked for with words that are not this identity's: nothing changed"); J r = J::obj(); r.set("ok", false); r.set("why", "words"); c->reply(id, r); return; }
-        } else if (ws) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
+        } else if (ws && !lost) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
         if (!random_bytes(g_renew_seed, 32)) { c->error(id, "internal", "err.internal"); return; }
         g_renew_held = true;
         LOG.line("IDENTITY", "new recovery words made, held in memory until they are confirmed (the current ones stay until then)");
@@ -2300,11 +2305,17 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
         if (ok) {                                      // only now: the new OWNREC, this device's pairing again (ID-I2)
             mtid::DevKey o;
             if (!read_protected_key(keyp(DN_T("owner.key")), o)) { c->error(id, "internal", "err.internal"); return; }
-            bool wrote = write_ownrec(o, g_renew_seed);
+            double left = 0;
+            string how = rc_give(g, o, g_renew_seed, left);   // section 135: through the node, so every computer takes it
             dnos::wipe(o.sk, sizeof o.sk);
-            if (!wrote) { c->error(id, "internal", "err.settings_not_saved"); return; }
-            renew_wipe(); g_rec_state = "confirmed"; save_state(false);
-            LOG.line("IDENTITY", "the new recovery words were confirmed: the owner's record names their key now; the old words stopped");
+            if (how == "write") { c->error(id, "internal", "err.settings_not_saved"); return; }
+            if (how == "node" || how == "refused") { J d = J::obj(); d.set("why", how); c->error(id, "not_available", "err.not_available", d); return; }   // the new words stay held
+            renew_wipe();
+            if (how == "now") { g_rec_state = "confirmed"; save_state(false); LOG.line("IDENTITY", "the new recovery words were confirmed: the owner's record names their key now; the old words stopped"); }
+            else LOG.line("IDENTITY", "the new recovery words were confirmed; they work after the wait, while every computer of the owner says so (section 135)");
+            J r = J::obj(); r.set("ok", true); r.set("when", how); if (how == "later") r.set("left_s", left);
+            c->reply(id, r);
+            return;
         }
         J r = J::obj(); r.set("ok", ok);
         c->reply(id, r);
@@ -2724,6 +2735,7 @@ int main(int argc, char** argv) {
         up_start(unclean);                                     // 42.4b: APPLYING, TRYING, ROLLING_BACK read first
         models_start();                                        // 46: the catalogue kept, what is held, the jobs left open
         if (st.is_obj() && st.get("recovery") && st.get("recovery")->is_str()) g_rec_state = st.str("recovery");
+        if (st.is_obj() && st.get("recnew") && st.get("recnew")->is_str() && st.str("recnew").size() == 282) rc_keep(st.str("recnew"));   // section 135
         if (st.is_obj()) { g_udp_port = (int)st.num("udp_port", 0); if (g_udp_port < 49152 || g_udp_port > 65535) g_udp_port = 0; }   // section 52
         if (st.is_obj()) if (const J* mp = st.get("member_ports")) if (mp->is_obj()) for (auto& kv : mp->o) if (kv.second.is_num() && kv.second.n > 1024 && kv.second.n < 65536) g_member_ports[kv.first] = (int)kv.second.n;   // part 2
         if (st.is_obj()) if (const J* sr = st.get("start_rates")) {   // section 68 (SR-E2): numbers from 20 to 2,000, at most three
@@ -2797,6 +2809,7 @@ int main(int argc, char** argv) {
             leave_look();     // section 96.4 (P86): a join instead's move, 150 ms of it a turn
             devs_look();      // section 132 (P134): the owner's computers, as the node knows them
             frs_look();       // section 133 (P135): his friends, and the friend's code
+            rc_look();        // section 135 (P137): a change of recovery words the node holds
             g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
         }
         devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers

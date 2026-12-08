@@ -136,15 +136,55 @@
     DNE.call("state.get").then(function (m) {
       if (!m.ok) return;
       if (m.r.first_run && !m.r.first_run.done) { location.href = "../firstrun/index.html"; return; }   // section 29
-      st.agreed = m.r.first_run && m.r.first_run.step !== "legal"; if (st.agreed) loadShare(); render();
+      st.agreed = m.r.first_run && m.r.first_run.step !== "legal"; if (st.agreed) loadShare();
+      if (m.r.recovery) recTake(m.r.recovery.change);
+      render();
     });
     DNE.watch("state.watch", function (ev, d) {
       if (d.update && window.DNSettings) DNSettings.update(d.update);   /* 42.4c: the updates card follows the engine */
+      if (d.recovery) recTake(d.recovery.change);   /* section 135: a change of recovery words that waits */
       if (d.check && window.DNTalk && DNTalk.check) DNTalk.check(d.check);   /* 97.4: the install check's change reaches the asking page */
       if (d.first_run) { var was = st.agreed; st.agreed = d.first_run.step !== "legal"; if (st.agreed && !was) loadShare(); render(); }
     });
   }
 
+  /* ---- section 135: new recovery words that wait their two days; said on every computer of the owner, stopped by one press */
+  var rec = { change: null, end: 0, stopped: false, busy: false };
+  function recWhen(c) {
+    var d = new Date(rec.end), ar = lang === "ar";
+    return new Intl.DateTimeFormat(ar ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(d);
+  }
+  function recTake(c) {
+    var was = rec.change;
+    rec.change = c && c.state === "waiting" ? c : null;
+    var end = rec.change ? Date.now() + rec.change.left_s * 1000 : 0;
+    if (!rec.change || !was || Math.abs(end - rec.end) > 120000) rec.end = end;   /* the same minute said at every look */
+    window.DNRecEnd = rec.end;
+    if (rec.change) rec.stopped = false;
+    if (!was && rec.change) { var l = $("recnote-live"); if (l) { l.textContent = ""; setTimeout(function () { l.textContent = t(rec.change.mine ? "rn.mine" : "rn.other").replace("{when}", recWhen(rec.change)); }, 30); } }
+    recDraw();
+    if (window.DNSettings && DNSettings.change) DNSettings.change(rec.change);
+  }
+  function recDraw() {
+    var n = $("recnote"); if (!n) return;
+    var c = rec.change;
+    n.hidden = !(c || rec.stopped) || st.engine !== "up";
+    if (n.hidden) return;
+    $("recnote-stop").hidden = !c; $("recnote-stop").disabled = rec.busy;
+    if (!c) { $("recnote-t").textContent = t("rn.stopped"); $("recnote-p").textContent = ""; $("recnote-p").hidden = true; return; }
+    $("recnote-p").hidden = false;
+    $("recnote-t").textContent = t(c.mine ? "rn.mine" : "rn.other").replace("{when}", recWhen(c));
+    $("recnote-p").textContent = t(c.mine ? "rn.minep" : "rn.otherp");
+  }
+  function recStop() {
+    if (rec.busy || !rec.change) return;
+    rec.busy = true; recDraw();
+    DNE.call("id.recovery.stop").then(function (m) {
+      rec.busy = false;
+      if (m.ok) { rec.change = null; rec.end = 0; window.DNRecEnd = 0; rec.stopped = true; var l = $("recnote-live"); if (l) l.textContent = t("rn.stopped"); setTimeout(function () { rec.stopped = false; recDraw(); }, 12000);   /* said, then gone */ if (window.DNSettings && DNSettings.change) DNSettings.change(null); }
+      recDraw();
+    });
+  }
   /* ---- what shows */
   function setChecked(id, on, disabled) { var i = $(id); if (!i) return; i.checked = !!on; i.disabled = !!disabled; }
   function render() {
@@ -153,6 +193,7 @@
     $("eng-chip").querySelector(".dn-dot").className = "dn-dot" + (up ? "" : " dn-not");
     $("eng-word").textContent = t("chip." + st.engine);
     $("start").removeAttribute("aria-busy");
+    recDraw();   /* section 135 */
     $("place-share").hidden = !up || st.place !== "share";
     var talkWas = $("place-talk").hidden;   /* section 53 */
     $("place-talk").hidden = !up || st.place !== "talk";
@@ -308,6 +349,7 @@
     DNE.call(paused ? "share.resume" : "share.pause", {}).then(function () { return DNE.call("offer.why"); }).then(function (m) { if (m.ok) st.why = m.r; render(); });
   });
   $("start").addEventListener("click", function () { this.setAttribute("aria-busy", "true"); DNE.startEngine(); });
+  $("recnote-stop").addEventListener("click", recStop);   /* section 135 */
   /* the flyout's Settings button (section 39) opens this window on Settings */
   if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener("message", function (e) {
     var m = e.data;

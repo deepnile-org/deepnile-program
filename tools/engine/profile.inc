@@ -470,6 +470,7 @@ static void net_event(Child& c, const string& line) {
     if (ev == "stop") { c.stop_why = e.str("why"); c.stop_which = e.str("which"); return; }   // section 69 (NS-E1): v9.6s, before its exit 4
     if (ev == "pake") { if (e.str("kind") == "friend") frs_event(e); else pair_event(e); return; }   // section 92 (P83): link-pake-spec 12.3; the friend's run apart (133.1, FRD-I6)
     if (ev == "friend") { g_frs_want = true; return; }   // section 133.1 (P135): directory-spec 3b.10's event
+    if (ev == "recnew") { rc_wanted(); return; }     // section 135 (P137): directory-spec 3b.11's event
     if (ev == "partner") {
         J ps = g_net.get("partners") ? *g_net.get("partners") : J::obj();
         J p = J::obj(); p.set("state", e.str("state")); p.set("via", e.str("via"));

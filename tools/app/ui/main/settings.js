@@ -38,12 +38,18 @@
     if (!S.flow) {
       var ok = o.recovery === "confirmed";
       var state = ok ? '<span class="m-state"><i class="m-dot"></i><span>' + esc(t("se.wok")) + "</span></span>" : '<span class="m-state is-bad"><i class="m-dot"></i><span>' + esc(t("se.wskip")) + "</span></span>";
-      h += row("se.words", state, ok ? btn("w-new", "se.wnew") : btn("w-now", "se.wnow", "dn-main"));
+      var ch = o.change && o.change.state === "waiting" ? o.change : null;   /* section 135: new words that wait their two days */
+      h += row("se.words", state, ch ? "" : ok ? btn("w-new", "se.wnew") : btn("w-now", "se.wnow", "dn-main"));
+      if (ch) h += '<div class="dn-warn" id="w-wait"><p>' + esc(t(ch.mine ? "se.wait" : "se.waito")).replace("{when}", bdi(changeDay(ch))) + '</p><div class="dn-actions">' + btn("w-stop", "rn.stop", "dn-second") + "</div></div>";
+      if (S.later) h += '<p class="m-okline"><i class="m-dot"></i>' + esc(t("se.laterok")) + "</p>";
+      if (S.fail) h += '<p class="m-bad" role="alert">' + esc(t(S.fail)) + "</p>";
       if (S.done) h += '<p class="m-okline"><i class="m-dot"></i>' + esc(t("se.done")) + "</p>";
       c.innerHTML = h;
       var e;
-      if ((e = $("w-new"))) e.onclick = function () { S.done = false; S.flow = "type"; S.bad = false; identity(); var f = $("w-in"); if (f) f.focus(); };
+      if ((e = $("w-new"))) e.onclick = function () { S.done = false; S.fail = null; S.flow = "type"; S.bad = false; identity(); var f = $("w-in"); if (f) f.focus(); };
       if ((e = $("w-now"))) e.onclick = function () { S.done = false; renew(null); };
+      var sb = $("w-stop");
+      if (sb) sb.onclick = function () { sb.disabled = true; DNE.call("id.recovery.stop").then(function () { S.later = false; endWords(); }); };
       return;
     }
     if (S.flow === "type") {
@@ -60,11 +66,12 @@
       return;
     }
     if (S.flow === "lost") {
-      h += '<h4 class="dn-h3">' + esc(t("se.lt")) + '</h4><div class="dn-warn"><p>' + esc(t("se.ls")) + "</p>" +
-        row("se.lgo", esc(t("se.later")), '<button type="button" class="dn-btn dn-quiet dn-small" disabled aria-disabled="true">' + esc(t("se.lgo")) + "</button>", true) +
-        '<div class="dn-actions">' + btn("w-back", "se.ncancel") + "</div></div>";
+      h += '<h4 class="dn-h3">' + esc(t("se.lt")) + '</h4><div class="dn-warn"><p>' + esc(t(o.alone ? "se.lsolo" : "se.ls")) + "</p>" +
+        (S.lostFail ? '<p class="m-bad" role="alert">' + esc(t(S.lostFail)) + "</p>" : "") +
+        '<div class="dn-actions">' + btn("w-lostgo", o.alone ? "se.lgo1" : "se.lgo", "dn-main") + btn("w-back", "se.ncancel") + "</div></div>";
       c.innerHTML = h;
-      $("w-back").onclick = function () { S.flow = "type"; identity(); };
+      $("w-back").onclick = function () { S.flow = "type"; S.lostFail = null; identity(); };
+      $("w-lostgo").onclick = function () { S.lostFail = null; renew(null, true); };
       return;
     }
     if (S.flow === "words") {
@@ -87,16 +94,22 @@
       c.innerHTML = h;
       $("w-check").onclick = function () {
         DNE.call("id.recovery.check", { at: S.pos, words: [$("w-a").value, $("w-b").value] }).then(function (m) {
-          if (m.ok && m.r.ok) { S.done = true; endWords(); return; }
+          if (m.ok && m.r.ok) { S.done = m.r.when !== "later"; S.later = m.r.when === "later"; endWords(); return; }
+          if (!m.ok && m.err && m.err.code === "not_available") { S.fail = m.err.d && m.err.d.why === "node" ? "se.lnode" : "se.lfail"; DNE.call("id.recovery.cancel").then(endWords); return; }   /* 135.4: its node is older, or refused */
           S.bad = true; identity();
         });
       };
       $("w-again").onclick = function () { S.flow = "words"; identity(); };
     }
   }
-  function renew(words) {
-    var a = words === null ? {} : { words: words };
+  function changeDay(ch) {
+    return new Intl.DateTimeFormat(lang() === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(new Date(window.DNRecEnd || (S.changeAt || Date.now()) + ch.left_s * 1000));   /* the notice's minute, when it has one */
+  }
+  function renew(words, lost) {
+    var a = lost ? { lost: true } : words === null ? {} : { words: words };
+    S.later = false;
     DNE.call("id.recovery.renew", a).then(function (m) {
+      if (lost && (!m.ok || !m.r.ok)) { S.flow = "lost"; S.lostFail = "se.lfail"; identity(); return; }
       if (!m.ok || !m.r.ok) { S.flow = "type"; S.bad = true; identity(); return; }
       return DNE.call("id.recovery.show").then(function (w) {
         S.words = w.ok ? w.r.words : []; S.flow = "words"; S.copied = false; S.bad = false;
@@ -108,7 +121,7 @@
   function endWords() {
     S.flow = null; S.words = []; S.copied = false;
     DNE.clearSecret(); DNSheet.clear();
-    DNE.call("id.get").then(function (m) { if (m.ok) S.owner = m.r.owner; identity(); });
+    DNE.call("id.get").then(function (m) { if (m.ok) { S.owner = m.r.owner; S.changeAt = Date.now(); } identity(); });
   }
 
   /* ---- the start at sign-in (37), sharing before sign-in (a later version) */
@@ -275,7 +288,7 @@
     host = host || document.querySelector("#place-settings .m-cards");
     Promise.all([DNE.call("id.get"), DNE.call("prefs.get"), DNE.call("legal.get"), DNE.call("state.get"), DNE.call("update.get")]).then(function (r) {
       if (r[4] && r[4].ok) S.update = r[4].r;
-      if (r[0].ok) S.owner = r[0].r.owner;
+      if (r[0].ok) { S.owner = r[0].r.owner; S.changeAt = Date.now(); }
       if (r[1].ok) S.prefs = r[1].r;
       if (r[2].ok) S.legal = r[2].r;
       if (r[3].ok && r[3].r.engine) S.version = r[3].r.engine.version || "";
@@ -285,5 +298,6 @@
     });
     if (wv) wv.postMessage({ shell: "remove_info" });
   }
-  window.DNSettings = { show: show, render: render, update: function (u) { S.update = u; if (host) about(); } };
+  window.DNSettings = { show: show, render: render, update: function (u) { S.update = u; if (host) about(); },
+    change: function (ch) { if (!S.owner) return; S.owner.change = ch; S.changeAt = Date.now(); if (!ch) S.later = false; if (host && !S.flow) identity(); } };   /* section 135: the main window's word of the change */
 })();

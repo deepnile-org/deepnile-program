@@ -210,7 +210,7 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .t-top .t-new .dn-start { min-width: 0; }
 .t-top .t-new .dn-start > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-top .t-new .dn-keys kbd { background: color-mix(in srgb, var(--on-brand) 18%, transparent); color: var(--on-brand); }
-.m-main.is-talk { padding: 0; overflow: hidden; display: flex; }
+.m-main.is-talk { padding: 0; overflow: hidden; display: flex; flex-direction: column; }   /* a column: section 135's notice sits above the place */
 .m-main.is-talk > .t-place { max-width: none; margin: 0; }
 .t-place { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--m-stand); }
 .t-place[hidden] { display: none; }
@@ -335,3 +335,7 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 :root[dir="rtl"] .t-branch dn-icon { transform: scaleX(-1); }
 .t-edit { width: min(640px, 84vw); }
 .t-edit-bar { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* a change of recovery words that waits (program-spec 135): the notice above every place */
+#recnote { margin-block-end: 16px; }
+.m-main.is-talk > #recnote { flex: none; width: min(820px, calc(100% - 32px)); margin: 12px auto 0; }

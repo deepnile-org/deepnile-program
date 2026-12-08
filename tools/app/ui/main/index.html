@@ -56,6 +56,11 @@
     <section class="dn-fits" id="down" hidden>
       <div class="dn-notice"><b data-t="f01.t">DeepNile isn't running in the background. Start it?</b><p data-t="f01.p">Your conversations and settings stay as they are.</p><button type="button" class="dn-btn dn-main dn-small" id="start" data-t="f01.go">Start it</button></div>
     </section>
+    <!-- a change of recovery words that waits (docs/program-spec.md 135): on every computer of the owner, in every place -->
+    <section class="dn-fits" id="recnote" role="region" data-ta="rn.region" aria-label="Recovery words" hidden>
+      <div class="dn-notice"><b id="recnote-t"></b><p id="recnote-p"></p><button type="button" class="dn-btn dn-second dn-small" id="recnote-stop" data-t="rn.stop">Stop the change</button></div>
+    </section>
+    <p class="dn-vh" id="recnote-live" role="status" aria-live="polite"></p>
     <section class="dn-fits" id="update" hidden>
       <div class="dn-notice"><b data-t="f05.t">This window is from an older version.</b><p data-t="f05.p">Close it and open DeepNile again.</p></div>
     </section>
