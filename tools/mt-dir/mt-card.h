@@ -341,6 +341,8 @@ inline size_t utf8_whole(const std::string & s, size_t max) {   // the length of
     }
     return i;
 }
+inline bool devrec_text_ok(const std::string & s, size_t max);
+inline bool utf8_text_ok(const std::string & s, size_t max) { return devrec_text_ok(s, max); }   // (3b.10: an FRLAB's name by a DEVREC's rule)
 inline bool devrec_text_ok(const std::string & s, size_t max) {   // a DEVREC's name or system: its form
     if (s.size() > max || utf8_whole(s, max) != s.size()) return false;
     for (const unsigned char ch : s) if (ch < 0x20 || ch == 0x7f) return false;
@@ -380,6 +382,96 @@ inline std::string gone_check(const std::string & g, std::string & owner_out, st
     if (!own_ok(d, "DNILE-OWNGONE1", g.substr(0, REVOKE_B), g.substr(REVOKE_B))) return "the GONE is not signed by the device its REVOKE names";
     owner_out = o; device_out = d; from_out = f; return "";
 }
+
+// ---- directory-spec 3b.10 (mt-node v9.8n): a friendship carried. economy-protocol-spec 2.1's three messages, and the owner's own
+// name for a friend (FRLAB), which never leaves his computers. Numbers little-endian.
+//   FRIEND    "DNFR1" | owner A (32) | owner B (32), A below B bytewise | made (u64) | sig (64) by A over "DNILE-FRIEND1" | the 77
+//             bytes | sig (64) by B over "DNILE-FRIEND1" | the 141 bytes before it (A's signature too)                    205
+//   UNFRIEND  "DNFU1" | the signer's owner key (32) | the other's (32) | time (u64) | sig (64) by the signer over "DNILE-UNFRIEND1" 141
+//   FRDEV     "DNFD1" | owner (32) | seq (u32) | n (u16, 256 at most) | n x device key (32) | time (u64) | sig over "DNILE-FRDEV1" 115 + 32n
+//   FRLAB     "DNFL1" | owner (32) | the friend's owner key (32) | seq (u32) | name length (u8, 64 at most) | name | sig over
+//             "DNILE-FRLAB1"                                                                                              138-202
+//   FR_OFFER  an OWNREC (141) | the sender's device key (32) | sig (64) by its owner over "DNILE-FROFFER1" | the OWNREC | the
+//             device key | the session's handshake hash (32): the hash is not sent, each side holds its own session's. (The
+//             device key: rule 5's one known device is met over 10.11's path, which needs it)                             237
+// Every signature covers its domain string and every byte before it. A friend's digest: the first 8 bytes of BLAKE2b-256 over
+// made (u64) | the newest UNFRIEND's time or 0 (u64) | his FRDEV's seq held or 0 (u32) | our FRLAB's seq for him or 0 (u32)
+static const size_t FRIEND_BODY_B = 77, FRIEND_HALF_B = 141, FRIEND_B = 205, UNFRIEND_B = 141, FRDEV_MIN_B = 115, FRDEV_WIRE_MAX = 256, FRDEV_MAX = 32, FRLAB_MIN_B = 138, FRLAB_NAME_MAX = 64, FROFFER_B = 237, FRSUM_B = 56;
+inline bool utf8_text_ok(const std::string & s, size_t max);   // (below: a DEVREC's rule for a name)
+inline std::string friend_body(const std::string & x32, const std::string & y32, uint64_t made) {   // the lower key first; "" for one key twice
+    if (x32.size() != 32 || y32.size() != 32 || x32 == y32) return std::string();
+    const bool lo = x32 < y32; std::string b = "DNFR1"; b += lo ? x32 : y32; b += lo ? y32 : x32; put(b, made, 8); return b;
+}
+inline std::string friend_sign1(const mtid::DevKey & a, const std::string & body) {   // the holder of the lower key signs first: 141 bytes, "" when the body's first key is not a's
+    return body.size() == FRIEND_BODY_B && body.compare(0, 5, "DNFR1") == 0 && body.compare(5, 32, (const char *) a.pk, 32) == 0 && body.compare(5, 32, body, 37, 32) < 0 ? body + own_sig(a, "DNILE-FRIEND1", body) : std::string();
+}
+inline std::string friend_half_check(const std::string & h, std::string & a_out, std::string & b_out, uint64_t & made_out) {   // a FRIEND's body with the first signature
+    a_out.clear(); b_out.clear(); made_out = 0; if (h.size() != FRIEND_HALF_B || h.compare(0, 5, "DNFR1") != 0) return "not a FRIEND's first half";
+    if (h.compare(5, 32, h, 37, 32) >= 0) return "a FRIEND whose keys are not in order";
+    if (!own_ok(h.substr(5, 32), "DNILE-FRIEND1", h.substr(0, FRIEND_BODY_B), h.substr(FRIEND_BODY_B, 64))) return "the FRIEND's first signature is wrong";
+    a_out = h.substr(5, 32); b_out = h.substr(37, 32); made_out = get(h, 69, 8); return "";
+}
+inline std::string friend_sign2(const mtid::DevKey & b, const std::string & half) {   // the other signs second, over the first signature too: 205 bytes
+    return half.size() == FRIEND_HALF_B && half.compare(37, 32, (const char *) b.pk, 32) == 0 ? half + own_sig(b, "DNILE-FRIEND1", half) : std::string();
+}
+inline std::string friend_check(const std::string & f, std::string & a_out, std::string & b_out, uint64_t & made_out) {   // both signatures (ECO-I10): one alone is no friendship
+    if (f.size() != FRIEND_B) { a_out.clear(); b_out.clear(); made_out = 0; return "not a FRIEND"; }
+    const std::string e = friend_half_check(f.substr(0, FRIEND_HALF_B), a_out, b_out, made_out); if (!e.empty()) { a_out.clear(); b_out.clear(); made_out = 0; return e; }
+    if (!own_ok(b_out, "DNILE-FRIEND1", f.substr(0, FRIEND_HALF_B), f.substr(FRIEND_HALF_B))) { a_out.clear(); b_out.clear(); made_out = 0; return "the FRIEND's second signature is wrong"; }
+    return "";
+}
+inline std::string unfriend_make(const mtid::DevKey & signer, const std::string & other32, uint64_t t) {
+    if (other32.size() != 32 || other32.compare(0, 32, (const char *) signer.pk, 32) == 0) return std::string();
+    std::string b = "DNFU1"; b.append((const char *) signer.pk, 32); b += other32; put(b, t, 8); return b + own_sig(signer, "DNILE-UNFRIEND1", b);
+}
+inline std::string unfriend_check(const std::string & u, std::string & signer_out, std::string & other_out, uint64_t & t_out) {
+    signer_out.clear(); other_out.clear(); t_out = 0; if (u.size() != UNFRIEND_B || u.compare(0, 5, "DNFU1") != 0) return "not an UNFRIEND";
+    if (u.compare(5, 32, u, 37, 32) == 0) return "an UNFRIEND of one key twice";
+    if (!own_ok(u.substr(5, 32), "DNILE-UNFRIEND1", u.substr(0, 77), u.substr(77))) return "the UNFRIEND's signature is wrong";
+    signer_out = u.substr(5, 32); other_out = u.substr(37, 32); t_out = get(u, 69, 8); return "";
+}
+inline std::string frdev_make(const mtid::DevKey & owner, uint32_t seq, const std::vector<std::string> & devices, uint64_t t) {   // "" for the sequence 0, more than 256 devices or a key that is not 32 bytes
+    if (seq == 0 || devices.size() > FRDEV_WIRE_MAX) return std::string();
+    std::string b = "DNFD1"; b.append((const char *) owner.pk, 32); put(b, seq, 4); put(b, devices.size(), 2);
+    for (auto & d : devices) { if (d.size() != 32) return std::string(); b += d; }
+    put(b, t, 8); return b + own_sig(owner, "DNILE-FRDEV1", b);
+}
+inline std::string frdev_check(const std::string & d, std::string & owner_out, uint32_t & seq_out, std::vector<std::string> & devices_out, uint64_t & t_out) {
+    owner_out.clear(); seq_out = 0; devices_out.clear(); t_out = 0; if (d.size() < FRDEV_MIN_B || d.compare(0, 5, "DNFD1") != 0) return "not an FRDEV";
+    const size_t n = (size_t) get(d, 41, 2); if (n > FRDEV_WIRE_MAX || d.size() != FRDEV_MIN_B + 32 * n) return "an FRDEV whose count does not fit its length";
+    if (get(d, 37, 4) == 0) return "an FRDEV with the sequence 0";
+    if (!own_ok(d.substr(5, 32), "DNILE-FRDEV1", d.substr(0, d.size() - 64), d.substr(d.size() - 64))) return "the FRDEV's signature is wrong";
+    owner_out = d.substr(5, 32); seq_out = (uint32_t) get(d, 37, 4); for (size_t i = 0; i < n; i++) devices_out.push_back(d.substr(43 + 32 * i, 32)); t_out = get(d, 43 + 32 * n, 8); return "";
+}
+inline std::string frlab_make(const mtid::DevKey & owner, const std::string & friend32, uint32_t seq, const std::string & name) {   // "" when its form is wrong
+    if (friend32.size() != 32 || seq == 0 || !utf8_text_ok(name, FRLAB_NAME_MAX)) return std::string();
+    std::string b = "DNFL1"; b.append((const char *) owner.pk, 32); b += friend32; put(b, seq, 4); b.push_back((char) name.size()); b += name; return b + own_sig(owner, "DNILE-FRLAB1", b);
+}
+inline std::string frlab_check(const std::string & l, std::string & owner_out, std::string & friend_out, uint32_t & seq_out, std::string & name_out) {
+    owner_out.clear(); friend_out.clear(); seq_out = 0; name_out.clear(); if (l.size() < FRLAB_MIN_B || l.compare(0, 5, "DNFL1") != 0) return "not an FRLAB";
+    const size_t nl = (uint8_t) l[73]; if (nl > FRLAB_NAME_MAX || l.size() != FRLAB_MIN_B + nl) return "an FRLAB whose name does not fit its length";
+    if (get(l, 69, 4) == 0) return "an FRLAB with the sequence 0";
+    if (!utf8_text_ok(l.substr(74, nl), FRLAB_NAME_MAX)) return "an FRLAB whose name is out of form";
+    if (!own_ok(l.substr(5, 32), "DNILE-FRLAB1", l.substr(0, l.size() - 64), l.substr(l.size() - 64))) return "the FRLAB's signature is wrong";
+    owner_out = l.substr(5, 32); friend_out = l.substr(37, 32); seq_out = (uint32_t) get(l, 69, 4); name_out = l.substr(74, nl); return "";
+}
+inline std::string froffer_make(const mtid::DevKey & owner, const std::string & ownrec, const std::string & dev32, const std::string & hash32) {   // the friend's step: the owner key and its device bound to this session
+    return ownrec.size() == OWNREC_B && dev32.size() == 32 && hash32.size() == 32 ? ownrec + dev32 + own_sig(owner, "DNILE-FROFFER1", ownrec + dev32 + hash32) : std::string();
+}
+inline std::string froffer_check(const std::string & o, const std::string & hash32, std::string & owner_out, std::string & dev_out) {   // "" with the owner and its device, or why not (an offer of another session's hash does not check)
+    owner_out.clear(); dev_out.clear(); if (o.size() != FROFFER_B || hash32.size() != 32) return "not an FR_OFFER";
+    std::string ow, rk; const std::string e = ownrec_check(o.substr(0, OWNREC_B), ow, rk); if (!e.empty()) return e;
+    if (!own_ok(ow, "DNILE-FROFFER1", o.substr(0, OWNREC_B + 32) + hash32, o.substr(OWNREC_B + 32))) return "the offer is not signed for this session";
+    owner_out = ow; dev_out = o.substr(OWNREC_B, 32); return "";
+}
+inline std::string fr_digest(uint64_t made, uint64_t unfriend_t, uint32_t dev_seq, uint32_t lab_seq) {
+    std::string m; put(m, made, 8); put(m, unfriend_t, 8); put(m, dev_seq, 4); put(m, lab_seq, 4); uint8_t h[32]; crypto_blake2b(h, 32, (const uint8_t *) m.data(), m.size()); return std::string((const char *) h, 8);
+}
+inline std::string fsum_hash(std::vector<std::pair<std::string, std::string>> v) {   // BLAKE2b-128 over the friends' digests in key order
+    std::sort(v.begin(), v.end()); std::string m; for (auto & x : v) { m += x.first; m += x.second; }
+    uint8_t h[16]; crypto_blake2b(h, 16, (const uint8_t *) m.data(), m.size()); return std::string((const char *) h, 16);
+}
+inline std::string frsum_make(const std::string & owner32, uint64_t made, uint64_t unfriend_t, uint32_t my_dev_seq, uint32_t your_dev_seq) { std::string b = owner32; put(b, made, 8); put(b, unfriend_t, 8); put(b, my_dev_seq, 4); put(b, your_dev_seq, 4); return b; }
 
 // ---- small helpers for the fields
 // v9.3k (link-path-spec 19a): field 17's entries (a card that passed parse(): its entries are whole)
