@@ -473,6 +473,42 @@ inline std::string fsum_hash(std::vector<std::pair<std::string, std::string>> v)
 }
 inline std::string frsum_make(const std::string & owner32, uint64_t made, uint64_t unfriend_t, uint32_t my_dev_seq, uint32_t your_dev_seq) { std::string b = owner32; put(b, made, 8); put(b, unfriend_t, 8); put(b, my_dev_seq, 4); put(b, your_dev_seq, 4); return b; }
 
+// ---- directory-spec 3b.11 (mt-node v9.8o): new recovery words on every computer of an owner. Numbers little-endian.
+//   RECNEW  "DNRN1" | the new OWNREC (141) | the old recovery public key (32) | sig (64) by the old recovery key over
+//           "DNILE-RECNEW1" | every byte before it, or 64 zero bytes (the owner did not type his current words)         242
+//   RECNO   "DNRX1" | owner (32) | BLAKE2b-256 of the RECNEW (32) | device (32) | time (u64) | sig (64) by that device
+//           over "DNILE-RECNO1" | every byte before it                                                                   173
+// `recs`: BLAKE2b-128 over the held OWNREC | the waiting RECNEW's hash or 32 zero bytes | each held RECNO's hash in order
+static const size_t RECNEW_B = 242, RECNO_B = 173;
+inline uint64_t ownrec_made(const std::string & r) { return r.size() == OWNREC_B ? get(r, 69, 8) : 0; }
+inline std::string recnew_make(const std::string & ownrec, const std::string & old_rec32, const mtid::DevKey * old_recovery) {   // signed when the old recovery key is given, else 64 zero bytes; "" when its form is wrong
+    if (ownrec.size() != OWNREC_B || old_rec32.size() != 32) return std::string();
+    const std::string b = "DNRN1" + ownrec + old_rec32; return b + (old_recovery ? own_sig(*old_recovery, "DNILE-RECNEW1", b) : std::string(64, '\0'));
+}
+inline std::string recnew_check(const std::string & n, std::string & ownrec_out, std::string & owner_out, uint64_t & made_out) {   // its form, and its OWNREC by 3b.1: "" with the OWNREC, its owner and its made, or why not
+    ownrec_out.clear(); owner_out.clear(); made_out = 0; if (n.size() != RECNEW_B || n.compare(0, 5, "DNRN1") != 0) return "not a RECNEW";
+    std::string ow, rk; const std::string e = ownrec_check(n.substr(5, OWNREC_B), ow, rk); if (!e.empty()) return e;
+    ownrec_out = n.substr(5, OWNREC_B); owner_out = ow; made_out = ownrec_made(ownrec_out); return "";
+}
+inline bool recnew_signed(const std::string & n, const std::string & held_rec32) {   // signed: its old recovery key is the one this device holds and that key's signature checks; 64 zero bytes never are
+    if (n.size() != RECNEW_B || held_rec32.size() != 32 || n.compare(5 + OWNREC_B, 32, held_rec32) != 0 || n.compare(5 + OWNREC_B + 32, 64, std::string(64, '\0')) == 0) return false;
+    return own_ok(held_rec32, "DNILE-RECNEW1", n.substr(0, 5 + OWNREC_B + 32), n.substr(5 + OWNREC_B + 32));
+}
+inline std::string recnew_hash(const std::string & n) { uint8_t h[32]; crypto_blake2b(h, 32, (const uint8_t *) n.data(), n.size()); return std::string((const char *) h, 32); }
+inline std::string recno_make(const mtid::DevKey & device, const std::string & owner32, const std::string & hash32, uint64_t t) {   // "" when its form is wrong
+    if (owner32.size() != 32 || hash32.size() != 32) return std::string();
+    std::string b = "DNRX1" + owner32 + hash32; b.append((const char *) device.pk, 32); put(b, t, 8); return b + own_sig(device, "DNILE-RECNO1", b);
+}
+inline std::string recno_check(const std::string & x, std::string & owner_out, std::string & hash_out, std::string & device_out, uint64_t & t_out) {   // its form and the signature of the device it names
+    owner_out.clear(); hash_out.clear(); device_out.clear(); t_out = 0; if (x.size() != RECNO_B || x.compare(0, 5, "DNRX1") != 0) return "not a RECNO";
+    if (!own_ok(x.substr(69, 32), "DNILE-RECNO1", x.substr(0, 109), x.substr(109))) return "the RECNO is not signed by the device it names";
+    owner_out = x.substr(5, 32); hash_out = x.substr(37, 32); device_out = x.substr(69, 32); t_out = get(x, 101, 8); return "";
+}
+inline std::string recs_hash(const std::string & ownrec, const std::string & waiting_hash, const std::vector<std::string> & no_hashes) {   // what a device holds of 3b.11, named without sending it
+    std::string m = ownrec + (waiting_hash.size() == 32 ? waiting_hash : std::string(32, '\0')); for (auto & h : no_hashes) m += h;
+    uint8_t h[16]; crypto_blake2b(h, 16, (const uint8_t *) m.data(), m.size()); return std::string((const char *) h, 16);
+}
+
 // ---- small helpers for the fields
 // v9.3k (link-path-spec 19a): field 17's entries (a card that passed parse(): its entries are whole)
 struct SRelay { uint8_t fam = 0; uint8_t addr[16] = { 0 }; uint16_t port = 0; uint8_t key[32] = { 0 }; };
