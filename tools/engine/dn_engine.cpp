@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.102";
-static const char* ROUND = "P146";
+static const char* VERSION = "0.1.103";
+static const char* ROUND = "P147";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1506,6 +1506,7 @@ static bool g_node_open_given = false;                  // section 132.1: the {o
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
 static bool cr_pen_held(const string& id);              // credits.inc (section 148.3, P146): a check is open for that computer
+static bool crn_removed_now();                          // credits.inc (section 151, P147): the node's PAY line says this computer was removed by its owner
 static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
 static void devs_replaced_set(bool on, const char* by);   // devices.inc: the node says this owner key was replaced by a recovery (144.3, P145)
 static void rc_event(const J& e);                        // recnew.inc: the node's `recnew` event, with why a change was cancelled (143.10, P145)
@@ -2695,6 +2696,23 @@ static int selftest() {
             check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
             const char* pw = cr_pen_selftest_fail();
             check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
+        {   // sections 149 to 152 (P147): the forms of mt-node v9.8v and v9.8w
+            const char* w7 = crn_p147_selftest_fail();
+            if (!w7) w7 = node_lines_selftest_fail();
+            if (!w7) {   // 149.5, 152: the DEVICE line's rec-by=, its absence (an older node: own), a later word (not known)
+                const std::vector<Dev> keep = g_devs; const bool k1 = g_devs_known, k2 = g_devs_removed;
+                const string me = "DEVICE " + string(64, '1') + " seq=3 since=1765000000 home=1 self=1 revoked=0 gone=0 up=1 seen=0 name=PC system=- stat=- rec=200 rec-heard=0 rec-by=own\n";
+                auto him = [](char k, const char* tail) { return "DEVICE " + string(64, k) + " seq=1 since=1765000100 home=0 self=0 revoked=0 gone=0 up=0 seen=50 name=- system=- stat=- " + tail + "\n"; };
+                const bool took = devs_take(me + him('2', "rec=100 rec-heard=40 rec-by=kept") + him('3', "rec=100 rec-heard=90 rec-by=told") + him('4', "rec=100 rec-heard=5 rec-by=own")
+                                            + him('5', "rec=100 rec-heard=5") + him('6', "rec=100 rec-heard=5 rec-by=later") + him('7', "rec=0 rec-heard=-1 rec-by=-") + "ok 7\n") && g_devs.size() == 7;
+                auto by = [&](size_t i) { const char* b = took ? devs_words_by(devs_words(200, g_devs[i].rec, 0, 0), 200, g_devs[i]) : nullptr; return string(b ? b : ""); };
+                if (!took || g_devs[0].rec_by != "own" || by(1) != "kept" || g_devs[1].rec_heard != 40 || by(2) != "told" || by(3) != "" || g_devs[3].rec_by != "own"
+                    || g_devs[4].rec_by != "own" || by(4) != "" || g_devs[5].rec != 0 || by(5) != "" || g_devs[6].rec != 0 || !g_devs[6].rec_by.empty()) w7 = "where a computer's record came from";
+                if (!w7 && took && (devs_words_by("new", 200, g_devs[1]) || devs_words_by("old", 0, g_devs[1]) || devs_words_by(nullptr, 200, g_devs[1]))) w7 = "a source said beside another word, or beside the stats' guess";
+                g_devs = keep; g_devs_known = k1; g_devs_removed = k2;
+            }
+            check(!w7, w7 ? (string("149: the node's forms of rounds 965 and 969: ") + w7).c_str() : "149: a PAY line of v9.8u, v9.8v and v9.8w told by its fields; removed, reserved, conf-rows and record; the dated amounts and the rest; the history's floor and its two refusals; earned and spent by name and by number, their other fields dropped, a day's entries added in millionths and never split between two answers; rec-by= and its absence; the PAKE line's again= and the DIR line's three fields");
         }
         const char* nw = crn_selftest_fail();
         check(!nw, nw ? (string("138.11: credits from the node: ") + nw).c_str() : "138.11: a PAY line read, no pay path told from a path with no reading; millionths to thousandths rounded down; what a draft may carry with a hold and with transfers on their way; the sends and a page of the history read; each refusal of a send and each number 1 to 14 gives the engine's own word");

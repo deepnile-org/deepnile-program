@@ -34,7 +34,7 @@ def stat(parts):
     return json.dumps({"v": 1, "parts": parts}, separators=(",", ":")).encode().hex()
 
 
-def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, gone=0, up_=0, seen=-1, st="-", rec=None, rec_heard=None):
+def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, gone=0, up_=0, seen=-1, st="-", rec=None, rec_heard=None, rec_by=None):
     """a DEVICE line; rec (and rec_heard) given: mt-node v9.8t's two fields at its end (directory-spec 3b.11, round 961):
     the made time of the owner's record that computer said it holds (0 not known), the seconds since it said so (-1 with
     0; 0 on this computer's own line). Without them the line is an older node's."""
@@ -42,6 +42,8 @@ def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, g
             f"seen={seen} name={q(name)} system={q(system)} stat={st}")
     if rec is not None:
         line += f" rec={rec} rec-heard={(0 if self_ else 30) if rec_heard is None and rec else (-1 if rec_heard is None else rec_heard)}"
+    if rec_by is not None:   # mt-node v9.8v's last field (directory-spec 3b.11, round 965; program-spec 149.5): own | kept | told | -
+        line += f" rec-by={rec_by}"
     return line
 
 
@@ -564,7 +566,73 @@ def dv17():
         e.close()
 
 
-TESTS = {"DV15": dv15, "DV16": dv16, "DV17": dv17, "DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
+# ---- sections 151 and 152 (round P147). Written, not run; they need dn-engine-p147.exe (DN_ENGINE)
+def pay_file(e, **sc):
+    """MARKDIR/pay.json for fake_node.py's `dir pay` (test_credits.py has the full helper; it imports this file)"""
+    fn = os.path.join(e.marks, "pay.json")
+    with open(fn + ".w", "w", encoding="utf-8") as f:
+        json.dump(sc, f)
+    os.replace(fn + ".w", fn)
+
+
+def dv18():
+    """151: device.list's `removed` by the PAY line alone (no REVOKED line in the node's list), and back"""
+    base = {"w": True, "home": 0, "registered": 1, "address": "-", "credits": 5000000, "sendable": 5000000, "epoch": 3, "proven_ago": 60, "asked_ago": 90, "path": "direct"}
+    lines = [dev(SELF, "Home", "Windows 11", home=1, since=1765000000), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0, since=1765000200)]
+
+    def pre(e):
+        new_keys(e)
+        keyfile(e, "device.key.owner", owner_text().encode())
+        script(e, lines=lines)
+        pay_file(e, **base)
+    e, c, ok_up = up(False, pre)
+    try:
+        r = known(c, 2)
+        before = r.get("removed")
+        wait_for(lambda: c.call("credits.get").get("ok"), 10)
+        c.call("credits.watch")
+        pay_file(e, **dict(base, removed=True, say_once="removed"))
+        gone = wait_for(lambda: lst(c).get("removed") is True, 45)
+        r2 = lst(c)
+        still = len(r2.get("devices", [])) == 2   # the node's own list is unchanged: the page's `removed` alone follows the PAY line
+        pay_file(e, **dict(base, say_once="balance"))
+        back = wait_for(lambda: lst(c).get("removed") is False, 45)
+        report("DV18", ok_up and before is False and bool(gone) and still and bool(back),
+               f"before: removed {before}; the PAY line says removed=1: device.list's removed {bool(gone)}, the node's list still held {still}; removed=0 again: {bool(back)} (151)")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv19():
+    """152: where a computer's record came from: own says nothing more; kept and told give words_by and words_age; an older
+    node's line (no rec-by=) is its own word; a later word is not known"""
+    T0, T1 = 1765000000, 1765100000
+    FOUR = ed_pub(hashlib.sha256(b"P147 a fourth computer").digest()).hex()
+    FIVE = ed_pub(hashlib.sha256(b"P147 a fifth computer").digest()).hex()
+    lines = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, rec=T1, rec_by="own"),
+             dev(MAC, MAC_NAME, "macOS 26.6", seen=4000, since=1765000100, rec=T0, rec_heard=3600, rec_by="kept"),
+             dev(LAP, LAP_NAME, "Ubuntu 24.04", seen=9000, since=1765000050, rec=T0, rec_heard=7200, rec_by="told"),
+             dev(FOUR, "Fourth", "Windows 11", up_=1, seen=2, since=1765000060, rec=T0, rec_heard=20, rec_by="own"),
+             dev(FIVE, "Fifth", "Windows 11", up_=1, seen=2, since=1765000070, rec=T0, rec_heard=20, rec_by="later")]
+    e, c, ok_up = home(lines)
+    try:
+        r = known(c, 5)
+        by = {d.get("name"): (d.get("words"), d.get("words_by"), d.get("words_age")) for d in r.get("devices", [])}
+        want = {MAC_NAME: ("old", "kept", 3600), LAP_NAME: ("old", "told", 7200), "Fourth": ("old", None, None), "Fifth": (None, None, None)}
+        got = {k: by.get(k) for k in want}
+        script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, rec=T1), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4, since=1765000100, rec=T0)])
+        old = wait_for(lambda: len(lst(c).get("devices", [])) == 2, 20)
+        d2 = [d for d in lst(c).get("devices", []) if d.get("name") == MAC_NAME] or [{}]
+        older = d2[0].get("words") == "old" and "words_by" not in d2[0] and "words_age" not in d2[0]
+        report("DV19", ok_up and got == want and bool(old) and older,
+               f"kept, told, own, a later word: {got} (expected {want}); a node before v9.8v (no rec-by=): the plain word, no words_by {older} (149.5, 152, RB-I1)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"DV18": dv18, "DV19": dv19, "DV15": dv15, "DV16": dv16, "DV17": dv17, "DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

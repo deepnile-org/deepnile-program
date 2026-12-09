@@ -86,7 +86,7 @@
      view: the send card's state (fields | draft); typed: what the two fields hold across a draw; fail: a refusal and
      the field it stands under ({at: "to" | "amt" | "both", key, o}); draft: the engine's draft while it shows */
   var S = { on: false, bal: null, err: null, sub: null, asking: false, getting: false,
-            hist: { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null },   /* pend: "top" | "more": the engine is still reading that page (138.11) */
+            hist: { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null, floor: false },   /* floor: the answer held the oldest entry the network still keeps (150.4); pend: "top" | "more": the engine is still reading that page (138.11) */
             view: "fields", typed: { to: "", amt: "" }, fail: null, draft: null, deadline: 0, left: 0, timer: 0, busy: false, sent: false, going: false, copied: false,
             link: null, note: null };   /* 142.3: an address link that waits for the engine ({to | null, at}); the words a link left under the field */
   var host = null, balEl = null, sendEl = null, histEl = null, live = null;
@@ -123,7 +123,7 @@
       S.hist.busy = false;
       if (m.ok && m.r && Array.isArray(m.r.items)) {
         var wait = !!m.r.pending;
-        if (!(wait && !m.r.items.length && S.hist.items.length)) { S.hist.items = m.r.items; S.hist.more = !!m.r.more; S.hist.next = m.r.next; }   /* the rows shown stay while the page is read again */
+        if (!(wait && !m.r.items.length && S.hist.items.length)) { S.hist.items = m.r.items; S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.floor = !!m.r.floor; }   /* the rows shown stay while the page is read again */
         S.hist.fail = false; S.hist.loaded = !wait || S.hist.loaded; S.hist.pend = wait ? "top" : null;
       } else { S.hist.fail = true; S.hist.pend = null; }
       draw();
@@ -135,7 +135,7 @@
     var was = S.hist.items.length;
     DNE.call("credits.history", { before: S.hist.next, limit: 20 }).then(function (m) {
       S.hist.busy = false;
-      if (m.ok && m.r && Array.isArray(m.r.items)) { S.hist.items = S.hist.items.concat(m.r.items); S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.fail = false; S.hist.pend = m.r.pending ? "more" : null; }
+      if (m.ok && m.r && Array.isArray(m.r.items)) { S.hist.items = S.hist.items.concat(m.r.items); S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.floor = !!m.r.floor; S.hist.fail = false; S.hist.pend = m.r.pending ? "more" : null; }
       else { S.hist.fail = true; S.hist.pend = null; }
       draw(S.hist.pend ? undefined : S.hist.more && !S.hist.fail ? { f: "more" } : { row: was });
     });
@@ -173,7 +173,7 @@
     var b = S.bal;
     if (!L.to) { S.note = "cr.l.bad"; draw({ f: "to" }); say(t(S.note)); return; }
     if (S.view === "draft" && S.draft) { S.note = "cr.l.draft"; draw(); say(t(S.note)); return; }   /* the draft stays as it is */
-    if (!b.home || held(b) || keyOff(b)) { draw(); return; }   /* no form: the card's own line says why */
+    if (b.removed === true || !b.home || held(b) || keyOff(b)) { draw(); return; }   /* no form: the card's own line says why */
     S.typed.to = fours(L.to); S.fail = null; S.sent = false; S.note = "cr.l.got";
     draw({ f: "amt" }); say(t(S.note));
   }
@@ -229,6 +229,7 @@
     if (why === "not_home") return { at: "both", key: "cr.s.nothome" };
     if (why === "held" || why === "move") return { at: "both", key: "cr.s." + why };   /* 138.11: a held balance cannot send */
     if (why === "replaced" || why === "moving") return { at: "both", key: "cr.s." + why };   /* 144.1 */
+    if (why === "removed") return { at: "both", key: "cr.x.t" };   /* section 151 */
     if (why === "waiting") return { at: "both", key: "cr.f.eight" };
     if (why === "draft") return { at: "both", key: "cr.d.dead" };
     return { at: "both", key: "dv.fail" };
@@ -284,6 +285,9 @@
   function figure(m) { return "<b>" + bdi(shown(m)) + "</b>"; }
   function balHTML(b) {
     var h = '<h3 class="dn-h3" id="cr-bal-t">' + esc(t("cr.b.t")) + "</h3>";
+    if (b && b.removed === true) {   /* section 151 (P147): the node says this computer was removed by its owner: that alone, no figure (RM-I1) */
+      return h + '<div class="dn-warn" id="cr-removed" role="status"><p><b>' + esc(t("cr.x.t")) + "</b></p><p>" + esc(t("cr.x.s")) + "</p><p>" + esc(t("cr.x.keep")) + "</p></div>";
+    }
     if (!b || !isFig(b.confirmed)) return h + '<p class="cr-off" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.b.none")) + "</p>";
     if (b.registered === false) return h + '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-off" id="cr-reg" role="status"><i class="dn-dot pr-warn"></i>' + esc(t(b.key === "replaced" ? "cr.s.replaced" : b.key === "moving" ? "cr.s.moving" : "cr.b.reg")) + "</p>";   /* 144.1: "not listed yet" told from a key a recovery replaced or is moving */   /* 138.11: the ledger has not listed this owner yet */
     h += '<div class="dn-figure cr-fig" id="cr-fig">' + figure(b.confirmed) + "<small>" + esc(t(ck("cr.unit", b.confirmed))) + "</small>" +
@@ -294,11 +298,17 @@
       rows += '<p id="cr-ing">' + (c.length > 1
         ? fill(ck("cr.b.ings", b.confirming_total), { n: figure(b.confirming_total), m: figure(first.credits), day: bdi(day(first.until)) })
         : fill(ck("cr.b.ing", b.confirming_total), { n: figure(b.confirming_total), day: bdi(day(first.until)) })) + "</p>";
+      /* section 150.3 (P147): the last date beside the first; an undated rest said as undated. Each figure and each
+         date is the engine's (the node's CONF lines): nothing is added together here (CRD-I9, CRD-I25) */
+      var lastC = c[c.length - 1];
+      if (c.length > 1 && lastC && lastC.until > first.until) rows += '<p id="cr-ing-last">' + fill("cr.b.last", { day: bdi(day(lastC.until)) }) + "</p>";
+      if (isFig(b.confirming_undated) && b.confirming_undated > 0) rows += '<p id="cr-ing-rest">' + fill("cr.b.rest", { n: figure(b.confirming_undated) }) + "</p>";
     } else if (isFig(b.confirming_total) && b.confirming_total > 0) {   /* 138.11: the node gives the sum and no day */
       rows += '<p id="cr-ing">' + fill(ck("cr.b.ing0", b.confirming_total), { n: figure(b.confirming_total) }) + "</p>";
     }
     if (isFig(b.sending) && b.sending > 0) rows += '<p id="cr-sending">' + fill(ck("cr.b.sending", b.sending), { n: "<b>" + bdi(exact(b.sending)) + "</b>" }) + "</p>";
     if (isFig(b.staked) && b.staked > 0) rows += '<p id="cr-held">' + fill("cr.b.held", { n: figure(b.staked) }) + "</p>";
+    if (isFig(b.reserved) && b.reserved > 0) rows += '<p id="cr-kept">' + fill("cr.b.kept", { n: figure(b.reserved) }) + "</p>";   /* section 150.2 (P147): kept for the owner's own questions; not sendable while kept */
     rows += penHTML(b);   /* section 148 */
     if (b.stale) rows += '<p class="cr-off" id="cr-stale" role="status"><i class="dn-dot pr-warn"></i>' + fill("cr.b.stale", { ago: bdi(ago(typeof b.as_of === "number" ? Date.now() / 1000 - b.as_of : 0)) }) + "</p>";
     else if (b.proven && typeof b.proof_age_s === "number") rows += '<p id="cr-proof">' + fill("cr.b.proof", { ago: bdi(ago(b.proof_age_s)) }) + "</p>";
@@ -394,10 +404,13 @@
     var d = day(r.t, dayRow), ing = r.state === "confirming" && r.until > 0;
     var f8 = fate(r), failed = r.state === "failed";
     var fig = (failed ? "" : SIGN[r.kind]) + (dayRow ? shown(r.credits) : exact(r.credits));   /* a transfer that was not sent moved nothing: no sign */
-    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []);
+    var forW = dayRow ? t("cr.h." + r.kind + "for") : "";   /* section 150.1 (P147): what a day's total was for, in a person's words; a row names no piece of work */
+    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []).concat(forW ? [forW.replace(/\.$/, "")] : []);
+    /* the line of what it was for comes after the day's line, and last in the label: the row's first small element stays its day */
     return '<div class="cr-item" role="listitem" data-row="' + i + '" data-kind="' + esc(r.kind) + '" data-state="' + esc(String(r.state || "")) + '" tabindex="-1" aria-label="' + esc(label.join(". ")) + '"><div class="cr-what"><b>' + whatH + "</b>" +
       (r.peak && r.kind === "earned" ? '<span class="dn-tag">' + esc(t("cr.h.peak")) + "</span>" : "") +
-      "<small>" + bdi(d) + (ing ? '<span class="cr-ing">' + fill("cr.h.ing", { day: bdi(day(r.until)) }) + "</span>" : "") + (f8 ? '<span class="cr-ing cr-fate">' + esc(f8) + "</span>" : "") + "</small></div>" +
+      "<small>" + bdi(d) + (ing ? '<span class="cr-ing">' + fill("cr.h.ing", { day: bdi(day(r.until)) }) + "</span>" : "") + (f8 ? '<span class="cr-ing cr-fate">' + esc(f8) + "</span>" : "") + "</small>" +
+      (forW ? '<small class="cr-for">' + esc(forW) + "</small>" : "") + "</div>" +
       '<span class="cr-amt"><bdi dir="ltr">' + esc(fig) + "</bdi></span></div>";
   }
   function histHTML(b) {
@@ -413,6 +426,7 @@
     if (H.pend && !H.fail) h += '<p class="cr-line" id="cr-histwait" role="status">' + esc(t("cr.h.wait")) + "</p>";   /* 138.11: the engine is reading that page from the network */
     if (H.fail) h += '<p class="m-bad" role="alert" id="cr-histfail">' + esc(t("cr.h.fail")) + "</p>";
     if (H.more && rows && !H.pend) h += '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="more" data-f="more"' + (H.busy ? " disabled" : "") + ">" + esc(t("cr.h.more")) + "</button></div>";
+    else if (H.floor && !H.more && !H.pend && !H.fail) h += '<p class="cr-line cr-floor" id="cr-floor">' + esc(t("cr.h.floor")) + "</p>";   /* section 150.4 (P147): the network keeps nothing older; said once, at the end */
     return h;
   }
 
@@ -474,6 +488,11 @@
     if (!to && act0 && act0.getAttribute && act0.getAttribute("data-f") && (sendEl.contains(act0) || histEl.contains(act0)))
       keep = { f: act0.getAttribute("data-f"), sel: act0.selectionStart !== undefined && act0.selectionStart !== null ? [act0.selectionStart, act0.selectionEnd] : null };
     balEl.hidden = sendEl.hidden = histEl.hidden = false;
+    if (b.removed === true) {   /* section 151 (P147): a computer its owner removed shows the one card: no form, no address, no history */
+      tickOff(); S.draft = null; S.view = "fields";
+      balEl.innerHTML = balHTML(b); sendEl.hidden = histEl.hidden = true; sendEl.innerHTML = ""; histEl.innerHTML = "";
+      return;
+    }
     balEl.innerHTML = balHTML(b);
     sendEl.innerHTML = sendHTML(b);
     histEl.innerHTML = histHTML(b);
@@ -507,7 +526,7 @@
       if (s !== "up") {
         tickOff();
         S.on = false; S.sub = null; S.asking = false; S.getting = false; S.bal = null; S.err = null; S.busy = false; S.draft = null; S.view = "fields";
-        S.hist = { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null };
+        S.hist = { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null, floor: false };
         if (window.DNMain && DNMain.credits) DNMain.credits(false);
       } else probe();
     }

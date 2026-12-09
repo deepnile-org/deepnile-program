@@ -576,6 +576,17 @@ window.DN_WORDS = {
   "cr.w.held": ["Not sent. Sending was paused for this owner.", "لم يُرسَل. كان الإرسال متوقفًا مؤقتًا لهذا المالك."],
   "cr.w.other": ["Not sent. The network refused it.", "لم يُرسَل. رفضته الشبكة."],
   "cr.h.share": ["Open Sharing", "افتح المشاركة"], "cr.h.fail": ["The history can't be read right now.", "تعذّرت قراءة السجل الآن."],
+  /* sections 150 and 151 (P147): earned and spent rows, what is kept for questions, the dated amounts, the history's
+     end, a computer its owner removed. Plain words, nobody accused, no word of the protocol (150's first lines) */
+  "cr.h.earnedfor": ["For work your computers did for other people that day.", "مقابل عمل قامت به أجهزتك لغيرك في ذلك اليوم."],
+  "cr.h.spentfor": ["For questions you asked on the public network that day.", "مقابل أسئلة طرحتها على الشبكة العامة في ذلك اليوم."],
+  "cr.b.kept": ["{n} kept for your questions. This part can't be sent while it is kept. What your questions don't use comes back by itself.", "{n} محفوظة لأسئلتك. لا يمكن إرسال هذا الجزء ما دام محفوظًا، وما لا تستهلكه أسئلتك يعود تلقائيًا."],
+  "cr.b.last": ["The last of them can be sent from {day}.", "وآخرها يمكن إرساله ابتداءً من {day}."],
+  "cr.b.rest": ["No date yet for {n} of them. That part can be sent once the network has confirmed it.", "لا موعد بعد لـ{n} منها. يمكن إرسال هذا الجزء بعد أن تؤكده الشبكة."],
+  "cr.h.floor": ["Older activity is no longer kept by the network. Your credits are not changed by this.", "النشاط الأقدم لم تعد الشبكة تحتفظ به. رصيدك لا يتغير بذلك."],
+  "cr.x.t": ["This computer was removed by its owner.", "أزال المالك هذا الجهاز من أجهزته."],
+  "cr.x.s": ["It no longer shows that owner's credits and can't send them. The credits are untouched: the owner's other computers still have them.", "لم يعد يعرض رصيد ذلك المالك ولا يستطيع الإرسال منه. الرصيد نفسه لم يُمَسّ: ما زال عند أجهزة المالك الأخرى."],
+  "cr.x.keep": ["This computer keeps its files. My computers says what else changed.", "يحتفظ هذا الجهاز بملفاته. وفي «أجهزتي» ما تغيّر غير ذلك."],
   /* My computers (docs/program-spec.md 132; design spec 9b2) */
   "dv.t": ["My computers", "أجهزتي"], "dv.line": ["Yours, and which are on", "أجهزتك، وأيّها يعمل الآن"],
   "dv.lead": ["Every computer you added, which of them are on, and what they hold together.", "كل جهاز أضفته، وأيّها يعمل الآن، وما تحمله معًا."],
@@ -594,6 +605,8 @@ window.DN_WORDS = {
   "dv.removed": ["Removed. It will be told the next time it is on.", "أُزيل. سيعرف ذلك عند تشغيله القادم."],
   "dv.f.gone": ["That computer is no longer one of yours.", "هذا الجهاز لم يعد من أجهزتك."],
   "dv.w.old": ["Has not taken your newest recovery words yet. It will when it is next on.", "لم يأخذ أحدث كلمات الاسترجاع بعد. سيأخذها عند تشغيله المرة القادمة."],
+  /* section 152 (P147): the same fact when it is not that computer's own word of this run: said with its time, never as "now" */
+  "dv.w.oldk": ["As of {d}, it had not taken your newest recovery words. It will when it is next on.", "حتى {d} لم يكن قد أخذ أحدث كلمات الاسترجاع. سيأخذها عند تشغيله المرة القادمة."],
   "dv.chk": ["The network is looking again at work this computer did. Credits has the details.", "تراجع الشبكة عملًا قام به هذا الجهاز. التفاصيل في «الرصيد»."],
   "dv.w.here": ["Another of your computers has newer recovery words than this one. This one takes them when the two are on together.", "عند جهاز آخر من أجهزتك كلمات استرجاع أحدث مما عند هذا الجهاز. يأخذها هذا الجهاز عندما يعمل الاثنان معًا."],
   "dv.fail": ["That didn't work. Try again.", "لم ينجح ذلك. حاول مرة أخرى."],

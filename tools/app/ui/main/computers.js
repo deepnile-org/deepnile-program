@@ -81,7 +81,12 @@
   function wordsLine(d) {
     if (d.state === "removed") return "";
     if (d.state === "here") return ((S.list && S.list.devices) || []).some(function (x) { return x.words === "new" && x.state !== "removed"; }) ? t("dv.w.here") : "";
-    return d.words === "old" ? t("dv.w.old") : "";
+    if (d.words !== "old") return "";
+    /* section 152 (P147, RB-I1): a record kept from before the node's restart, or told by another of the owner's
+       computers, is said with the moment it was said, never as "now". The two are not told apart: a person can act on
+       how fresh the fact is, not on who said it */
+    if ((d.words_by === "kept" || d.words_by === "told") && typeof d.words_age === "number" && d.words_age >= 0) return plain("dv.w.oldk", { d: when(S.at - d.words_age * 1000) });
+    return t("dv.w.old");
   }
   function row(d, home) {
     var id = esc(d.id), gone = d.state === "removed";

@@ -276,7 +276,36 @@ def mw32():
         w.close()
 
 
-TESTS = {"MW26": mw26, "MW27": mw27, "MW28": mw28, "MW29": mw29, "MW30": mw30, "MW31": mw31, "MW32": mw32}
+def mw93():
+    """152 (round P147; written, not run): a record that is not that computer's own word of this run is said with its
+    time; its own word of this run is said plainly; both languages"""
+    T0, T1 = 1765000000, 1765100000
+    lines = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, rec=T1, rec_by="own"),
+             dev(MAC, MAC_NAME, "macOS 26.6", seen=4000, since=1765000100, rec=T0, rec_heard=3600, rec_by="kept"),
+             dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=3, since=1765000050, rec=T0, rec_heard=20, rec_by="own"),
+             dev(NEWK, "Fourth", "Windows 11", seen=9000, since=1765000060, rec=T0, rec_heard=7200, rec_by="told")]
+    w = home_win(lines)
+    try:
+        p = w.p
+        p.evaluate("DNMain.go('computers')")
+        rows(w, 4)
+        get = "() => Object.fromEntries([...document.querySelectorAll('#dv-list .dv-row')].map(r => [(r.querySelector('.dv-who b') || {}).textContent || '', (r.querySelector('.dv-words') || {}).textContent || '']))"
+        a = p.evaluate(get)
+        head_en = w.w("dv.w.oldk").split("{d}")[0]
+        tail_en = w.w("dv.w.oldk").split("{d}")[1]
+        dated = lambda x, h, t: x.startswith(h) and x.endswith(t) and len(x) > len(h) + len(t) + 5   # noqa: E731
+        en = dated(a.get(MAC_NAME, ""), head_en, tail_en) and dated(a.get("Fourth", ""), head_en, tail_en) and a.get(LAP_NAME) == w.w("dv.w.old") and a.get(MAC_NAME) != a.get("Fourth")
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#dv-list .dv-words').length >= 3", 8000)
+        b = p.evaluate(get)
+        ar = dated(b.get(MAC_NAME, ""), w.w("dv.w.oldk", True).split("{d}")[0], w.w("dv.w.oldk", True).split("{d}")[1]) and b.get(LAP_NAME) == w.w("dv.w.old", True)
+        report("MW93", w.node_ok and en and ar, f"kept: \"{a.get(MAC_NAME)}\"; told: \"{a.get('Fourth')}\"; its own word of this run: \"{a.get(LAP_NAME)}\"; in Arabic {ar} (152, RB-I1)")
+    finally:
+        w.close()
+
+
+TESTS = {"MW93": mw93, "MW26": mw26, "MW27": mw27, "MW28": mw28, "MW29": mw29, "MW30": mw30, "MW31": mw31, "MW32": mw32}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

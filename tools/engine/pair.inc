@@ -69,6 +69,42 @@ static string pair_unpct(const string& s) {
     return dnos::name_fit(o, 64, "");   // what the owner is shown: no control byte, valid UTF-8, at most 64 bytes
 }
 
+// ---- section 149.6 (P147): two status lines of mt-node v9.8v and v9.8w, read by their fields' names; shown on no page.
+// A whole number after ` KEY=` in a line of the node; -1: the line has no such field (an older node), or not digits
+static long long node_line_num(const string& l, const char* key) {
+    const string k = string(" ") + key + "=";
+    size_t p = l.find(k);
+    if (p == string::npos) return -1;
+    p += k.size();
+    long long v = 0; size_t n = 0;
+    for (; p + n < l.size() && l[p + n] >= '0' && l[p + n] <= '9' && n < 18; n++) v = v * 10 + (l[p + n] - '0');
+    if (n == 0 || (p + n < l.size() && l[p + n] != ' ' && l[p + n] != '\r' && l[p + n] != '\n')) return -1;
+    return v;
+}
+// the PAKE line's again= (link-pake-spec 12.1 (b), round 965): the bursts begun after an address's first, in this run
+static long long node_pake_again(const string& l) { return l.rfind("PAKE ", 0) == 0 ? node_line_num(l, "again") : -1; }
+// the DIR line's suspends=, relay_dir= (round 965) and quiet= (round 969). NAMED: the engine asks no question that
+// brings the DIR line, so this reader has no caller in a running program; the selftest checks it and nothing shows it
+struct NodeDir { long long suspends = -1, relay_dir = -1, quiet = -1; };
+static bool node_dir_read(const string& l, NodeDir& d) {
+    d = NodeDir();
+    if (l.rfind("DIR ", 0) != 0) return false;
+    d.suspends = node_line_num(l, "suspends"); d.relay_dir = node_line_num(l, "relay_dir"); d.quiet = node_line_num(l, "quiet");
+    if (d.quiet > 1) d.quiet = -1;
+    return true;
+}
+static const char* node_lines_selftest_fail() {
+    const string v = "PAKE side=home state=confirm why=- tries_left=3 wrong=0 dropped=0 runs=1 lan=on dht=on found=2 bad=0 tail=keys own=yes ostep=- o_out=0 o_in=0 o_bad=0 again=4";
+    if (node_pake_again(v) != 4 || node_pake_again(v.substr(0, v.size() - 8)) != -1 || node_pake_again("PAKE side=none state=none again=x") != -1 || node_pake_again("DIR again=3") != -1
+        || node_pake_again("PAKE side=home name=a%20again=7 system=b again=0") != 0) return "the PAKE line's again=";
+    NodeDir d;
+    if (!node_dir_read("DIR own=1 published=1 view=40 routes=3 relayed=0 wanted=0 hints=0 seq=9 clock_off=0 refused=0 reissued=2 suspends=1 relay_dir=12 quiet=1", d) || d.suspends != 1 || d.relay_dir != 12 || d.quiet != 1) return "the DIR line's three fields";
+    if (!node_dir_read("DIR own=1 published=1 view=40 routes=3 relayed=0 wanted=0 hints=0 seq=9 clock_off=0 refused=0 reissued=2 suspends=0 relay_dir=0", d) || d.suspends != 0 || d.quiet != -1) return "a DIR line of v9.8v: no quiet=";
+    if (!node_dir_read("DIR own=1 published=1 view=40 routes=3 relayed=0 wanted=0 hints=0 seq=9 clock_off=0 refused=0 reissued=2", d) || d.suspends != -1 || d.relay_dir != -1 || d.quiet != -1) return "an older DIR line";
+    if (node_dir_read("PAKE suspends=1", d) || !node_dir_read("DIR quiet=7", d) || d.quiet != -1) return "another line, or a quiet of another value";
+    return nullptr;
+}
+
 static J pair_obj(bool get) {   // 92.4; `get` adds the code and its time left (the home, showing) and is get's answer
     J o = J::obj();
     o.set("side", g_pair.side.empty() ? J() : J(g_pair.side));
@@ -232,6 +268,7 @@ static void pair_look() {
             if (got.rfind("PAKE", 0) == 0 && a != string::npos && b != string::npos && b > a) {
                 string nm = pair_unpct(got.substr(a + 6, b - a - 6)), sy = pair_unpct(got.substr(b + 8, got.find(' ', b + 8) == string::npos ? string::npos : got.find(' ', b + 8) - b - 8));
                 g_pair.name = nm.empty() ? "Computer" : nm; g_pair.system = sy;   // before the event: confirm's names it (DP-I2)
+                { long long ag = node_pake_again(got); if (ag > 0) LOG.line("PAIR", "the node tried an address again " + std::to_string(ag) + " time(s) in this run before the two computers met (149.6)"); }   // a count, no address; shown on no page
                 pair_set("confirm");
             } else {
                 LOG.line("PAIR", "the node's status in confirm named no device (" + pair_masked(got.substr(0, 60)) + "); cancelled");

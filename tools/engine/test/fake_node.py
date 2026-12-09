@@ -32,6 +32,9 @@ token itself) and when it started (`at` by the wall clock, `mono` by the monoton
 order is not the starts', and a wall clock can step back, E.16 (i)), and MARKDIR/node-stop-<pid>.txt: "quit" or "signal".
 `dir pay ...` (economy-protocol-spec 15.6, mt-node v9.8s; program-spec 138.11, P144) is answered in the node's forms as
 MARKDIR/pay.json scripts it (see pay() below); with no such file: `err pay: not on`, a node with no path to the ledger.
+Round P147 (program-spec 149): `status` adds the line MARKDIR/dirline.txt holds (the node's DIR line with suspends=,
+relay_dir= and quiet=) when that file exists; a DEVICE line's rec-by= and the PAKE line's again= are the scripts' own
+text (devices.json's lines, pake.json's "status"); pay() plays mt-node v9.8w's pay forms under "w": true.
 """
 import glob
 import hashlib
@@ -117,7 +120,13 @@ def serve(c):
         if first != ("auth " + token).encode():
             return   # nothing done, nothing answered (CTL-I1)
         if cmd == b"status":
-            c.sendall(b"CTL token=on served=1 refused=0 late=0 http=0 long=0 dropped=0 waiting=0\n")
+            more = b""
+            try:   # program-spec 149.6 (P147): the node's DIR line, as a test wrote it
+                with open(os.path.join(mark, "dirline.txt"), "rb") as f:
+                    more = f.read().strip() + b"\n"
+            except OSError:
+                pass
+            c.sendall(b"CTL token=on served=1 refused=0 late=0 http=0 long=0 dropped=0 waiting=0\n" + more)
         elif cmd.startswith(b"open-ports "):
             lst = cmd[len(b"open-ports "):].decode()
             if mode in ("portserr", "errctl3"):   # the ask kept too, apart from the taken lists (E.16 (i): RP23 reads it)
@@ -274,7 +283,7 @@ def owner(line):
 
 
 PAY_LOCK = threading.Lock()
-PAYP = {"held": None, "asking": None, "anchors": set()}   # the one page the node holds, the one it asks for, the marks of the pages above
+PAYP = {"held": None, "asking": None, "anchors": set(), "floor_known": False}   # the one page the node holds, the one it asks for, the marks of the pages above
 
 
 def pay_addr_ok(a):
@@ -346,7 +355,24 @@ def pay_answer(line):
      two keys played ONCE, at the next line of any kind, then taken out of the script (program-spec 143.2):
      "say_once": "stale" | "balance" -> the `pay` event of that word (stale: an answer of the ledger refused, 15.6);
      "forget_once": true -> the node's marks of the pages above are lost, as after its restart: a page below the newest
-     is then answered `err pay history: ask the page above it first`}"""
+     is then answered `err pay history: ask the page above it first`;
+     ROUND P147 (program-spec 149; mt-node v9.8w, directory-spec 3b.9 "The ledger's answers at the node"):
+     "w": true -> the node is v9.8w: the PAY line ends `removed= reserved= conf-rows= record=`, HIST says `floor=`, an
+     earned or spent entry is said by name with its fields, `dir pay confirming` is answered. Without it the node is
+     v9.8v at most: none of the four words, no floor=, `earned` and `spent` said as `3` and `4` with nothing after id=,
+     `dir pay confirming` answered with the usage line. With "w":
+     "removed": true -> this computer was removed by its owner: registered=0, every figure 0, removed=1; `ask` and
+     `history` answer `err pay ask: removed` and `err pay history: removed`;
+     "reserved": millionths kept for the owner's questions; "record": current | birth | none (current);
+     "rows": [[day, millionths], ...] the dated amounts being confirmed (conf-rows= is their count); `dir pay confirming`
+     gives a CONF line each, then `CONF day=- until=- amount=REST` when "confirming" is more than their sum;
+     "confirming_raw": a whole answer to `dir pay confirming` instead;
+     "floor": N -> the entries before number N are no longer kept: a page never begins below N, its next= is 0 at N, and
+     a page asked wholly below N is answered `ok asked` and the event `floor` the first time, then `err pay history:
+     older activity is no longer kept`;
+     a history entry {"kind": "earned" | "spent", "time", "amount", "until" (a day's number, earned), "wepoch",
+     "channel", "ticket" (spent), "wu", "tier", "m"} is said with its fields;
+     "say_once" takes "removed" and "floor" too}"""
     sc = pay_script()
     if sc is not None and (sc.get("say_once") or sc.get("forget_once")):
         once = {}
@@ -356,7 +382,7 @@ def pay_answer(line):
         pay_change(take)
         if once.get("forget"):
             PAYP["held"], PAYP["anchors"] = None, set()
-        if once.get("say") in ("stale", "balance"):
+        if once.get("say") in ("stale", "balance", "removed", "floor"):
             say({"ev": "pay", "what": once["say"]})
         sc = pay_script()
     if sc is None or sc.get("on") is False:
@@ -371,18 +397,38 @@ def pay_answer(line):
     what = w[2] if len(w) > 2 else ""
     hold = sc.get("hold", "none")
     sends = sc.get("sends", [])
+    neww = bool(sc.get("w"))                       # mt-node v9.8w's forms (program-spec 149)
+    gone = neww and bool(sc.get("removed"))        # this computer was removed by its owner
+    rows = [(int(d), int(a)) for d, a in sc.get("rows", [])] if neww else []
+    floor = int(sc.get("floor", 0)) if neww else 0
     if what == "status" and len(w) == 3:
         if "status" in sc:
             return sc["status"]
         waiting = len([x for x in sends if x.get("state") in ("waiting", "registered")])
+        tail = ""
+        if neww:
+            tail = " removed=%d reserved=%d conf-rows=%d record=%s" % (1 if gone else 0, 0 if gone else sc.get("reserved", 0), 0 if gone else len(rows), "none" if gone else sc.get("record", "current"))
+        if gone:   # the real node keeps no leaf of a removed computer: registered=0 and every figure 0
+            return ("PAY home=0 registered=0 address=- credits=0 confirming=0 held=0 debt=0 withheld=0 sendable=0 held-from-sending=0 hold=none "
+                    "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=0 key=none%s\nok\n" % (sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), tail))
         return ("PAY home=%d registered=%d address=%s credits=%d confirming=%d held=%d debt=%d withheld=%d sendable=%d held-from-sending=%d hold=%s "
-                "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=%d%s\nok\n" % (
+                "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=%d%s%s\nok\n" % (
                     sc.get("home", 1), sc.get("registered", 1), sc.get("address", "-"), sc.get("credits", 0), sc.get("confirming", 0), sc.get("held", 0),
                     sc.get("debt", 0), sc.get("withheld", 0), 0 if hold != "none" else sc.get("sendable", 0), 0 if hold == "none" else 1, hold,
                     sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), waiting,
                     # v9.8u (round 962): key=ok|none|moving|replaced at the line's end; "key" in the script, else ok when
                     # registered and none when not; a node before it ("check": "old", or "key": "") sends no such field
-                    "" if sc.get("check") == "old" or sc.get("key") == "" else " key=" + sc.get("key", "ok" if sc.get("registered", 1) else "none")))
+                    "" if sc.get("check") == "old" or sc.get("key") == "" else " key=" + sc.get("key", "ok" if sc.get("registered", 1) else "none"), tail))
+    if what == "confirming" and len(w) == 3 and neww:   # v9.8w (16.4): a line a dated amount, then what has no day yet
+        if "confirming_raw" in sc:
+            return sc["confirming_raw"]
+        if gone or not sc.get("registered", 1):
+            return "ok\n"
+        out = "".join("CONF day=%d until=%d amount=%d\n" % (d, d * 86400, a) for d, a in sorted(rows))
+        rest = sc.get("confirming", 0) - sum(a for _, a in rows)
+        return out + ("CONF day=- until=- amount=%d\n" % rest if rest > 0 else "") + "ok\n"
+    if what == "ask" and len(w) == 3 and gone:
+        return "err pay ask: removed\n"
     if what == "ask" and len(w) == 3:
         if "ask" in sc:
             return sc["ask"] + "\n"
@@ -466,14 +512,36 @@ def pay_answer(line):
             return "err pay history: BEFORE LIMIT, LIMIT 1 to 64\n"
         b, lim = int(w[3]), int(w[4])
         hist = sc.get("history", [])
+        if gone:
+            return "err pay history: removed\n"
+        low = floor if floor > 1 else 1   # the first entry still kept
+        if b != 0 and floor > 1 and b <= floor:   # wholly below the floor
+            if PAYP["floor_known"]:
+                return "err pay history: older activity is no longer kept\n"
+
+            def told():   # the question brings the floor and no page: the event `floor` (v9.8w)
+                time.sleep(sc.get("page_delay", 0.2))
+                PAYP["floor_known"] = True
+                say({"ev": "pay", "what": "floor"})
+            threading.Thread(target=told, daemon=True).start()
+            return "ok asked\n"
         if PAYP["held"] == (b, lim, sc.get("epoch", 1)) and sc.get("registered", 1):
-            below = [(i + 1, e) for i, e in enumerate(hist) if b == 0 or i + 1 < b][-lim:]
-            first = below[0][0] if below else 1
-            out = "HIST first=%d count=%d total=%d epoch=%d next=%d\n" % (first, len(below), len(hist), sc.get("epoch", 1), first if first > 1 else 0)
+            below = [(i + 1, e) for i, e in enumerate(hist) if (b == 0 or i + 1 < b) and i + 1 >= low][-lim:]
+            first = below[0][0] if below else low
+            if floor > 1:
+                PAYP["floor_known"] = True
+            out = "HIST first=%d count=%d total=%d epoch=%d next=%d%s\n" % (first, len(below), len(hist), sc.get("epoch", 1), first if first > low else 0, " floor=%d" % floor if neww else "")
             for n, e in reversed(below):
                 tr = e.get("kind") in ("sent", "received")
-                out += "E n=%d kind=%s time=%d amount=%d after=%d other=%s id=%s\n" % (n, e.get("kind", "lab"), e.get("time", 0), e.get("amount", 0), e.get("after", 0),
-                                                                                  e.get("other", "-") if tr else "-", e.get("id", "-") if tr else "-")
+                kind, more = e.get("kind", "lab"), ""
+                if kind in ("earned", "spent") and not neww:   # v9.8v: 14.6's numbers, nothing after id=
+                    kind = "3" if kind == "earned" else "4"
+                elif kind == "earned":
+                    more = " until=%d wepoch=%d channel=%s wu=%d tier=%d m=%d" % (e.get("until", 0), e.get("wepoch", 0), e.get("channel", "c" * 32), e.get("wu", 0), e.get("tier", 1), e.get("m", 1))
+                elif kind == "spent":
+                    more = " wepoch=%d ticket=%s channel=%s wu=%d" % (e.get("wepoch", 0), e.get("ticket", "d" * 32), e.get("channel", "c" * 32), e.get("wu", 0))
+                out += "E n=%d kind=%s time=%d amount=%d after=%d other=%s id=%s%s\n" % (n, kind, e.get("time", 0), e.get("amount", 0), e.get("after", 0),
+                                                                                    e.get("other", "-") if tr else "-", e.get("id", "-") if tr else "-", more)
             return out + "ok\n"
         if b > 1 and (b - 1) not in PAYP["anchors"]:
             return "err pay history: ask the page above it first\n"
@@ -487,8 +555,8 @@ def pay_answer(line):
             time.sleep(sc.get("page_delay", 0.2))
             now = pay_script() or {}
             hist2 = now.get("history", [])
-            below = [i + 1 for i in range(len(hist2)) if b == 0 or i + 1 < b][-lim:]
-            PAYP["anchors"].add((below[0] if below else 1) - 1)
+            below = [i + 1 for i in range(len(hist2)) if (b == 0 or i + 1 < b) and i + 1 >= low][-lim:]
+            PAYP["anchors"].add((below[0] if below else low) - 1)
             PAYP["held"] = (b, lim, now.get("epoch", 1))
             PAYP["asking"] = None
             say({"ev": "pay", "what": "history"})

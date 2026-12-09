@@ -1122,7 +1122,211 @@ def crd31():
         e.close()
 
 
-TESTS = {"CRD30": crd30, "CRD31": crd31, "CRD1": crd1, "CRD2": crd2, "CRD3": crd3, "CRD4": crd4, "CRD5": crd5, "CRD6": crd6, "CRD7": crd7, "CRD8": crd8, "CRD9": crd9, "CRD10": crd10,
+# ---------------------------------------------------------------- sections 149 to 151 (round P147): mt-node v9.8w's forms
+# Written, not run. They need dn-engine-p147.exe (DN_ENGINE) and this round's fake_node.py ("w": true plays v9.8w).
+W_DAY = D0 // DAY   # a day's number, as the ledger counts (unix seconds / 86400)
+CH, TK = "c" * 32, "d" * 32
+WU1, WU2 = 99999917, 77777713   # two work figures no log line holds by chance
+
+
+def crd32():
+    """149.1, 149.2: the PAY line's four words; an older node's line says none and is never asked `dir pay confirming`"""
+    out = []
+    e, c, ok_up = node_home()   # the stand-in as an older node: the line of v9.8u
+    try:
+        there(c)
+        r = read(c, lambda x: x.get("confirmed") is not None)
+        c.call("credits.watch")
+        wait_for(lambda: False, 1.5)
+        asked_conf = pay_lines(e, "confirming")
+        out.append(("an older node", ok_up and r.get("reserved") is None and r.get("removed") is False and r.get("confirming") == [] and r.get("confirming_undated") is None and not asked_conf,
+                    f"reserved {r.get('reserved')!r}, removed {r.get('removed')!r}, undated {r.get('confirming_undated')!r}; `dir pay confirming` lines sent {len(asked_conf)}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = node_home(w=True, reserved=12000999, record="birth")
+    try:
+        there(c)
+        r = read(c, lambda x: x.get("reserved") is not None)
+        wait_for(lambda: False, 1.0)
+        asked_conf = pay_lines(e, "confirming")
+        said = "read" in "".join(x for x in e.log().splitlines() if "CREDITS" in x and "149.1" in x)
+        quiet = not any("12000" in x or "birth" in x for x in e.log().splitlines() if "CREDITS" in x)
+        out.append(("v9.8w, no dated amount", ok_up and r.get("reserved") == 12000 and r.get("removed") is False and r.get("confirming") == [] and r.get("confirming_undated") == 7000 and not asked_conf and said and quiet
+                    and "record" not in r,
+                    f"reserved {r.get('reserved')} (12000999 millionths, down), all of confirming undated {r.get('confirming_undated')}; conf-rows=0: no question {not asked_conf}; "
+                    f"the log says the forms once {said} and holds no figure of them {quiet}; `record` in no answer {'record' not in r}"))
+        pay_script(e, status="PAY home=1 registered=1 address=" + A_ME + " credits=5 confirming=0 held=0 debt=0 withheld=0 sendable=5 held-from-sending=0 hold=none epoch=7 proven-at=9 asked-at=9 "
+                               "path=direct sends-waiting=0 key=ok removed=0 reserved=x conf-rows=0 record=none\nok\n")
+        c.call("credits.watch")
+        wait_for(lambda: False, 2.0)
+        r2 = get(c)
+        out.append(("a word that is not digits: no reading, the last one stays", r2.get("reserved") == 12000, f"reserved still {r2.get('reserved')}"))
+        c.close()
+    finally:
+        e.close()
+    report("CRD32", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (149.1, 149.2)")
+
+
+def crd33():
+    """149.3, 150.3: the dated amounts, the earliest first, and the undated rest; a cut answer: not known"""
+    out = []
+    rows = [[W_DAY + 9, 2000999], [W_DAY + 3, 1500000], [W_DAY + 5, 400]]
+    e, c, ok_up = node_home(w=True, rows=rows, confirming=7000000)
+    try:
+        there(c)
+        r = read(c, lambda x: x.get("confirming"))
+        want = [{"credits": 1500, "until": (W_DAY + 3) * DAY}, {"credits": 2000, "until": (W_DAY + 9) * DAY}]   # the 400 millionths row is under a thousandth: left out
+        asked_conf = pay_lines(e, "confirming")
+        out.append(("three dated amounts and a rest", ok_up and r.get("confirming") == want and r.get("confirming_undated") == 3498 and r.get("confirming_total") == 7000 and len(asked_conf) >= 1,
+                    f"the list {r.get('confirming')}; undated {r.get('confirming_undated')} (7000000 less 3501399, down); the total {r.get('confirming_total')}; the question sent {len(asked_conf)} time(s)"))
+        pay_script(e, confirming_raw="CONF day=%d until=%d amount=1500000\n" % (W_DAY + 3, (W_DAY + 3) * DAY), epoch=8)   # no `ok`: a cut answer
+        c.call("credits.watch")
+        r2 = read(c, lambda x: x.get("confirming") == [], 45)
+        out.append(("a cut answer", r2.get("confirming") == [] and r2.get("confirming_undated") is None and r2.get("confirming_total") == 7000,
+                    f"the list {r2.get('confirming')}, undated {r2.get('confirming_undated')!r}: not known, the total still {r2.get('confirming_total')} (CRD-I23)"))
+        pay_script(e, confirming_raw="CONF day=x until=5 amount=1\nok\n", epoch=9)
+        wait_for(lambda: False, 2.0)
+        r3 = get(c)
+        out.append(("a line of another form", r3.get("confirming") == [] and r3.get("confirming_undated") is None, f"the list {r3.get('confirming')}"))
+        quiet = not any(str((W_DAY + 3) * DAY) in x or "1500" in x for x in e.log().splitlines() if "CREDITS" in x)
+        out.append(("no amount and no day in the log", quiet, f"{quiet}"))
+        c.close()
+    finally:
+        e.close()
+    report("CRD33", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (149.3, 150.3, CRD-I23, CRD-I7)")
+
+
+def work_history():
+    """two earned entries of one day (each under a thousandth alone), a spent one of that day, a transfer, an earned entry
+    of the day before; the newest last, as pay.json holds them"""
+    t = D0 - DAY
+    return [{"kind": "earned", "time": t - DAY + 50, "amount": 5000000, "until": W_DAY - 2, "wepoch": W_DAY - 2, "channel": CH, "wu": 77, "tier": 2, "m": 3},
+            {"kind": "sent", "time": t + 10, "amount": 2000000, "other": A_PEER, "id": "3" * 64},
+            {"kind": "spent", "time": t + 20, "amount": 2500, "wepoch": W_DAY - 1, "ticket": TK, "channel": CH, "wu": 5},
+            {"kind": "earned", "time": t + 30, "amount": 700, "until": W_DAY + 30, "wepoch": W_DAY - 1, "channel": CH, "wu": WU1, "tier": 1, "m": 3},
+            {"kind": "earned", "time": t + 40, "amount": 600, "until": W_DAY + 29, "wepoch": W_DAY - 1, "channel": CH, "wu": WU2, "tier": 2, "m": 3}]
+
+
+def crd34():
+    """149.4, 150.1: earned and spent as a day's total; their other fields in no answer and no log; v9.8v's numbers"""
+    out = []
+    t = D0 - DAY
+    day0 = (t // DAY) * DAY
+    for name, neww in (("v9.8w, by name", True), ("v9.8v, by number", False)):
+        e, c, ok_up = node_home(w=neww, history=work_history()) if neww else node_home(history=work_history())
+        try:
+            there(c)
+            r = page(c).get("r") or {}
+            items = r.get("items") or []
+            kinds = [(x.get("kind"), x.get("credits"), x.get("t"), x.get("state"), x.get("until")) for x in items]
+            until = (W_DAY + 30) * DAY if neww else None
+            want = [("earned", 1, day0, "confirming" if neww else "confirmed", until), ("spent", 2, day0, "confirmed", None), ("sent", 2000, t + 10, "confirmed", None),
+                    ("earned", 5000, day0 - DAY, "confirmed", None)]
+            names = sorted({k for x in items for k in x})
+            text = json.dumps(r) + e.log()
+            leak = [w for w in (CH, TK, "wepoch", str(WU1), str(WU2)) if w in text] + (["tier"] if '"tier"' in json.dumps(r) else [])
+            out.append((name, ok_up and kinds == want and not leak and set(names) <= {"t", "kind", "credits", "state", "until", "peer"},
+                        f"rows {kinds} (expected {want}); a row's names {names}; a channel, ticket, work figure or tier in the answer or the log: {leak or 'none'}"))
+            one = hist(c, limit=1).get("r") or {}
+            below = hist(c, limit=1, before=one.get("next")).get("r") or {}
+            first, second = (one.get("items") or [{}])[0], (below.get("items") or [{}])[0]
+            out.append((name + ": a full answer keeps its last day whole", first.get("kind") == "earned" and first.get("credits") == 1 and second.get("kind") == "spent",
+                        f"limit 1: {first.get('kind')} {first.get('credits')}, then {second.get('kind')} {second.get('credits')}"))
+            c.close()
+        finally:
+            e.close()
+    report("CRD34", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (149.4, 150.1, CRD-I3, CRD-I21)")
+
+
+def crd35():
+    """149.4, 150.4: the floor: said by the page that reaches it, by the node's refusal, by the event"""
+    out = []
+    hist5 = [{"kind": "lab", "time": D0 - (9 - i) * DAY, "amount": 1000000 * (i + 1)} for i in range(8)]
+    e, c, ok_up = node_home(w=True, history=hist5, floor=4)
+    try:
+        there(c)
+        r = page(c).get("r") or {}
+        amounts = [x.get("credits") for x in r.get("items") or []]
+        out.append(("the page reaches the floor", ok_up and amounts == [8000, 7000, 6000, 5000, 4000] and r.get("more") is False and r.get("floor") is True,
+                    f"rows {amounts}: the three entries before number 4 are not given; more {r.get('more')}, floor {r.get('floor')}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = node_home(w=True, history=hist5)
+    try:
+        there(c)
+        r = page(c).get("r") or {}
+        out.append(("no floor", ok_up and len(r.get("items") or []) == 8 and "floor" not in r, f"{len(r.get('items') or [])} rows, no floor in the answer {'floor' not in r}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = node_home(history=hist5)
+    try:
+        there(c)
+        r = page(c).get("r") or {}
+        out.append(("an older node's HIST line", ok_up and len(r.get("items") or []) == 8 and "floor" not in r, f"{len(r.get('items') or [])} rows"))
+        c.close()
+    finally:
+        e.close()
+    report("CRD35", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (149.4, 150.4; the refusal and the event `floor` are the selftest's and fake_node.py's: "
+           "the engine never asks below a page whose next= is 0, so no case here reaches them without a node that forgot its floor)")
+
+
+def crd36():
+    """151: a computer its owner removed: credits.get, the ops' answers, nothing more asked of the node, and back"""
+    e, c, ok_up = node_joined(w=True)
+    try:
+        there(c)
+        read(c, lambda x: x.get("confirmed") is not None)
+        c.call("credits.watch")
+        c.call("device.list")
+        page(c)
+        pay_script(e, removed=True, say_once="removed")
+        r = read(c, lambda x: x.get("removed") is True, 45)
+        nulls = all(r.get(k) is None for k in ("confirmed", "confirming_total", "staked", "id", "link", "can_send", "reserved", "withheld"))
+        wait_for(lambda: False, 1.0)
+        n0 = len(pay_lines(e))
+        h = hist(c)
+        s1 = c.call("credits.send", {"to": A_PEER, "credits": 1000})
+        s2 = c.call("credits.send", {"draft": "0" * 16})
+        wait_for(lambda: False, 3.0)
+        after = pay_lines(e)[n0:]
+        only_status = all(x == "dir pay status" for x in after)
+        dl = c.call("device.list").get("r") or {}
+        said = sum(1 for x in e.log().splitlines() if "CREDITS" in x and "removed by its owner" in x)
+        ok1 = (ok_up and r.get("removed") is True and nulls and r.get("home") is False and r.get("stale") is False and (h.get("r") or {}).get("removed") is True and (h.get("r") or {}).get("items") == []
+               and code(s1) == "not_available" and ((s1.get("err") or {}).get("d") or {}).get("why") == "removed" and code(s2) == "not_available" and only_status and dl.get("removed") is True and said == 1)
+        pay_script(e, removed=False, say_once="balance")
+        r2 = read(c, lambda x: x.get("removed") is False and x.get("confirmed") is not None, 45)
+        dl2 = c.call("device.list").get("r") or {}
+        ok2 = r2.get("removed") is False and r2.get("confirmed") == 47321 and dl2.get("removed") is False
+        report("CRD36", ok1 and ok2, f"removed {r.get('removed')}, every figure and the address null {nulls}; the history {h.get('r')}; a draft and a press refused {code(s1)}/{code(s2)} with why "
+               f"{((s1.get('err') or {}).get('d') or {}).get('why')}; after it the node was sent {after or 'nothing'} (the PAY line alone: {only_status}); My computers' removed {dl.get('removed')}; "
+               f"the log says it {said} time(s); no longer removed: the figures again {r2.get('confirmed')}, My computers' removed {dl2.get('removed')} (151, CRD-I22, RM-I1)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd37():
+    """150.2: what can be sent is the node's own `sendable`; the large figure is not lowered by what is kept"""
+    e, c, ok_up = node_home(w=True, reserved=9000000, sendable=38321999)
+    try:
+        there(c)
+        r = read(c, lambda x: x.get("reserved") is not None)
+        over = c.call("credits.send", {"to": A_PEER, "credits": 38322})
+        fine = c.call("credits.send", {"to": A_PEER, "credits": 38321})
+        ok = (ok_up and r.get("confirmed") == 47321 and r.get("reserved") == 9000 and r.get("can_send") == 38321 and code(over) == "no_credits"
+              and ((over.get("err") or {}).get("d") or {}).get("confirmed") == 38321 and fine.get("ok") and (fine.get("r") or {}).get("left") == 0)
+        report("CRD37", ok, f"the large figure {r.get('confirmed')} (credits less confirming: not less the 9000 kept); kept {r.get('reserved')}; can_send {r.get('can_send')} is the node's sendable; "
+               f"one thousandth more is refused {code(over)} naming {((over.get('err') or {}).get('d') or {}).get('confirmed')}; that much makes a draft {bool(fine.get('ok'))} (150.2, CRD-I24)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"CRD32": crd32, "CRD33": crd33, "CRD34": crd34, "CRD35": crd35, "CRD36": crd36, "CRD37": crd37, "CRD30": crd30, "CRD31": crd31, "CRD1": crd1, "CRD2": crd2, "CRD3": crd3, "CRD4": crd4, "CRD5": crd5, "CRD6": crd6, "CRD7": crd7, "CRD8": crd8, "CRD9": crd9, "CRD10": crd10,
          "CRD11": crd11, "CRD12": crd12, "CRD13": crd13, "CRD14": crd14, "CRD15": crd15,
          "CRD16": crd16, "CRD17": crd17, "CRD18": crd18, "CRD19": crd19, "CRD20": crd20, "CRD21": crd21, "CRD22": crd22, "CRD23": crd23, "CRD24": crd24, "CRD25": crd25,
          "CRD26": crd26, "CRD27": crd27, "CRD28": crd28, "CRD29": crd29}

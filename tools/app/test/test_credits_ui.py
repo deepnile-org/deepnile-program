@@ -972,7 +972,156 @@ def mw86():
         w.close()
 
 
-TESTS = {"MW82": mw82, "MW83": mw83, "MW84": mw84, "MW85": mw85, "MW86": mw86, "MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
+# ---- sections 150 and 151 (round P147): earned and spent rows, what is kept for questions, the dated amounts, the
+# history's end, a computer its owner removed. Written, not run; they need dn-engine-p147.exe (DN_ENGINE), this round's
+# fake_node.py ("w": true plays mt-node v9.8w) and a frame that carries this round's pages
+P147 = """() => { const g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  fig: (document.querySelector('#cr-fig b') || {}).textContent || null, ing: tx('cr-ing'), last: tx('cr-ing-last'), rest: tx('cr-ing-rest'), kept: tx('cr-kept'),
+  hint: tx('cr-amth'), floor: tx('cr-floor'), more: !!document.querySelector('#cr-hist [data-c=more]'), removed: g('cr-removed') ? [...g('cr-removed').querySelectorAll('p')].map(p => p.textContent) : null,
+  send: !g('cr-send').hidden, hist: !g('cr-hist').hidden, form: !!g('cr-to'), mine: !!g('cr-myid'),
+  rows: [...document.querySelectorAll('#cr-hist .cr-item')].map(r => ({ kind: r.getAttribute('data-kind'), what: r.querySelector('.cr-what b').textContent,
+    why: (r.querySelector('.cr-for') || {}).textContent || '', when: r.querySelector('.cr-what small').textContent, amt: r.querySelector('.cr-amt').textContent, label: r.getAttribute('aria-label') || '' })),
+  all: g('place-credits').textContent }; }"""
+P147_NOT = ["ticket", "channel", "epoch", "leaf", "reserved", "pruned", "wepoch", "tier"]   # 150: no word of the protocol
+P147_KEYS = ["cr.h.earnedfor", "cr.h.spentfor", "cr.b.kept", "cr.b.last", "cr.b.rest", "cr.h.floor", "cr.x.t", "cr.x.s", "cr.x.keep"]
+
+
+def mw87():
+    """150.1: an earned and a spent day with their second lines; no channel or ticket text anywhere in the place"""
+    w = node_win(w=True, history=TC.work_history())
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length >= 4", 15000)
+        a = p.evaluate(P147)
+        r = a["rows"]
+        kinds = [x["kind"] for x in r]
+        en = (kinds == ["earned", "spent", "sent", "earned"] and r[0]["what"] == w.w("cr.h.earned") and r[0]["why"] == w.w("cr.h.earnedfor") and r[1]["what"] == w.w("cr.h.spent")
+              and r[1]["why"] == w.w("cr.h.spentfor") and r[2]["why"] == "" and "0.001" in r[0]["amt"] and "0.002" in r[1]["amt"])
+        clean = not any(x in a["all"].lower() for x in P147_NOT) and TC.CH not in a["all"] and TC.TK not in a["all"]
+        ing = w.w("cr.h.ing").split("{day}")[0] in r[0]["when"] and w.w("cr.h.ing").split("{day}")[0] not in r[3]["when"]
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 4", 8000)
+        b = p.evaluate(P147)["rows"]
+        ar = b[0]["why"] == w.w("cr.h.earnedfor", True) and b[1]["why"] == w.w("cr.h.spentfor", True)
+        report("MW87", w.node_ok and got and en and clean and ing and ar,
+               f"rows {kinds}; \"{r[0]['what']}\" / \"{r[0]['why']}\" {r[0]['amt']}; \"{r[1]['what']}\" / \"{r[1]['why']}\" {r[1]['amt']}; the day still being confirmed says so and the older one does not {ing}; "
+               f"no word of the protocol, no channel and no ticket in the place {clean}; in Arabic the two lines {ar} (150.1, CRD-I3)")
+    finally:
+        w.close()
+
+
+def mw88():
+    """150.2: the kept line; "You can send up to" is the node's figure, smaller than the large one"""
+    w = node_win(w=True, reserved=9000000, sendable=38321999)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "!!document.getElementById('cr-kept')", 15000)
+        a = p.evaluate(P147)
+        ok = (w.node_ok and got and a["kept"] == w.w("cr.b.kept").replace("{n}", "9.0") and a["fig"] == "47" and a["hint"] == w.w("cr.s.amth").replace("{n}", "38.321"))
+        pay_script(w.e, reserved=0, sendable=47321999, epoch=8)
+        gone = bool(waitj(p, "!document.getElementById('cr-kept')", 45000))
+        report("MW88", ok and gone, f"\"{a['kept']}\"; the large figure {a['fig']}; \"{a['hint']}\"; with nothing kept the line goes {gone} (150.2, CRD-I24)")
+    finally:
+        w.close()
+
+
+def mw89():
+    """150.3: one dated amount; several: the first and the last date; an undated rest; none"""
+    out = []
+    d1, d2 = TC.W_DAY + 3, TC.W_DAY + 9
+    for name, kw, want in (("one dated amount", {"rows": [[d1, 7000000]]}, ("ing", False, False)),
+                           ("two dated amounts", {"rows": [[d1, 3000000], [d2, 4000000]]}, ("ings", True, False)),
+                           ("two and a rest", {"rows": [[d1, 3000000], [d2, 2000000]]}, ("ings", True, True)),
+                           ("none dated", {}, ("ing0", False, False))):
+        w = node_win(w=True, **kw)
+        try:
+            p = w.p
+            got = place(w)
+            waitj(p, "!!document.getElementById('cr-ing')", 15000)
+            if kw:
+                waitj(p, "/[0-9]{4}/.test(document.getElementById('cr-ing').textContent)", 15000)
+            a = p.evaluate(P147)
+            key, last, rest = want
+            lead = w.w("cr.b." + key).split("{n}")[1].split("{")[0].strip()[:30]
+            ok = (w.node_ok and got and lead in (a["ing"] or "") and (a["last"] is not None) == last and (a["rest"] is not None) == rest
+                  and (not last or a["last"] == w.w("cr.b.last").replace("{day}", pday(w, d2 * DAY))) and (not rest or a["rest"] == w.w("cr.b.rest").replace("{n}", "2.0"))
+                  and (key != "ing0" or a["ing"] == w.w("cr.b.ing0").replace("{n}", "7.0")) and (key == "ing0" or pday(w, d1 * DAY) in (a["ing"] or "")))
+            out.append((name, ok, f"\"{a['ing']}\" / {a['last']!r} / {a['rest']!r}"))
+        finally:
+            w.close()
+    report("MW89", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (150.3, CRD-I25)")
+
+
+def mw90():
+    """150.4: the floor's line where the history ends, and no "Show more"; absent with no floor"""
+    hist8 = [{"kind": "lab", "time": D0 - (9 - i) * DAY, "amount": 1000000 * (i + 1)} for i in range(8)]
+    w = node_win(w=True, history=hist8, floor=4)
+    try:
+        got = place(w)
+        waitj(w.p, "document.querySelectorAll('#cr-hist .cr-item').length >= 5", 15000)
+        a = w.p.evaluate(P147)
+        ok1 = w.node_ok and got and len(a["rows"]) == 5 and a["floor"] == w.w("cr.h.floor") and not a["more"]
+    finally:
+        w.close()
+    w = node_win(w=True, history=hist8)
+    try:
+        got2 = place(w)
+        waitj(w.p, "document.querySelectorAll('#cr-hist .cr-item').length >= 8", 15000)
+        a2 = w.p.evaluate(P147)
+        ok2 = got2 and len(a2["rows"]) == 8 and a2["floor"] is None
+    finally:
+        w.close()
+    report("MW90", ok1 and ok2, f"five rows, then \"{a['floor']}\", no button {not a['more']}; with every entry kept: eight rows and no such line {ok2} (150.4)")
+
+
+def mw91():
+    """the new lines in Arabic: kept, the last date, the rest, the floor; each figure and day isolated"""
+    hist8 = [{"kind": "lab", "time": D0 - (9 - i) * DAY, "amount": 1000000 * (i + 1)} for i in range(8)]
+    d1, d2 = TC.W_DAY + 3, TC.W_DAY + 9
+    w = node_win(w=True, reserved=9000000, sendable=38321999, rows=[[d1, 3000000], [d2, 2000000]], history=hist8, floor=4)
+    try:
+        p = w.p
+        got = place(w)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && !!document.getElementById('cr-kept') && !!document.getElementById('cr-ing-rest') && !!document.getElementById('cr-floor')", 20000)
+        a = p.evaluate(P147)
+        iso = p.evaluate("['cr-kept','cr-ing-rest'].every(i => !!document.querySelector('#' + i + ' b bdi')) && !!document.querySelector('#cr-ing-last bdi')")
+        ok = (w.node_ok and got and a["kept"] == w.w("cr.b.kept", True).replace("{n}", "9.0") and a["rest"] == w.w("cr.b.rest", True).replace("{n}", "2.0")
+              and a["last"] == w.w("cr.b.last", True).replace("{day}", pday(w, d2 * DAY, True)) and a["floor"] == w.w("cr.h.floor", True) and iso)
+        report("MW91", ok, f"\"{a['kept']}\"; \"{a['last']}\"; \"{a['rest']}\"; \"{a['floor']}\"; each figure and day isolated {iso} (150)")
+    finally:
+        w.close()
+
+
+def mw92():
+    """151: a computer its owner removed: the one card in both languages; no form, address or history; My computers' page"""
+    w = node_win("joined", w=True)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "!!document.getElementById('cr-fig')", 15000)
+        pay_script(w.e, removed=True, say_once="removed")
+        there = bool(waitj(p, "!!document.getElementById('cr-removed')", 45000))
+        a = p.evaluate(P147)
+        en = a["removed"] == [w.w("cr.x.t"), w.w("cr.x.s"), w.w("cr.x.keep")] and a["fig"] is None and not a["send"] and not a["hist"] and not a["form"] and not a["mine"]
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && !!document.getElementById('cr-removed')", 8000)
+        ar = p.evaluate(P147)["removed"] == [w.w("cr.x.t", True), w.w("cr.x.s", True), w.w("cr.x.keep", True)]
+        p.evaluate("DNMain.look('en')")
+        p.evaluate("DNMain.go('computers')")
+        dv = bool(waitj(p, "!document.getElementById('place-computers').hidden && !!document.getElementById('dv-gone')", 15000))
+        report("MW92", w.node_ok and got and there and en and ar and dv,
+               f"the card {a['removed']}; no figure, form, address or history {en}; in Arabic {ar}; My computers shows its page of a removed computer {dv} (151, RM-I1)")
+    finally:
+        w.close()
+
+
+TESTS = {"MW87": mw87, "MW88": mw88, "MW89": mw89, "MW90": mw90, "MW91": mw91, "MW92": mw92, "MW82": mw82, "MW83": mw83, "MW84": mw84, "MW85": mw85, "MW86": mw86, "MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
          "MW56": mw56, "MW57": mw57, "MW58": mw58,
          "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74,
          "MW75": mw75, "MW76": mw76, "MW77": mw77, "MW78": mw78, "MW79": mw79, "MW81": mw81}

@@ -98,7 +98,31 @@ def wd5():
     report("WD5", n >= 12 and not hits, f"{n} lines of section 148; {len(PV_EN)} English and {len(PV_AR)} Arabic words looked for; found: {hits or 'none'}")
 
 
-TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4, "WD5": wd5}
+# sections 150 to 152 (round P147): the new lines exist in both languages, use no word of the protocol (150's first lines),
+# name nothing but credits (CRD-I1) and accuse nobody
+P147_KEYS = ["cr.h.earnedfor", "cr.h.spentfor", "cr.b.kept", "cr.b.last", "cr.b.rest", "cr.h.floor", "cr.x.t", "cr.x.s", "cr.x.keep", "dv.w.oldk"]
+P147_EN = ["ticket", "channel", "epoch", "leaf", "reserved", "pruned", "revoke", "penalt", "exam", "money", "price", "token", "worth", "buy", "sell", "cheat", "fraud", "punish"]
+P147_AR = ["تذكرة", "قناة", "عقوبة", "غرامة", "مال", "سعر", "عملة", "غش", "احتيال"]
+
+
+def wd6():
+    """the ten lines of sections 150 to 152 exist in both languages and hold none of the words they must not"""
+    allk = {}
+    for d in texts().values():
+        allk.update(d)
+    miss = [k for k in P147_KEYS if k not in allk or len(allk[k]) != 2 or not allk[k][0] or not allk[k][1]]
+    hits = []
+    for k in P147_KEYS:
+        if k in allk:
+            en, ar = allk[k][0].lower(), allk[k][1]
+            hits += [f"{k}: {x}" for x in P147_EN if x in en] + [f"{k}: {x}" for x in P147_AR if x in ar.split() or any(tok.strip("،.؛:«»()") == x for tok in ar.split())]
+    holes = [k for k in ("cr.b.kept", "cr.b.rest") if k in allk and any("{n}" not in t for t in allk[k])] + [k for k in ("cr.b.last",) if k in allk and any("{day}" not in t for t in allk[k])] \
+        + [k for k in ("dv.w.oldk",) if k in allk and any("{d}" not in t for t in allk[k])]
+    report("WD6", not miss and not hits and not holes, f"{len(P147_KEYS)} lines of sections 150 to 152; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; "
+           f"a line that lost its figure or its day: {holes or 'none'}")
+
+
+TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4, "WD5": wd5, "WD6": wd6}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

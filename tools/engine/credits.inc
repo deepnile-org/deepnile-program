@@ -344,9 +344,18 @@ struct CrnPay {
     string address, hold = "none", path = "none";
     string key;   // 144.1 (P145; 15.6, mt-node v9.8u): ok | none | moving | replaced; empty: a node before it, not known
     uint64_t credits = 0, confirming = 0, held = 0, debt = 0, withheld = 0, sendable = 0, epoch = 0, proven_at = 0, asked_at = 0;
+    // section 149.2 (P147; mt-node v9.8w, round 969): the line's four last words. w: the node says them at all (a node
+    // before v9.8w says none: reserved and the dated amounts are then not known). record is read and used nowhere
+    bool w = false, removed = false;
+    uint64_t reserved = 0, conf_rows = 0;
+    string record;   // current | birth | none; empty: not known
 };
 struct CrnSend { string id, to, state; uint64_t amount = 0, time = 0; int code = 0; };
-struct CrnE { uint64_t n = 0, time = 0, amount = 0; string kind, other, id; };
+// an entry of the history. until_day (149.4): an earned entry's day of confirmation, 0 none said. CRD-I21: an earned or
+// spent entry's other fields (wepoch, channel, ticket, wu, tier, m) are dropped at the reader and kept nowhere
+struct CrnE { uint64_t n = 0, time = 0, amount = 0, until_day = 0; string kind, other, id; };
+// 149.3: `dir pay confirming`: the dated amounts (unix seconds, millionths), the earliest first, and the undated rest
+struct CrnConf { std::vector<std::pair<uint64_t, uint64_t>> rows; uint64_t rest = 0; };
 
 static bool crn_u64(const string& s, uint64_t& v) {
     if (s.empty() || s.size() > 20) return false;
@@ -408,9 +417,37 @@ static int crn_status(const string& got, CrnPay& p) {
     x.path = kv["path"] == "forwarder" || kv["path"] == "direct" ? kv["path"] : string("none");
     x.address = cr_hex(kv["address"], 40) ? kv["address"] : string();
     { const string& k = kv["key"]; x.key = (k == "ok" || k == "none" || k == "moving" || k == "replaced") ? k : string(); }   // a word of a later node reads as not known
+    if (kv.count("removed")) {   // 149.1, 149.2: told by the fields the line carries, never by the version's text
+        if ((kv["removed"] != "0" && kv["removed"] != "1") || !crn_u64(kv["reserved"], x.reserved) || !crn_u64(kv["conf-rows"], x.conf_rows)) return 2;
+        x.w = true; x.removed = kv["removed"] == "1";
+        const string& r = kv["record"]; x.record = (r == "current" || r == "birth" || r == "none") ? r : string();
+    }
     p = x;
     return 1;
 }
+// 149.3: the answer of `dir pay confirming`. false: a cut answer, a line of another form, or a node that does not know
+// the question (its usage line): the dated amounts are then not known for this reading (CRD-I23)
+static bool crn_conf(const string& got, CrnConf& out) {
+    bool ended = false;
+    std::vector<string> ls = crn_lines(got, ended);
+    if (!ended) return false;
+    CrnConf c; bool rest = false;
+    for (auto& l : ls) {
+        if (l.rfind("CONF ", 0) != 0 || rest) return false;   // the undated line is the last one
+        std::map<string, string> kv = crn_kv(l, 5);
+        uint64_t until = 0, amount = 0, dayn = 0;
+        if (!crn_u64(kv["amount"], amount)) return false;
+        if (kv["day"] == "-" && kv["until"] == "-") { c.rest = amount; rest = true; continue; }
+        if (!crn_u64(kv["day"], dayn) || !crn_u64(kv["until"], until) || until == 0 || until > 4102444800ull) return false;
+        if (c.rows.size() < 64) c.rows.push_back({until, amount});
+    }
+    std::stable_sort(c.rows.begin(), c.rows.end());
+    out = std::move(c);
+    return true;
+}
+// what the PAY line just read asks for next (pure; called off the engine's lock)
+static bool crn_wants_conf(const string& status) { CrnPay p; return crn_status(status, p) == 1 && p.w && !p.removed && p.conf_rows > 0; }
+static bool crn_says_removed(const string& status) { CrnPay p; return crn_status(status, p) == 1 && p.removed; }
 // `dir pay sends`: a line a transfer, the newest last. false: another form or a cut answer
 static bool crn_sends(const string& got, std::vector<CrnSend>& out) {
     bool ended = false;
@@ -432,8 +469,10 @@ static bool crn_sends(const string& got, std::vector<CrnSend>& out) {
 }
 // `dir pay history BEFORE LIMIT`. 1: a page (its entries from the newest down, `next` the BEFORE of the page below, 0
 // none); 2: `ok asked` (the node asks the ledger: the event says when); 3: one is on its way; 4: `ask the page above
-// it first` (the node lost its marks); 0: anything else
-static int crn_hist(const string& got, std::vector<CrnE>& es, uint64_t& next, uint64_t& epoch) {
+// it first` (the node lost its marks); 0: anything else. 149.4 (P147; mt-node v9.8w): 5: `older activity is no longer
+// kept` (every entry below is gone: the history ends here); 6: `removed` (this computer was removed by its owner).
+// `floor`: the HIST line's floor= (the first entry the ledger still keeps; 0 when the line says none: an older node)
+static int crn_hist(const string& got, std::vector<CrnE>& es, uint64_t& next, uint64_t& epoch, uint64_t* floor = nullptr) {
     bool ended = false;
     std::vector<string> ls = crn_lines(got, ended);
     if (ls.empty()) return 0;
@@ -441,10 +480,14 @@ static int crn_hist(const string& got, std::vector<CrnE>& es, uint64_t& next, ui
     if (l.rfind("ok asked", 0) == 0) return 2;
     if (l.rfind("err pay history: one is on its way", 0) == 0) return 3;
     if (l.rfind("err pay history: ask the page above it first", 0) == 0) return 4;
+    if (l.rfind("err pay history: older activity is no longer kept", 0) == 0) return 5;
+    if (l.rfind("err pay history: removed", 0) == 0) return 6;
     if (l.rfind("HIST ", 0) != 0 || !ended) return 0;
     std::map<string, string> hk = crn_kv(l, 5);
-    uint64_t count = 0;
+    uint64_t count = 0, fl = 0;
     if (!crn_u64(hk["count"], count) || !crn_u64(hk["next"], next) || !crn_u64(hk["epoch"], epoch) || count != ls.size() - 1 || count > 64) return 0;
+    if (hk.count("floor") && !crn_u64(hk["floor"], fl)) return 0;
+    if (floor) *floor = fl;
     es.clear();
     uint64_t last = 0;
     for (size_t i = 1; i < ls.size(); i++) {
@@ -455,6 +498,11 @@ static int crn_hist(const string& got, std::vector<CrnE>& es, uint64_t& next, ui
         if (i > 1 && e.n >= last) return 0;   // from the newest down, each number once
         last = e.n;
         e.kind = kv["kind"]; e.other = cr_hex(kv["other"], 40) ? kv["other"] : string(); e.id = cr_hex(kv["id"], 64) ? kv["id"] : string();
+        // 149.4: earned and spent by name (v9.8w) or by 14.6's number (v9.8v). Of their fields the day of confirmation
+        // alone is taken; the count's epoch, the channel, the ticket, the work figure, the tier and m stay in this
+        // line's text, which is not kept (CRD-I21)
+        if (e.kind == "3") e.kind = "earned"; else if (e.kind == "4") e.kind = "spent";
+        if (e.kind == "earned" && kv.count("until") && (!crn_u64(kv["until"], e.until_day) || e.until_day > 47482)) e.until_day = 0;   // a day's number, the year 2100 at most
         es.push_back(e);
     }
     return 1;
@@ -545,6 +593,49 @@ static bool crn_e_row(const CrnE& e, CrRow& r) {
     if (r.kind != "test") r.peer = e.other;
     return cr_whole(r.credits) && r.t > 0;
 }
+// section 150.1 (P147): the rows of one answer of credits.history, from the entries held (newest first). An earned or a
+// spent entry never becomes a row by itself: the entries of one day (the ledger's, UTC) and one kind are added in
+// millionths and the day's sum is rounded down, so a page gets a day's total and no count (CRD-I3). A day is never
+// split between two answers: when the answer is full, the entries of its last row's day are still added to it.
+// before: an entry's number, below 0 from the top. last: the number of the last entry used (the next answer's `before`).
+// left: entries held are still below it. skipped: entries or days with no row (another kind, under a thousandth)
+static void crn_rows(const std::vector<CrnE>& h, double before, int limit, double now, std::vector<CrRow>& out, double& last, bool& left, int& skipped) {
+    out.clear(); last = before; left = false; skipped = 0;
+    bool open = false; string akind; uint64_t aday = 0, amicro = 0, auntil = 0;
+    auto flush = [&]() {
+        if (!open) return;
+        open = false;
+        CrRow r; r.kind = akind; r.t = (double)aday * 86400.0; r.credits = crn_th(amicro);
+        const double u = (double)auntil * 86400.0;
+        if (akind == "earned" && u > now) { r.state = "confirming"; r.until = u; } else r.state = "confirmed";
+        if (cr_whole(r.credits) && aday > 0) out.push_back(r); else skipped++;
+    };
+    size_t i = 0;
+    for (; i < h.size(); i++) {
+        const CrnE& e = h[i];
+        if (before >= 0 && (double)e.n >= before) continue;
+        if (e.kind == "earned" || e.kind == "spent") {
+            const uint64_t d = e.time / 86400;
+            if (open && akind == e.kind && aday == d) {
+                amicro = amicro > UINT64_MAX - e.amount ? UINT64_MAX : amicro + e.amount;
+                auntil = std::max(auntil, e.until_day); last = (double)e.n;
+                continue;
+            }
+            flush();
+            if ((int)out.size() >= limit) break;
+            open = true; akind = e.kind; aday = d; amicro = e.amount; auntil = e.until_day; last = (double)e.n;
+            continue;
+        }
+        flush();
+        if ((int)out.size() >= limit) break;
+        last = (double)e.n;
+        CrRow r;
+        if (!crn_e_row(e, r)) { skipped++; continue; }
+        out.push_back(r);
+    }
+    flush();
+    left = i < h.size();
+}
 static const char* crn_selftest_fail() {
     CrnPay p;
     const string line = "PAY home=1 registered=1 address=" + string(40, 'a') + " credits=54321999 confirming=7000000 held=5000000 debt=1000 withheld=0 sendable=47320999 held-from-sending=0 hold=none epoch=20431 proven-at=1765300000 asked-at=1765300100 path=forwarder sends-waiting=0\nok\n";
@@ -626,6 +717,62 @@ static const char* cr_pen_selftest_fail() {
     return nullptr;
 }
 
+// sections 149 and 150 (P147): the selftest's line: the forms of mt-node v9.8v and v9.8w, read by pure functions
+static const char* crn_p147_selftest_fail() {
+    const string base = "PAY home=0 registered=1 address=" + string(40, 'a') + " credits=90000000 confirming=30000000 held=0 debt=0 withheld=0 sendable=48000000 held-from-sending=0 hold=none epoch=7 proven-at=9 asked-at=9 path=direct sends-waiting=0 key=ok";
+    CrnPay u, w, r, bad;
+    if (crn_status(base + "\nok\n", u) != 1 || u.w || u.removed || u.reserved != 0 || !u.record.empty() || crn_wants_conf(base + "\nok\n")) return "a PAY line of v9.8u or v9.8v: none of the four words";
+    const string wl = base + " removed=0 reserved=12000999 conf-rows=2 record=current\nok\n";
+    if (crn_status(wl, w) != 1 || !w.w || w.removed || w.reserved != 12000999 || w.conf_rows != 2 || w.record != "current" || !crn_wants_conf(wl) || crn_says_removed(wl)) return "a PAY line of v9.8w";
+    if (crn_th(w.reserved) != 12000 || crn_th(crn_confirmed(w)) != 60000 || crn_can(w, std::vector<CrnSend>(), false) != 48000) return "the reservation: what can be sent is the node's sendable, the large figure not lowered by it";
+    const string rl = "PAY home=0 registered=0 address=- credits=0 confirming=0 held=0 debt=0 withheld=0 sendable=0 held-from-sending=0 hold=none epoch=0 proven-at=0 asked-at=0 path=direct sends-waiting=0 key=none removed=1 reserved=0 conf-rows=0 record=none\nok\n";
+    if (crn_status(rl, r) != 1 || !r.removed || !crn_says_removed(rl) || crn_wants_conf(rl)) return "a removed computer's PAY line";
+    if (crn_status(base + " removed=2 reserved=0 conf-rows=0 record=none\nok\n", bad) != 2 || crn_status(base + " removed=0 reserved=x conf-rows=0 record=none\nok\n", bad) != 2
+        || crn_status(base + " removed=0 reserved=0 conf-rows=0 record=later\nok\n", bad) != 1 || !bad.record.empty()) return "a word of the four in another form";
+    CrnConf c;
+    if (!crn_conf("CONF day=41 until=3542400 amount=50000000\nCONF day=40 until=3456000 amount=30000999\nCONF day=- until=- amount=20000000\nok\n", c) || c.rows.size() != 2
+        || c.rows[0].first != 3456000 || c.rows[0].second != 30000999 || c.rows[1].first != 3542400 || c.rest != 20000000) return "the dated amounts, the earliest first, and the rest";
+    if (!crn_conf("ok\n", c) || !c.rows.empty() || c.rest != 0) return "no amount being confirmed";
+    if (crn_conf("CONF day=40 until=3456000 amount=30\n", c) || crn_conf("", c) || crn_conf("CONF day=40 until=x amount=30\nok\n", c) || crn_conf("CONF day=- until=- amount=5\nCONF day=40 until=3456000 amount=30\nok\n", c)
+        || crn_conf("err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n", c) || crn_conf("SEND id=1\nok\n", c)) return "a cut answer, another form, or a node that does not know the question";
+    // the history: floor=, earned and spent in v9.8w's form and v9.8v's, the fields dropped at the reader
+    const string ch(32, 'c'), tk(32, 'd'), to(40, 'b'), id1(64, '1');
+    const string page = "HIST first=4 count=6 total=9 epoch=7 next=0 floor=4\n"
+        "E n=9 kind=earned time=864000100 amount=600 after=9 other=- id=- until=10030 wepoch=10000 channel=" + ch + " wu=7000 tier=2 m=3\n"
+        "E n=8 kind=earned time=864000050 amount=700 after=8 other=- id=- until=10031 wepoch=10000 channel=" + ch + " wu=9000 tier=1 m=3\n"
+        "E n=7 kind=spent time=864000040 amount=2500 after=7 other=- id=- wepoch=10000 ticket=" + tk + " channel=" + ch + " wu=5\n"
+        "E n=6 kind=sent time=863990000 amount=2000000 after=6 other=" + to + " id=" + id1 + "\n"
+        "E n=5 kind=3 time=863920000 amount=5000 after=5 other=- id=-\n"
+        "E n=4 kind=8 time=863900000 amount=5000 after=4 other=- id=-\nok\n";
+    std::vector<CrnE> es; uint64_t next = 9, epoch = 0, floor = 0;
+    if (crn_hist(page, es, next, epoch, &floor) != 1 || es.size() != 6 || next != 0 || floor != 4) return "a page with its floor";
+    if (es[0].kind != "earned" || es[0].until_day != 10030 || es[2].kind != "spent" || es[2].until_day != 0 || es[4].kind != "earned" || es[4].until_day != 0 || es[5].kind != "8") return "earned and spent by name and by number";
+    if (!es[0].other.empty() || !es[0].id.empty() || !es[2].id.empty()) return "an earned or spent entry names no other side";
+    uint64_t f2 = 9;
+    if (crn_hist("HIST first=1 count=0 total=0 epoch=7 next=0\nok\n", es, next, epoch, &f2) != 1 || f2 != 0 || crn_hist("HIST first=1 count=0 total=0 epoch=7 next=0 floor=x\nok\n", es, next, epoch, &f2) != 0) return "a page with no floor=, or one that is not digits";
+    if (crn_hist("err pay history: older activity is no longer kept\n", es, next, epoch) != 5 || crn_hist("err pay history: removed\n", es, next, epoch) != 6
+        || crn_hist("err pay history: ask the page above it first\n", es, next, epoch) != 4 || crn_hist("err pay history: another word\n", es, next, epoch) != 0) return "the history's new refusals";
+    crn_hist(page, es, next, epoch, &floor);
+    std::vector<CrRow> rows; double last = -1; bool left = true; int skipped = 0;
+    const double now = 10030.0 * 86400.0;   // the first earned entry's day has come, the second's has not
+    crn_rows(es, -1, 20, now, rows, last, left, skipped);
+    // a day's two earned entries: 600 + 700 millionths = 1 thousandth (each alone is under one); the spent one 2 thousandths
+    if (rows.size() != 4 || left || last != 4 || skipped != 1) return "a page's rows and what was skipped";
+    if (rows[0].kind != "earned" || rows[0].credits != 1 || rows[0].t != 10000.0 * 86400.0 || rows[0].state != "confirming" || rows[0].until != 10031.0 * 86400.0) return "a day's earned entries added before rounding, the later day of confirmation";
+    if (rows[1].kind != "spent" || rows[1].credits != 2 || rows[1].state != "confirmed" || rows[1].until != 0 || rows[2].kind != "sent" || rows[2].peer != to) return "a spent day and a transfer beside it";
+    if (rows[3].kind != "earned" || rows[3].credits != 5 || rows[3].state != "confirmed" || rows[3].t != 9999.0 * 86400.0) return "an earned entry of v9.8v: no day of confirmation";
+    { J o = cr_row_obj(rows[0]);   // CRD-I21: a row's names are the page's own and no other
+      for (auto& kv : o.o) if (kv.first != "t" && kv.first != "kind" && kv.first != "credits" && kv.first != "state" && kv.first != "until") return "a field of an entry reached a row"; }
+    // a full answer still takes the rest of its last row's day, and stops before the next row
+    crn_rows(es, -1, 1, now, rows, last, left, skipped);
+    if (rows.size() != 1 || rows[0].credits != 1 || last != 8 || !left) return "a day split between two answers";
+    crn_rows(es, 8, 2, now, rows, last, left, skipped);
+    if (rows.size() != 2 || rows[0].kind != "spent" || rows[1].kind != "sent" || last != 6 || !left) return "the answer below it";
+    crn_rows(es, 5, 20, now, rows, last, left, skipped);
+    if (!rows.empty() || left || skipped != 1 || last != 4) return "the last entries, of a kind with no row";
+    return nullptr;
+}
+
 static CrnPay g_crn;                          // the last PAY line of this run
 static bool g_crn_have = false;               // one was read
 static bool g_crn_answered = false;           // this node answered `dir pay status` at all
@@ -643,13 +790,19 @@ static uint64_t g_crn_h_next = 0, g_crn_h_epoch = 0;   // next: the BEFORE of th
 static double g_crn_h_want = -1;              // a page being read: its BEFORE; -1 none
 static uint64_t g_crn_h_since = 0, g_crn_h_retry = 0;
 static const int CRN_PAGE = 50;
+// sections 149 to 151 (P147)
+static uint64_t g_crn_h_floor = 0;           // 149.4: the first entry the ledger still keeps, as the node said it; 0 or 1: nothing dropped
+static CrnConf g_crn_conf;                    // 149.3: the dated amounts of the last reading
+static bool g_crn_conf_have = false;          // ... and whether that reading had them (CRD-I23)
+static bool g_crn_w_said = false;
+static bool crn_removed_now() { return !g_cr && g_crn_on && g_crn_have && g_crn.removed; }   // section 151: the node's own word, checked there (PAYR-I1)
 
 static bool crn_node_up() { Child* n = node_child(); return n && n->st == CS::UP && n->proc.running(); }
 static bool crn_stale() {
     if (!crn_node_up() || g_crn.path == "none" || g_crn_stale_ev) return true;
     return g_crn.asked_at > g_crn.proven_at && unix_now() - (double)g_crn.asked_at > 60;   // a question out for a minute with no proof after it
 }
-static void crn_h_drop() { g_crn_h.clear(); g_crn_h_loaded = false; g_crn_h_fail = false; g_crn_h_next = 0; g_crn_h_want = -1; }
+static void crn_h_drop() { g_crn_h.clear(); g_crn_h_loaded = false; g_crn_h_fail = false; g_crn_h_next = 0; g_crn_h_want = -1; g_crn_h_floor = 0; }
 static void crn_h_start(double before) {
     if (g_crn_h_want >= 0) return;
     g_crn_h_want = before; g_crn_h_since = mono_ms(); g_crn_h_retry = 0;
@@ -659,17 +812,36 @@ static void crn_event(const J& e) {
     if (g_cr) return;
     const string what = e.str("what");
     if (what == "stale") g_crn_stale_ev = true;
-    else if (what == "history") { g_crn_h_retry = 0; return; }
+    else if (what == "history" || what == "floor") { g_crn_h_retry = 0; return; }   // 149.4: `floor`: the question brought the floor and no page; asked again, the node says so in words
+    else if (what == "removed") { crn_h_drop(); cr_draft_end(); }                   // section 151: the PAY line is read again below
     else if (what == "send" && e.str("state") == "applied") crn_h_drop();   // the ledger's own entry replaces the engine's row
     g_crn_want = true;
 }
 static J crn_get_obj() {
     J r = J::obj();
-    const bool have = g_crn_have, stale = crn_stale();
     const CrnPay& p = g_crn;
+    if (g_crn_have && p.removed) {   // section 151 (RM-I1): this computer was removed by its owner: no figure, no address, nothing else
+        r.set("confirmed", J()); r.set("confirming", J::arr()); r.set("confirming_total", J()); r.set("confirming_undated", J()); r.set("staked", J());
+        r.set("proven", false); r.set("proof_age_s", J()); r.set("id", J()); r.set("link", J()); r.set("home", false); r.set("as_of", J());
+        r.set("stale", false); r.set("registered", false); r.set("hold", "none"); r.set("withheld", J()); r.set("penalties", J::arr()); r.set("key", J());
+        r.set("can_send", J()); r.set("sending", J()); r.set("reserved", J()); r.set("removed", true);
+        return r;
+    }
+    const bool have = g_crn_have, stale = crn_stale();
     r.set("confirmed", have ? J(crn_th(crn_confirmed(p))) : J());
-    r.set("confirming", J::arr());   // the node gives one sum and no date (138.11)
+    {   // section 150.3 (P147): the dated amounts of the node's CONF lines, the earliest first, and the undated rest.
+        // With no CONF answer of this reading the list is empty and the rest is not known (CRD-I23); a node that says
+        // conf-rows=0 has no dated amount and all of `confirming` is undated
+        J list = J::arr(); J rest;
+        if (have && g_crn_conf_have) {
+            for (auto& x : g_crn_conf.rows) if (crn_th(x.second) >= 1) { J o = J::obj(); o.set("credits", crn_th(x.second)); o.set("until", (double)x.first); list.push(o); }
+            rest = J(crn_th(g_crn_conf.rest));
+        } else if (have && p.w && p.conf_rows == 0) rest = J(crn_th(p.confirming));
+        r.set("confirming", list); r.set("confirming_undated", rest);
+    }
     r.set("confirming_total", have ? J(crn_th(p.confirming)) : J());
+    r.set("reserved", have && p.w ? J(crn_th(p.reserved)) : J());   // section 150.2: kept for the owner's own questions; null: the node does not say
+    r.set("removed", false);
     r.set("staked", have ? J(crn_th(p.held)) : J());
     const bool proven = have && p.registered && p.proven_at > 0;
     r.set("proven", proven);
@@ -705,7 +877,8 @@ static void crn_look() {
     if (g_crn_ask.valid() && g_crn_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_crn_ask.get();
         size_t cut = got.find('\x01');
-        string st = got.substr(0, cut), sends = cut == string::npos ? string() : got.substr(cut + 1);
+        string st = got.substr(0, cut), sends = cut == string::npos ? string() : got.substr(cut + 1), conf;
+        { size_t c2 = sends.find('\x01'); if (c2 != string::npos) { conf = sends.substr(c2 + 1); sends.resize(c2); } }   // 149.3: the CONF lines of the same reading
         CrnPay p;
         int k = crn_status(st, p);
         if (k == 0) {
@@ -719,12 +892,23 @@ static void crn_look() {
             if (k == 1) {
                 if (g_crn_have && p.proven_at > g_crn.proven_at) g_crn_stale_ev = false;   // a proof after the refused answer
                 if (g_crn_h_loaded && p.epoch != g_crn_h_epoch) crn_h_drop();              // another root: its history is read again
+                const bool removed_was = g_crn_have && g_crn.removed;
                 g_crn = p; g_crn_have = true;
                 if (!p.key.empty()) devs_replaced_set(p.key == "replaced", "the PAY line");   // 144.3
                 std::vector<CrnSend> sv;
                 if (crn_sends(sends, sv)) g_crn_sends = std::move(sv);
+                // sections 149.2, 149.3 (P147): the dated amounts are this reading's or none (CRD-I23)
+                CrnConf cf;
+                g_crn_conf_have = p.w && p.conf_rows > 0 && crn_conf(conf, cf);
+                g_crn_conf = g_crn_conf_have ? std::move(cf) : CrnConf();
+                if (p.w && !g_crn_w_said) { g_crn_w_said = true; LOG.line("CREDITS", "the node says what is kept for questions, the dated amounts and a removal (149.1): read"); }
+                if (p.removed != removed_was) {   // section 151: said once each way; the figures, the history and a draft go with it (RM-I1)
+                    LOG.line("CREDITS", p.removed ? "the node says this computer was removed by its owner: nothing more is asked of it about credits (151)" : "the node no longer says this computer was removed");
+                    if (p.removed) { crn_h_drop(); cr_draft_end(); g_crn_sends.clear(); }
+                    devs_notify();   // My computers' page of a removed computer follows this word too
+                }
             }
-            string sig = st + sends;
+            string sig = st + sends + conf;
             if (sig != g_crn_sig) { g_crn_sig = sig; if (watched) cr_notify(); }
         }
     }
@@ -732,13 +916,21 @@ static void crn_look() {
     // a page of the history: asked, waited for (the event, or 5 s), 30 s at most
     if (g_crn_hask.valid() && g_crn_hask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_crn_hask.get();
-        std::vector<CrnE> es; uint64_t next = 0, epoch = 0;
-        int k = g_crn_h_want < 0 ? -1 : crn_hist(got, es, next, epoch);
+        std::vector<CrnE> es; uint64_t next = 0, epoch = 0, floor = 0;
+        int k = g_crn_h_want < 0 ? -1 : crn_hist(got, es, next, epoch, &floor);
         if (k == 1) {
             uint64_t low = g_crn_h.empty() ? UINT64_MAX : g_crn_h.back().n;
             if (g_crn_h_want == 0) { g_crn_h.clear(); low = UINT64_MAX; }
             for (auto& e : es) if (e.n < low && g_crn_h.size() < 4096) { g_crn_h.push_back(e); low = e.n; }
             g_crn_h_loaded = true; g_crn_h_fail = false; g_crn_h_next = next; g_crn_h_epoch = epoch; g_crn_h_want = -1;
+            g_crn_h_floor = floor;   // 149.4
+            cr_notify();
+        } else if (k == 5) {   // 149.4: every entry below is gone: the history ends where it is held; nothing below is asked again
+            if (g_crn_h_floor < 2) g_crn_h_floor = 2;   // the node refuses only below a floor above 1; its number is not in the refusal
+            g_crn_h_loaded = true; g_crn_h_fail = false; g_crn_h_next = 0; g_crn_h_want = -1;
+            cr_notify();
+        } else if (k == 6) {   // section 151: removed: no history; the PAY line says it at the next reading
+            crn_h_drop(); g_crn_h_loaded = true; g_crn_want = true;
             cr_notify();
         } else if (k == 4) {   // the node lost its marks: from the top again
             crn_h_drop(); cr_notify();
@@ -754,6 +946,8 @@ static void crn_look() {
         cr_notify();
     }
     string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
+    const bool gone = g_crn_have && g_crn.removed;   // section 151 (CRD-I22): a removed computer asks the node nothing but the PAY line
+    if (gone) g_crn_h_want = -1;
     if (g_crn_h_want >= 0 && !g_crn_hask.valid() && now >= g_crn_h_retry) {
         g_crn_h_retry = now + scaled(5);
         char line[96]; snprintf(line, sizeof line, "dir pay history %.0f %d", g_crn_h_want, CRN_PAGE);
@@ -761,16 +955,19 @@ static void crn_look() {
         g_crn_hask = std::async(std::launch::async, [host, port, tok, l] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\n" + l + "\n", got, 2000); return got; });
     }
     // the node is asked to ask the ledger when a page begins to watch, and every 600 s while one watches
-    if (watched && (!g_crn_watch_was || now >= g_crn_ask_next)) { g_crn_ask_next = now + scaled(600); devs_fire("dir pay ask"); g_crn_want = true; }
+    if (watched && !gone && (!g_crn_watch_was || now >= g_crn_ask_next)) { g_crn_ask_next = now + scaled(600); devs_fire("dir pay ask"); g_crn_want = true; }
     g_crn_watch_was = watched;
     if (watched && g_crn_have) { bool s = crn_stale(); if (s != g_crn_stale_said) { g_crn_stale_said = s; cr_notify(); } }   // stale by the clock alone
     if (!g_crn_ask.valid() && (g_crn_want || (!g_crn_answered && now >= g_crn_next) || (watched && now >= g_crn_next))) {
         g_crn_want = false; g_crn_next = now + scaled(g_crn_answered ? 30 : 5);
         g_crn_ask = std::async(std::launch::async, [host, port, tok] {
-            string a, b;
+            string a, b, c;
             dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay status\n", a, 2000);
-            if (a.rfind("PAY ", 0) == 0) dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay sends\n", b, 2000);
-            return a + string(1, '\x01') + b;
+            if (a.rfind("PAY ", 0) == 0 && !crn_says_removed(a)) dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay sends\n", b, 2000);   // (CRD-I22)
+            // 149.2, 149.3 (P147): the dated amounts, asked only of a node whose PAY line says it has some (v9.8w's
+            // conf-rows= above 0): an older node is never sent the question
+            if (a.rfind("PAY ", 0) == 0 && crn_wants_conf(a)) dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay confirming\n", c, 2000);
+            return a + string(1, '\x01') + b + string(1, '\x01') + c;
         });
     }
 }
@@ -798,6 +995,11 @@ static bool crn_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             if (!bj->is_num() || bj->n < 0 || bj->n > 4294967295.0 || bj->n != std::floor(bj->n)) { refuse("bad_request", "before"); return true; }
             before = bj->n;
         }
+        if (g_crn_have && g_crn.removed) {   // section 151: a removed computer has no history to show, and the node is not asked
+            J rr = J::obj(); rr.set("items", J::arr()); rr.set("more", false); rr.set("next", J()); rr.set("removed", true);
+            c->reply(id, rr);
+            return true;
+        }
         if (!g_crn_have || g_crn_h_fail) { g_crn_h_fail = false; refuse("not_available", "ledger"); return true; }   // the next ask tries again
         J items = J::arr();
         int given = 0, skipped = 0;
@@ -805,31 +1007,27 @@ static bool crn_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             const double now = unix_now();
             for (size_t i = g_crn_sends.size(); i-- > 0;) { CrRow r; if (crn_send_row(g_crn_sends[i], now, r)) items.push(cr_row_obj(r)); }
         }
-        bool pending = false, more = false; J next;
+        bool pending = false, more = false, floor = false; J next;
         if (g_crn.registered && !g_crn_h_loaded) { crn_h_start(0); pending = true; }
         else if (g_crn.registered) {
-            size_t i = 0;
-            double last = before;
-            for (; i < g_crn_h.size() && given < (int)limit; i++) {
-                const CrnE& e = g_crn_h[i];
-                if (before >= 0 && (double)e.n >= before) continue;
-                last = (double)e.n;
-                CrRow r;
-                if (!crn_e_row(e, r)) { skipped++; continue; }
-                items.push(cr_row_obj(r)); given++;
-            }
-            const bool left = i < g_crn_h.size();
+            // section 150.1 (P147): an earned or spent row is its day's total, made here from the entries held
+            std::vector<CrRow> rows; double last = before; bool left = false;
+            crn_rows(g_crn_h, before, (int)limit, unix_now(), rows, last, left, skipped);
+            for (auto& r : rows) { items.push(cr_row_obj(r)); given++; }
             if (!left && g_crn_h_next > 0) crn_h_start((double)g_crn_h_next);   // the page below is read while the person reads this one
             more = left || g_crn_h_next > 0;
             pending = !left && g_crn_h_next > 0 && given == 0;
             next = more && last >= 0 ? J(last) : J();
+            floor = !more && g_crn_h_floor > 1;   // section 150.4: this answer holds the oldest entry the ledger still keeps
         }
         if (skipped && !g_crn_rows_said) { g_crn_rows_said = true; LOG.line("CREDITS", std::to_string(skipped) + " entr(ies) of the history skipped: another kind, or under a thousandth"); }
         J rr = J::obj(); rr.set("items", items); rr.set("more", more); rr.set("next", next);
         if (pending) rr.set("pending", true);
+        if (floor) rr.set("floor", true);
         c->reply(id, rr);
         return true;
     }
+    if (g_crn_have && g_crn.removed) { cr_draft_end(); refuse("not_available", "removed"); return true; }   // section 151: before anything else, the node not asked
     // credits.send: the home alone (CRD-I5); the node signs (CRD-I13)
     if (!owner_exists() || (g_crn_have && !g_crn.home)) { refuse("not_available", "not_home"); return true; }
     if (g_crn_have && (g_crn.key == "replaced" || g_crn.key == "moving")) {   // 144.1 (CRD-I20): the ledger would refuse it (refusal 7) or does not know the new key yet: no draft, the node not asked

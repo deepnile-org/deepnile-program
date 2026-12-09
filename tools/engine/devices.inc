@@ -7,6 +7,7 @@ struct Dev {
     string key, name, system, stat;      // key: 64 hex; stat: the hex of 3b.9's OWN_STAT, "" none
     bool home = false, self = false, gone = false, up = false;
     double since = 0, revoked = 0, seen = -1;
+    string rec_by;                       // section 149.5 (P147; 3b.11 REC-I8, mt-node v9.8v): own | kept | told; "" not known. A line with rec= and no rec-by= is an older node's, which only showed a computer's own word of this run: own
     double rec = 0, rec_heard = -1;      // P144 (directory-spec 3b.11, round 961, mt-node v9.8t): the made time of the owner's record that computer said it holds, 0 not known; the seconds since it said so
 };
 static std::vector<Dev> g_devs;
@@ -125,6 +126,12 @@ static const char* devs_words(double node_mine, double node_his, double stat_min
     if (!(mine > 0 && his > 0)) return nullptr;
     return his < mine ? "old" : his > mine ? "new" : "same";
 }
+// section 152: "kept" or "told" when the word `old` was made from the node's own two figures and that computer's figure
+// is not its own word of this run, with an age the node gave; else nullptr (own, the stats' guess, another word)
+static const char* devs_words_by(const char* w, double self_rec, const Dev& d) {
+    if (!w || strcmp(w, "old") || !(self_rec > 0 && d.rec > 0) || d.rec_heard < 0) return nullptr;
+    return d.rec_by == "kept" ? "kept" : d.rec_by == "told" ? "told" : nullptr;
+}
 static const char* devs_words_selftest_fail() {
     auto is = [](const char* a, const char* b) { return (!a && !b) || (a && b && !strcmp(a, b)); };
     if (!is(devs_words(200, 100, 0, 0), "old") || !is(devs_words(200, 200, 0, 0), "same") || !is(devs_words(200, 300, 0, 0), "new")) return "the node's two figures";
@@ -141,7 +148,8 @@ static const char* devs_state(const Dev& d) {
 }
 static J devs_obj() {
     J r = J::obj(), a = J::arr();
-    r.set("known", g_devs_known); r.set("home", owner_exists()); r.set("removed", g_devs_known && g_devs_removed);
+    r.set("known", g_devs_known); r.set("home", owner_exists());
+    r.set("removed", (g_devs_known && g_devs_removed) || crn_removed_now());   // section 151 (P147): the node's REVOKED line, or its PAY line's removed=1. What the page shows alone: the engine's own acts for a removed computer follow the node's list (devs_removed_now)
     r.set("replaced", g_devs_replaced);   // 144.3
     if (!g_devs_known || (g_devs_replaced && g_devs.empty())) {     // this computer alone, from what the engine itself knows
         J o = J::obj();
@@ -170,6 +178,10 @@ static J devs_obj() {
                 // older node, or `rec=0`: that computer has not been heard since this node started)
                 const char* w = devs_words(self_rec, d->rec, rc_made(), devs_stat_rec(d->stat));
                 if (w) o.set("words", w);
+                // section 152 (P147, RB-I1): a record that is not that computer's own word of this run is never shown
+                // as "now": the page gets how it is known and its age, and says the fact with its time
+                const char* by = devs_words_by(w, self_rec, *d);
+                if (by) { o.set("words_by", by); o.set("words_age", d->rec_heard); }
             }
             // this computer's own parts are the engine's own stat (the node need not echo it)
             o.set("parts", !d->self ? devs_parts(d->stat) : g_devs_stat.empty() ? J() : devs_parts(hex((const unsigned char*)g_devs_stat.data(), g_devs_stat.size())));
@@ -222,6 +234,8 @@ static bool devs_take(const string& got) {
         d.stat = kv.count("stat") && kv["stat"] != "-" && kv["stat"].size() <= 1024 ? kv["stat"] : "";
         d.rec = num("rec", 0); d.rec_heard = num("rec-heard", -1);   // v9.8t's two fields; a line without them (an older node) reads as not known
         if (!(d.rec > 0 && d.rec < 1e11 && d.rec == std::floor(d.rec))) { d.rec = 0; d.rec_heard = -1; }
+        if (d.rec > 0) { const string by = kv.count("rec-by") ? kv["rec-by"] : string("own"); d.rec_by = (by == "own" || by == "kept" || by == "told") ? by : string(); }   // 149.5: a later word reads as not known
+        if (d.rec > 0 && d.rec_by.empty()) { d.rec = 0; d.rec_heard = -1; }   // not known how: the node's figure is not used (the engine's own guess stays, 135.4)
         if (v.size() < 64) v.push_back(std::move(d));
     }
     if (!ended || said < 0 || (size_t)said != v.size() + (size_t)skipped) return false;

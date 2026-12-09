@@ -13462,6 +13462,8 @@ number. An entry: `sent` and `received` are the page's kinds, `peer` its `other`
 shown as the kind `test`, "Test credits", with a plus sign; a kind the engine does not know is skipped and counted
 once in the log. An amount under a thousandth of a credit is skipped the same way (named). No `earned`, `spent`,
 `welcome`, `held` or `returned` row can come from the node yet: nothing produces them (14.6's kinds 3 to 7).
+*(Since round P147 a node of v9.8v or later gives `earned` and `spent`, each row a day's total: sections 149.4 and
+150.1. `welcome`, `held` and `returned` still cannot come.)*
 
 **A joined computer** reads the same figures through its own node (`home=0`): the balance, the history, "Your
 address" (once its node has a proof), and no form: the line naming the computer that sends, as 138.5.
@@ -13519,6 +13521,7 @@ list gains `cr.b.ing0` and `cr.b.sending`.
 - The probe with an amount of 0 (above), and the line that would replace it. **Round P145 (143.1): the node's own
   line is asked first; the probe stays for a node that does not know it.**
 - No date for credits being confirmed, no `earned` or `spent` rows, no producer of a hold: the ledger's rounds.
+  *(Round P147: the dates and the two kinds of row are read from mt-node v9.8w, sections 149 and 150.)*
 - The engine cannot tell "not registered yet" from "this owner key was replaced" before a transfer is refused 7.
 - `left` in a draft and `can_send` are in thousandths rounded down; up to 999 millionths can stay unsendable from
   the window (the ledger's unit is finer than the channel's).
@@ -15173,3 +15176,340 @@ ok
   `check` at the list's next change, not at the moment a check opens or ends (with a real source the node's `pay`
   event would be the moment: 148.5).
 - Owed with the ledger and the node: economy-protocol-spec EP1 to EP4 seen in the program.
+
+## 149. The node's forms of rounds 965 and 969 in the program (mt-node v9.8v and v9.8w; round P147; engine 0.1.103; written 9 Dec 2026 before its code)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+The node of round 965 (v9.8v) and of round 969 (v9.8w) says more on lines the engine already reads, answers one new
+question, and names two history kinds it gave as numbers. This section is the reader: what each form is, how the
+engine tells which node it talks to, and what it does with a form it cannot read. What a person sees of them is
+sections 150 to 152.
+
+### 149.1 How a node's version is told
+**By the fields a line carries, never by the version's text.** The engine reads every field by its name and ignores
+a name it does not know (144's rule), so a line of v9.8u, v9.8v and v9.8w is read by the same code:
+
+| the node | what its lines show | what the engine concludes |
+|---|---|---|
+| v9.8u and older | no `removed=` on the PAY line; no `rec-by=` on a DEVICE line; an E line's kind is `sent`, `received`, `lab` or a number | nothing of this section is known: `reserved` not known, no dated amounts, no floor; `dir pay confirming` is never asked |
+| v9.8v | `rec-by=` on a DEVICE line; `again=` on the PAKE line; an E line may say `kind=3` or `kind=4` with no field after `id=` | where a computer's record came from is known; an earned or spent entry is read, with no day of confirmation |
+| v9.8w | the PAY line ends `removed= reserved= conf-rows= record=`; HIST says `floor=`; an E line says `kind=earned` or `kind=spent` with its fields | everything below |
+
+A node that says a later word in a known field (a `record=` or a `rec-by=` this engine has no word for) reads as
+"not known" in that field alone.
+
+### 149.2 The PAY line's four last words
+`removed=0|1 reserved=MICRO conf-rows=N record=current|birth|none` (directory-spec 3b.9, "The ledger's answers at
+the node").
+- `removed=1`: this computer was removed by its owner, proven to the node by the removal itself (PAYR-I1). Section
+  151. The engine then sends the node no `dir pay ask`, no `dir pay history`, no `dir pay check` and no `dir pay
+  send` (the node would refuse each: PAYR-I2).
+- `reserved`: the credits kept for the owner's own questions, millionths. Section 150.2.
+- `conf-rows`: how many dated amounts are being confirmed. Above 0, the engine asks `dir pay confirming` in the
+  same turn (149.3). At 0 nothing is asked, and all of `confirming` is undated.
+- `record`: read and kept, **used nowhere**: no place of the window speaks of the owner's record at the ledger
+  (138.11's named gap of 15.8 has no text yet).
+- A line with none of the four is an older node's: `removed` false, `reserved` and the dated amounts not known. A
+  `reserved` or `conf-rows` that is not digits makes the whole line "no reading", as every figure of the line.
+
+### 149.3 `dir pay confirming`
+One line a dated amount, the earliest first, then at most one line for what has no date, then `ok`:
+
+```
+CONF day=20450 until=1766880000 amount=30000000
+CONF day=20451 until=1766966400 amount=50000000
+CONF day=- until=- amount=20000000
+ok
+```
+
+The engine keeps 64 dated lines at most (the leaf's own bound) and the undated rest. An answer that is cut, that
+holds a line of another form, or that a node does not know (its usage line): the dated amounts are **not known**
+for that reading, and the page falls back to 138.11's sentence without a day. A dated line under a thousandth of a
+credit is left out of the list; its amount is still inside `confirming_total`.
+
+### 149.4 The history
+- **`HIST ... floor=N`**: the number of the first entry the ledger still keeps (0 or 1: nothing was dropped). The
+  node's `next=` is 0 at the floor. The engine keeps `floor` with the page; section 150.4.
+- **An E line of kind `earned` or `spent`** (v9.8v: `3`, `4`): the engine takes `n`, `time`, `amount` and, of an
+  earned one, `until` (a day's number). **Every other field of the line is dropped at the reader**: `wepoch`,
+  `channel`, `ticket`, `wu`, `tier`, `m`, `after`. None is kept in the engine's memory, so none can reach a page, a
+  log or a report (CRD-I3, CRD-I21).
+- **A kind the engine does not know** (the numbers 5 to 9, or a later word) is skipped and counted once in the log,
+  as before. Kinds 6 to 9 get their words with `dir pay penalties`, which no node answers yet (153.2).
+- **Three new refusals:**
+
+| the node's line | what the engine does |
+|---|---|
+| `err pay history: older activity is no longer kept` | the history ends here: nothing below is asked again; the floor is said (150.4) |
+| `err pay history: removed` | the history is empty; the PAY line is read again at once (151) |
+| `err pay ask: removed` | not waited for (the engine does not ask a removed node; a race reads as no answer) |
+
+- **Two new events** `pay`: `what` `removed`: the PAY line is read again, the history and any draft dropped;
+  `what` `floor` (a question brought the floor and no page): the waiting page is asked again at once, and the
+  node then answers the first refusal above.
+
+### 149.5 The DEVICE line's `rec-by=`
+`rec-by=own|kept|told|-` after `rec-heard=` (directory-spec 3b.11, REC-I8): that computer's own word in this run of
+the node; its own word from before the node's restart; another of the owner's computers' word about it; nothing
+known. A line with `rec=` above 0 and no `rec-by=` is a v9.8t or v9.8u node's, which only ever showed a computer's
+own word of this run: read as `own`. Section 152 says what the program does with it.
+
+### 149.6 Read and shown nowhere
+- **The PAKE line's `again=N`** (how many times an address was tried again after its first burst): read when the
+  engine reads the PAKE line at an approval, and written to the log as a count when above 0. No page shows it.
+- **The DIR line's `suspends=N`, `relay_dir=N`, `quiet=0|1`**: a reader exists and the selftest checks it. **The
+  engine asks no question that brings the DIR line** (it never asked `dir status`), so in a running program the
+  reader has no caller and nothing is shown. It is there for the diagnostics file, should that file ever carry the
+  node's own status; adding that is a privacy question of section 17 and is not decided here.
+
+### 149.7 Failure cases
+| case | what the engine does | what the person sees |
+|---|---|---|
+| an older node (no `removed=`) | the fields not known; `confirming` asked of nothing | section 138.11's place, unchanged |
+| `conf-rows` above 0 and the CONF answer cut or of another form | the dated amounts not known for this reading | "... can't be sent yet." with no day |
+| a CONF line whose day or amount is not digits | the whole answer is "another form" | the same |
+| the CONF lines' sum above `confirming` | taken as said (the node's word); the page adds nothing | each amount as said |
+| an E line `kind=earned` with no `until=` (v9.8v's `3`) | an earned entry with no day | the row, with no line about confirmation |
+| an E line of a later kind | skipped, counted once in the log | the other rows |
+| `floor=` absent | 0: nothing dropped | the history as before |
+| the node forgets the floor at its restart | one more question below it; the refusal says it again | "Reading the history…" a moment longer |
+| `removed=1` then, later, `removed=0` (the computer was paired again under a new key) | the place reads the figures again | the place as any computer's |
+| `rec-by=` of a later word | not known: the row's words fall back to the engine's own guess (135.4) or say nothing | as before v9.8v |
+
+### 149.8 Invariants
+- **CRD-I21** Of an earned or spent entry the engine keeps its number, its time, its amount and (earned) its day of
+  confirmation. No channel, ticket, tier, count or work figure of an entry is kept anywhere in the engine.
+- **CRD-I22** A computer the node says was removed asks the node nothing about credits but the PAY line itself.
+- **CRD-I23** The dated amounts shown are the node's CONF lines of the same reading as the PAY line beside them, or
+  none.
+- CRD-I7 holds for every new line: no amount, day or address of them is in a log line.
+
+### 149.9 Tests (code written, not run)
+- The engine's selftest, one new line "149: ...": a PAY line of each of the three nodes; the four words; CONF
+  lines with and without a rest, a cut answer and a line of another form; `floor=`; an E line earned and spent in
+  v9.8w's form and v9.8v's, the dropped fields; the three refusals told apart; a day's entries added in millionths
+  before rounding; `rec-by=` and its absence; `again=`; the DIR line's three fields.
+- `tools/engine/test/fake_node.py`: `pay.json` gains `"w": true` (the node is v9.8w; **without it the stand-in
+  stays an older node**, so every earlier case reads the lines it read before: none of the four words, no
+  `floor=`, earned and spent as `3` and `4` with no field after `id=`, `dir pay confirming` answered with the usage
+  line), and with it `"removed"`, `"reserved"`, `"rows"` (a list of `[day, millionths]`), `"record"`, `"floor"`,
+  `"confirming_raw"` (a whole answer instead); a history entry may be `earned` or `spent` with `until`, `wepoch`,
+  `channel`, `ticket`, `wu`, `tier`, `m`; `say_once` takes `removed` and `floor`. A DEVICE line and the PAKE line are a test's own text, so `rec-by=` and `again=` need no code there.
+  `status` gains the DIR line when `MARKDIR/dirline.txt` holds one.
+- `tools/engine/test/test_credits.py`: **CRD32** (the four words; an older node's line: `reserved` null, no
+  `confirming` question at the node), **CRD33** (the dated amounts: the list, the undated rest, a cut answer),
+  **CRD34** (earned and spent: a day's total, the dropped fields in no answer and no log, v9.8v's numbers),
+  **CRD35** (the floor: by the page, by the refusal, by the event), **CRD36** (removed: the answer, nothing asked
+  of the node after it, each op's refusal, the event), **CRD37** (the reservation: `can_send` is the node's
+  `sendable`, the large figure 138.11's).
+
+## 150. Credits: earned and spent, kept for questions, dates, and the history's end (round P147; section 138's place; economy-protocol-spec 16.4, 16.5, 17.4, 17.7)
+
+*Built, compiled, the selftest's line alone ran. No screen of it was seen: the lines have no review from a
+screenshot yet.*
+
+Words by 136.2's rules and 148.1's: plain, nobody accused, what the person gets first. A figure stands without the
+word "credits" after it where the card's other lines do. Nothing of the protocol's own words ("ticket", "channel",
+"epoch", "leaf", "reserved", "pruned").
+
+### 150.1 Earned and spent rows
+Since the ledger's round L6 an owner's history holds an entry for each piece of settled work his computers did and
+for each of his own questions that was paid. **A page never gets one of them.** The engine adds the entries of one
+day (the ledger's day, UTC) and one kind into one row, in millionths, then rounds the day's sum down to
+thousandths (CRD-I3; P-I31): a row is a day's total, its time the day's start, and it carries no count.
+
+| row | English | Arabic |
+|---|---|---|
+| earned, the title (`cr.h.earned`, unchanged) | Earned by your computers | كسبته أجهزتك |
+| earned, under it (`cr.h.earnedfor`) | For work your computers did for other people that day. | مقابل عمل قامت به أجهزتك لغيرك في ذلك اليوم. |
+| spent, the title (`cr.h.spent`, unchanged) | Spent on your questions | صُرف على أسئلتك |
+| spent, under it (`cr.h.spentfor`) | For questions you asked on the public network that day. | مقابل أسئلة طرحتها على الشبكة العامة في ذلك اليوم. |
+| an earned day still being confirmed (`cr.h.ing`, unchanged) | Being confirmed. Can be sent from {day}. | قيد التأكيد. يمكن إرساله ابتداءً من {day}. |
+
+- **Why "your computers" and not "this computer":** the ledger's entry belongs to the owner and does not say which
+  of his computers did the work. The row says what is known.
+- **An earned day's state:** `confirming` with `until` while the latest day of confirmation among its entries is
+  still ahead of the engine's clock; else `confirmed`, and the row says nothing more. **Named:** with the exams of
+  the ledger's round L7 an amount can stay being confirmed after its day; the row then carries no line, and the
+  balance card's undated line (150.3) is where it is said.
+- **A day is never split between two answers of the engine:** when a page of `credits.history` is full, the
+  entries that belong to its last row's day are still added to it. **Named:** the engine reads the node's history
+  50 entries at a time, and a day cut by the edge of what is read so far shows a first total that grows when the
+  next entries arrive (the page asks again at the `credits` event).
+- **A day's total under a thousandth of a credit** is skipped and counted once in the log (138.11's rule, named
+  there). More likely now: one piece of work can be worth less than a thousandth.
+- `peak` (138.4) is not set from the node: nothing in an entry says "busy hours" in a form the program may show
+  (`tier` is dropped: CRD-I21).
+
+### 150.2 Kept for your questions
+When the owner asks on the public network, the ledger keeps credits aside for those questions before they are
+answered, and gives back what they did not use (economy-protocol-spec 17.4). The node says the sum: `reserved`.
+`credits.get` gains:
+
+```
+"reserved": 12000       thousandths kept for the owner's questions, rounded down; 0 none; null: the node does not say
+```
+
+The balance card, under the guarantee's line, only when above 0 (id `cr-kept`, `cr.b.kept`):
+
+> {n} kept for your questions. This part can't be sent while it is kept. What your questions don't use comes back by
+> itself.
+>
+> «{n} محفوظة لأسئلتك. لا يمكن إرسال هذا الجزء ما دام محفوظًا، وما لا تستهلكه أسئلتك يعود تلقائيًا.»
+
+No period is named: how long a reservation stands is the ledger's rule and may change.
+
+**What can be sent, and who works it out.** The ledger's rule is: credits less those being confirmed, less a debt,
+less what is set aside, less what is kept for questions. **The node says the result (`sendable`), and the engine
+uses it as said:** `can_send` is `sendable` less the transfers still on their way, as in 138.11. The engine does
+not subtract the reservation a second time and does not make the rule again. The send card's "You can send up to
+{n}." is that figure.
+
+**The large figure is still the engine's own** (138.11: credits less confirming, debt and withheld), because the
+node's `sendable` is 0 during a hold and would read as "no credits". It does **not** subtract `reserved`: the
+credits kept for questions are the owner's and will pay for his questions. So the large figure can be more than
+"You can send up to": the line above says why. **A choice left open, named:** whether the large figure should be
+lowered by the reservation too. (Credits being confirmed can also be kept for questions, so the reservation is not
+always "part of" the large figure: the line says "{n} kept", never "{n} of these".)
+
+### 150.3 Amounts being confirmed, with their dates
+`credits.get`'s `confirming` (138.4) is filled from the node's CONF lines, the earliest first, each `{"credits":
+thousandths, "until": unix seconds}`; and a new name beside it:
+
+```
+"confirming_undated": 20000     thousandths being confirmed with no date yet; 0 none; null: not known (an older node, or no CONF answer)
+```
+
+`confirming_total` is unchanged (the node's `confirming`). The page adds nothing together (CRD-I9); the balance
+card says, in this order:
+
+| what the engine gave | the lines |
+|---|---|
+| one dated amount | `cr.b.ing` (unchanged): "{n} more are being confirmed. They pay for your own questions now and can be sent from {day}." |
+| several dated amounts | `cr.b.ings` (unchanged): "... The first {m} can be sent from {day}." then `cr.b.last`: "The last of them can be sent from {day}." / «وآخرها يمكن إرساله ابتداءً من {day}.» |
+| dated amounts and an undated rest | the lines above, then `cr.b.rest`: "No date yet for {n} of them. That part can be sent once the network has confirmed it." / «لا موعد بعد لـ{n} منها. يمكن إرسال هذا الجزء بعد أن تؤكده الشبكة.» |
+| no dated amount (all undated, or not known) | `cr.b.ing0` (unchanged): "... and can't be sent yet." |
+
+- Every dated amount is not listed in the card: there can be one a day for a month. The card gives the first and
+  the last date; each earned day's own date is on its row of the history (150.1).
+- **Named:** "can be sent from {day}" are the place's words since P140. With confirmation by exams the day is the
+  earliest day, not a promise. Whether the words should say "at the earliest" is the owner's to decide; they are
+  not changed here.
+- A date is shown in the person's own time zone; the ledger's day begins at midnight UTC.
+
+### 150.4 Where the history ends
+A ledger may stop keeping an owner's oldest entries (economy-protocol-spec 16.5). `credits.history`'s answer gains
+`"floor": true` on the answer that holds the oldest entry still kept, when entries before it were dropped. The
+history card then ends, in the "Show more" button's place (id `cr-floor`, `cr.h.floor`):
+
+> Older activity is no longer kept by the network. Your credits are not changed by this.
+>
+> «النشاط الأقدم لم تعد الشبكة تحتفظ به. رصيدك لا يتغير بذلك.»
+
+Said once, at the end, as a fact; no button, no alarm. The second sentence is true by the ledger's own rule: the
+proven balance stands over every entry ever made.
+
+### 150.5 Invariants
+- **CRD-I24** `can_send` is never more than the node's `sendable`.
+- **CRD-I25** A line about dates, the reservation or the floor is shown only when the node said its figure or its
+  fact in this run; none is worked out by the page.
+- CRD-I1 holds: the new lines name credits alone.
+
+### 150.6 Tests (code written, not run)
+- `tools/app/test/test_credits_ui.py`: **MW87** (an earned and a spent row with their second lines, both
+  languages; no channel or ticket text anywhere in the place), **MW88** (the kept line, and "You can send up to"
+  smaller than the large figure), **MW89** (one dated amount; several: the first and the last date; a rest; none),
+  **MW90** (the floor's line at the end, no "Show more"; absent with no floor), **MW91** (the new lines in Arabic).
+- `tools/app/test/test_words.py` **WD6** (this one reads the words file alone): this round's keys exist in both
+  languages and hold none of the protocol's words of this section and none of CRD-I1's.
+
+## 151. A computer its owner removed, as the ledger says it (round P147; directory-spec 3b.9 PAYR-I1, PAYR-I2; section 132.3's page)
+
+*Built, compiled. Every trial is owed to the end.*
+
+A removed computer learns of its removal from the owner's other computers when it meets one (132.3). Since v9.8w
+it can also learn it from the ledger's answer, which carries the removal itself; the node checks it and says
+`removed=1`. A computer that never meets the others again is then still told.
+
+**`credits.get`** gains `"removed": true|false`. While true: the figures are null, `stale` false, `id` null,
+`home` false; `credits.history` answers `{"items":[],"more":false,"next":null,"removed":true}`; `credits.send`
+answers `not_available {"why":"removed"}` before anything else; `credits.link` reads a link as before and the page
+does nothing with it.
+
+**The Credits place** shows one card and nothing else (no figure, no form, no address, no history; id
+`cr-removed`):
+
+| | English | Arabic |
+|---|---|---|
+| `cr.x.t` | This computer was removed by its owner. | أزال المالك هذا الجهاز من أجهزته. |
+| `cr.x.s` | It no longer shows that owner's credits and can't send them. The credits are untouched: the owner's other computers still have them. | لم يعد يعرض رصيد ذلك المالك ولا يستطيع الإرسال منه. الرصيد نفسه لم يُمَسّ: ما زال عند أجهزة المالك الأخرى. |
+| `cr.x.keep` | This computer keeps its files. My computers says what else changed. | يحتفظ هذا الجهاز بملفاته. وفي «أجهزتي» ما تغيّر غير ذلك. |
+
+- "by its owner", not "from your computers": the person in front of a removed computer may not be the owner.
+- **What still works** is not promised beyond what 132.3 already says (the files stay): the line points to My
+  computers.
+- **My computers** shows its page of a removed computer (132.3: `dv.gone.t`, `dv.gone.s`, unchanged) also when the
+  PAY line is the only one that says so: `device.list`'s `removed` is true by the node's `REVOKED` line **or** by
+  `removed=1`. Only what the page shows follows the PAY line; what the engine does for a removed computer (132.3:
+  the friends file, the file of the owner's keys) follows the node's own list alone, as before. **Named:** between
+  the two words the page says "removed" while the engine still acts on the last list.
+- The place itself stays in the menu (the source exists); it leaves only with the source.
+- **RM-I1** nothing of a removed computer's earlier figures is shown after the node says `removed=1`, and the node
+  is asked nothing about credits but the PAY line (CRD-I22).
+
+**Tests (code written, not run):** `test_credits.py` CRD36 (149.9); `tools/engine/test/test_devices.py` **DV18**
+(`device.list`'s `removed` by the PAY line alone, and back); `test_credits_ui.py` **MW92** (the one card in both
+languages; no form, address or history; My computers' page).
+
+## 152. My computers: where a computer's record of the recovery words came from (round P147; directory-spec 3b.11 REC-I8; sections 132.9, 135.4)
+
+*Built, compiled. Every trial is owed to the end.*
+
+Since v9.8v a DEVICE line's record may be that computer's own word of this run (`own`), its own word from before
+the node's restart (`kept`), or what another of the owner's computers said about it (`told`). Before, only `own`
+existed, and the row's line "Has not taken your newest recovery words yet." was always a fresh fact.
+
+**Decided: the three sources are not shown as three.** A person cannot act on "who said it"; he can act on **how
+fresh** it is. So:
+- `own`: the row's line is unchanged (`dv.w.old`).
+- `kept` or `told`: the same fact is said with its time, never as "now" (3b.11's own rule): `dv.w.oldk`, with the
+  moment the word was said (`rec-heard` counted back):
+
+  > As of {d}, it had not taken your newest recovery words. It will when it is next on.
+  >
+  > «حتى {d} لم يكن قد أخذ أحدث كلمات الاسترجاع. سيأخذها عند تشغيله المرة القادمة.»
+
+- This computer's own row ("Another of your computers has newer recovery words than this one.", `dv.w.here`) is
+  unchanged whatever the source: a computer that held newer words still holds them.
+- `device.list`'s row gains, only beside `"words": "old"` and only when the node's own figures made that word:
+  `"words_by": "kept" | "told"` and `"words_age": seconds`. With `own`, or where 135.4's guess from the programs'
+  own stats made the word, neither is given.
+- **Why not hide a `told` word altogether:** it is the only way a computer that was off when the words changed is
+  known to be behind, on a computer that has never met it since. A wrong `told` word (3b.11: "a word, not a
+  proof") is replaced by the computer's own at their first meeting, and the line carries its date meanwhile.
+- **RB-I1** a record that is not that computer's own word of this run is never shown without its time.
+
+**Tests (code written, not run):** the selftest's 149 line (`rec-by=` read, its absence, a later word);
+`test_devices.py` **DV19** (`own`: no `words_by`; `kept` and `told`: both names; an older node's line: none);
+`tools/app/test/test_computers_ui.py` **MW93** (the dated line in both languages, the plain line for `own`).
+
+## 153. Round P147's small items
+
+### 153.1 `measure_ask.py` knows `{own_keys_file}`
+`tools/release/measure_ask.py` fills the profile's placeholders for its own head; its list did not know 146's
+`{own_keys_file}`. The list gains the name, filled with nothing: the measuring computer has no owner in that step,
+so the variable is left out, as 146.1 says of any computer with no owner. Nothing else of the tool changes; it was
+not run.
+
+### 153.2 `dir pay penalties`: no reader
+148.5 named the line the owner's view of a check needs. No node answers it (directory-spec 3b.9: "NOT built"), so
+its reader is **not written**: 148.3's rows stay behind the stand-in source, and the history's kinds 6 to 9 are
+skipped as unknown kinds (149.4).
+
+### 153.3 The profile gains no economy variable
+`MT_BLOCK_ECONOMY` and `MT_BLOCK_ECONOMY_DIR` (the block layer's rounds 968 and 970) are **not** in the release
+profile and no placeholder exists for them: the economy is off until the owner turns it on. A member started by
+the program therefore counts no work and asks for no ticket, and a node of the program has no path to the ledger
+unless its own profile line gives one (138.11's "no source"). Adding them is one decision, the owner's, with the
+ledger's rules behind it; nothing in the engine waits for it.
