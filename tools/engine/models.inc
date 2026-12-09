@@ -13,6 +13,10 @@ static string net_state_of(const string& model_id, double& last);
 static bool net_refuses(bool needs_network, const string& state);   // 160.2 (MS-I3)
 // section 161 (P149): the holders of a model's file a dial reached, as `peer` sources (dn_engine.cpp); lo..hi the unit's layers, any: the common or the head's part
 static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha);
+// section 169 (P151): a chunk from a dialed holder that passed its hash, told to this computer's node off the download's thread (dn_engine.cpp)
+static string net_hash_of(const string& model_id);
+static void seed_tell(const string& dev, const string& model, int unit, uint64_t bytes);
+static void seed_no_unit();
 struct MdUnit { int k = 0, lo = 0, hi = 0; size_t entry = 0; };
 struct MdModel {
     string id, name, license_url, target, manifest;   // manifest: the sha256 of its bytes (its file's name)
@@ -312,6 +316,11 @@ static void md_run(const std::shared_ptr<MdJob>& j) {
             const int lo = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].lo, hi = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].hi;
             const string mid = m.id;
             o.holders = [mid, lo, hi, any](const string& sha) { return store_holders(mid, lo, hi, any, sha); };
+            // section 169 (P151): each chunk of a unit's file that came from a dialed holder and passed its hash (SD-I1); the
+            // common part and the head's part have no unit's number (169.3). A push to a queue: nothing waits here (SD-I2)
+            const string mh = net_hash_of(mid);
+            const bool unit = !any && k >= 0 && k < (int)m.units.size() && k <= 65535;
+            o.piece = [mh, k, unit](const dnfetch::Src& from, uint64_t bytes) { if (unit) seed_tell(from.device, mh, k, bytes); else seed_no_unit(); };
         }
         o.progress = [&](uint64_t d, uint64_t, bool peer) {
             std::lock_guard<std::mutex> g(g_md_mu);

@@ -770,5 +770,15 @@ window.DN_WORDS = {
   "cr.h.helped": ["Earned for helping the network", "كسبته أجهزتك لمساعدة الشبكة"],
   "cr.h.helpedfor": ["For passing data, keeping model files or helping computers find each other that day.", "مقابل تمرير البيانات أو حفظ ملفات النماذج أو مساعدة الأجهزة على إيجاد بعضها في ذلك اليوم."],
   "cr.h.madeup": ["Went to bring your balance back up", "ذهب لسدّ ما نقص من رصيدك"],
-  "cr.h.madeupfor": ["Your balance was below zero, so this part of what you earned filled it.", "كان رصيدك أقل من الصفر، فسدّ هذا الجزء مما كسبته النقص."]
+  "cr.h.madeupfor": ["Your balance was below zero, so this part of what you earned filled it.", "كان رصيدك أقل من الصفر، فسدّ هذا الجزء مما كسبته النقص."],
+  /* sections 170 and 171 (round P151): what a day's total for other work was for, when the network says which; what was
+     still below zero after a repayment; credits this computer had kept for questions that the network stopped accepting */
+  "cr.h.of.passing": ["For passing data between other computers that day.", "مقابل تمرير البيانات بين أجهزة أخرى في ذلك اليوم."],
+  "cr.h.of.files": ["For keeping model files for other computers that day.", "مقابل حفظ ملفات النماذج لأجهزة أخرى في ذلك اليوم."],
+  "cr.h.of.finding": ["For helping computers find each other that day.", "مقابل مساعدة الأجهزة على إيجاد بعضها في ذلك اليوم."],
+  "cr.h.madeupleft": ["After this, your balance was still {n} below zero.", "بعد ذلك بقي رصيدك أقل من الصفر بمقدار {n}."],
+  "cr.h.madeupzero": ["After this, your balance was no longer below zero.", "بعد ذلك لم يَعُد رصيدك أقل من الصفر."],
+  "cr.b.dn.debt": ["On {day} the network stopped accepting credits this computer had kept for your questions, because your balance was below zero.", "في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك، لأن رصيدك كان أقل من الصفر."],
+  "cr.b.dn.removed": ["On {day} the network stopped accepting credits this computer had kept for your questions, because the computer they were kept for was removed from your computers.", "في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك، لأن الجهاز الذي حُفظ له أُزيل من أجهزتك."],
+  "cr.b.dn.other": ["On {day} the network stopped accepting credits this computer had kept for your questions.", "في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك."]
 };

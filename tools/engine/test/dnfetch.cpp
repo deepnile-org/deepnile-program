@@ -50,6 +50,7 @@ int main(int argc0, char** argv0) {
             Src s; s.url = "http://" + hp + "/" + sha; s.peer = true; s.dial_host = dialed; s.allow.insert(hp.substr(0, hp.rfind(':')));
             return std::vector<Src>{s};
         };
+        o.piece = [&o](const Src&, uint64_t bytes) { o.say("PIECE " + std::to_string((unsigned long long)bytes)); };   // program-spec 169 (DF20): what the engine would tell its node, a line a chunk that passed
     }
     if (cmd == "serve") {   // program-spec 147.3: until it is stopped
         if (!man.empty() || port < 0 || port > 65535) { o.say("REFUSED: serve takes --store, --port and --max-kbit"); return 2; }

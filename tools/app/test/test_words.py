@@ -220,5 +220,38 @@ def wd9():
 TESTS.update({"WD9": wd9})
 
 
+# round P151 (docs/program-spec.md 170, 171): the history's two newer lines and the three lines of credits the network
+# stopped accepting
+P151_KEYS = ["cr.h.of.passing", "cr.h.of.files", "cr.h.of.finding", "cr.h.madeupleft", "cr.h.madeupzero", "cr.b.dn.debt", "cr.b.dn.removed", "cr.b.dn.other"]
+P151_HOLES = {"cr.h.madeupleft": ["{n}"], "cr.b.dn.debt": ["{day}"], "cr.b.dn.removed": ["{day}"], "cr.b.dn.other": ["{day}"]}
+
+
+def wd10():
+    """the eight lines of sections 170 and 171 exist in both languages, hold no word of the protocol and none of money,
+    keep their figure and their day, and the three reasons' lines begin alike (one sentence, with or without its cause)"""
+    allk = {}
+    for d in texts().values():
+        allk.update(d)
+    miss = [k for k in P151_KEYS if k not in allk or len(allk[k]) != 2 or not allk[k][0] or not allk[k][1]]
+    hits, holes = [], []
+    for k in P151_KEYS:
+        if k not in allk:
+            continue
+        en, ar = allk[k]
+        hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)] + [f"{k}: {x}" for x in PV_AR if x in ar]
+        hits += [f"{k}: {x}" for x in P150_EN if re.search(r"" + x + r"s?", en, re.I)] + [f"{k}: {x}" for x in P150_AR if re.search(r"(^|\s)" + x + r"(\s|[.,:؛،]|$)", ar)]
+        hits += [f"{k}: {p}" for p in BANNED_EN if re.search(p, en, re.I)] + [f"{k}: {w}" for w in BANNED_AR if w in ar]
+        holes += [f"{k}: {h}" for h in P151_HOLES.get(k, []) for t in (en, ar) if h not in t]
+    free = [k for k in P151_KEYS if k in allk and re.search(r"free", allk[k][0], re.I)]
+    alike = all(k in allk for k in ("cr.b.dn.debt", "cr.b.dn.removed", "cr.b.dn.other")) and all(
+        allk[k][i].startswith(allk["cr.b.dn.other"][i].rstrip(".")) for k in ("cr.b.dn.debt", "cr.b.dn.removed") for i in (0, 1))
+    report("WD10", not miss and not hits and not holes and not free and alike,
+           f"{len(P151_KEYS)} lines of sections 170 and 171; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; "
+           f"a line that lost its figure or its day: {holes or 'none'}; \"free\" in one: {free or 'none'}; the three reasons' lines begin alike {alike}")
+
+
+TESTS.update({"WD10": wd10})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

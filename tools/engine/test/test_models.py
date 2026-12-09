@@ -1394,6 +1394,185 @@ def md45():
 
 TESTS.update({"MD45": md45})
 
+
+# round P151 (docs/program-spec.md 167 to 169): written, not run. The suite's data folder holds a space in its name, so
+# every dial of these cases is the quoted one
+def holder_lines(marks):
+    out = []
+    for p in glob.glob(os.path.join(marks, "node-holders-*.txt")):
+        out += [json.loads(x) for x in open(p, encoding="utf-8") if x.strip()]
+    return sorted(out, key=lambda x: x["mono"])
+
+
+def pay_lines(marks, what):
+    out = []
+    for p in sorted(glob.glob(os.path.join(marks, "node-pay-*.txt"))):
+        out += [json.loads(x)["line"] for x in open(p, encoding="utf-8") if x.strip()]
+    return [x for x in out if x.startswith("dir pay " + what)]
+
+
+def dial_script(marks, **k):
+    p = os.path.join(marks, "dial.json")
+    json.dump(k, open(p + ".w", "w")); os.replace(p + ".w", p)
+
+
+def peer_fetch(c, unit, timeout=120):
+    """a download of one unit from a holder: the wait for the yes, the yes, the end"""
+    j = c.call("model.fetch", {"model": MID, "parts": [unit]})["r"]["job"]
+    w = job_done(c, j, timeout)
+    if w and w["d"]["state"] == "NEEDS_PEER_YES":
+        c.call("model.peer_yes", {"job": j, "mb": w["d"].get("mb")})
+        return w, job_done(c, j, 240)
+    return w, w
+
+
+def md46():
+    """167 (QD-I1, QD-I2): the data folder's path holds a space: the dial line carries the card's path as one quoted
+    word, which the node reads back as the same path; the file comes from the holder"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("q1"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        c.call("model.watch"); node_up(marks); reset()
+        lo, hi = unit_layers(c, 0)
+        cards_put(e, {"aa-holder.card": card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001)})
+        dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
+        w, end = peer_fetch(c, 0)
+        ds = dials(marks)
+        want = os.path.join(e.data, "D", "cards", "aa-holder.card")
+        quoted = bool(ds) and all(x["line"].startswith('dial "') and x["line"].endswith('" store') for x in ds)
+        same = bool(ds) and all(os.path.normcase(os.path.normpath(x.get("path", ""))) == os.path.normcase(os.path.normpath(want)) for x in ds)
+        ok = " " in e.data and quoted and same and end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and "aa-holder" not in e.log()
+        report("MD46", bool(ok), f"a space in the data folder's path {' ' in e.data}; {len(ds)} dial(s), each one quoted word {quoted}, read back as the card's path {same}; the job {end and end['d']['state']} from {end and end['d'].get('source')} (167)")
+    finally:
+        close(e, c, d)
+
+
+def md47():
+    """167.2 (QD-I3): a node with no quoted form answers its older error: no holder is asked, it is said once, and no
+    quoted line is sent again in that node's run; the download fails as it does with no holder"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("q2"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        c.call("model.watch"); node_up(marks); reset()
+        lo, hi = unit_layers(c, 0)
+        cards_put(e, {"a%d.card" % i: card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001 + i) for i in range(3)})
+        dial_script(marks, quoted=False, answer="ok 127.0.0.1:%d" % PORT)
+        w1, end1 = peer_fetch(c, 0)
+        w2, end2 = peer_fetch(c, 0)
+        ds = dials(marks)
+        said = e.log().count("has no quoted form")
+        ok = " " in e.data and len(ds) == 1 and ds[0]["said"].startswith("err ") and said == 1 and end1 and end1["d"]["state"] == "FAILED" and end2 and end2["d"]["state"] == "FAILED" and S["served"] == 0
+        report("MD47", bool(ok), f"an older node: {len(ds)} quoted dial(s) over two downloads (expected 1), said {said} time(s); the jobs {end1 and end1['d']['state']}, {end2 and end2['d']['state']}; nothing taken {S['served'] == 0} (167.2)")
+    finally:
+        close(e, c, d)
+
+
+def md48():
+    """168 (HR-I1 to HR-I3): the node's rows first: a row by its block, then the folder's cards no row names, then a row
+    by a part on disk; a row with no card, a row whose card is not in the folder and a row of another form are left; no
+    card's name and no key in the log"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("h1"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        c.call("model.watch"); node_up(marks); reset()
+        h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
+        cards_put(e, {"a%d.card" % i: card_bytes(h, 0, hi + 5, 41001 + i) for i in (1, 2, 3)})
+        key = "6b" * 32   # the test cards' key (card_bytes: 32 bytes of 'k'), no device's
+        rng = "%d-%d" % (0, hi + 5)
+        dial_script(marks, answer="err no answer from the member", holders=[
+            {"key": key, "block": "-", "disk": rng, "door": 41001, "card": "a1.card"},
+            {"key": key, "block": rng, "disk": "-", "door": 41003, "card": "a3.card"},
+            {"key": key, "block": rng, "disk": "-", "door": 41009, "card": "-"},
+            {"key": key, "block": rng, "disk": "-", "door": 41008, "card": "not-here.card"},
+            {"key": key, "block": rng, "disk": "-", "door": 41007, "card": "../a2.card"},
+            {"key": "xyz", "block": rng, "disk": "-", "door": 41006, "card": "a2.card"}])
+        w, end = peer_fetch(c, 0)
+        order = [os.path.basename(x.get("path", "").replace("\\", "/")) for x in dials(marks)]
+        asked = [x["line"] for x in holder_lines(marks)]
+        log = e.log()
+        quiet = "a1.card" not in log and "a3.card" not in log and key not in log
+        ok = asked == ["dir holders " + h] and order == ["a3.card", "a2.card", "a1.card"] and end and end["d"]["state"] == "FAILED" and quiet
+        report("MD48", bool(ok), f"asked {asked}; dialed in the order {order} (expected a3, a2, a1); the job {end and end['d']['state']}; no card's name and no key in the log {quiet} (168)")
+    finally:
+        close(e, c, d)
+
+
+def md49():
+    """168.4 (HR-I4): a node with no `dir holders` is asked once in its run and said once; the cards folder is read as
+    before and the file comes from its holder"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("h2"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        c.call("model.watch"); node_up(marks); reset()
+        h = MID[:32].lower(); lo, hi = unit_layers(c, 0); lo1, hi1 = unit_layers(c, 1)
+        cards_put(e, {"aa-holder.card": card_bytes(h, 0, max(hi, hi1) + 5, 41001)})
+        dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)   # no "holders": the `dir` usage line
+        w1, end1 = peer_fetch(c, 0)
+        w2, end2 = peer_fetch(c, 1)
+        asked = holder_lines(marks)
+        said = e.log().count("has no line for a model's holders")
+        ok = len(asked) == 1 and asked[0]["said"].startswith("bad: ") and said == 1 and end1 and end1["d"]["state"] == "DONE" and end2 and end2["d"]["state"] == "DONE" and end2["d"]["source"] == "peer"
+        report("MD49", bool(ok), f"an older node: asked {len(asked)} time(s) over two downloads, said {said} time(s); the jobs {end1 and end1['d']['state']}, {end2 and end2['d']['state']} from the folder's holder (168.4)")
+    finally:
+        close(e, c, d)
+
+
+def md50():
+    """169 (SD-I1, SD-I3): each chunk of a unit's file that came from a holder and passed its hash is told to the node
+    as `dir pay seeded DEVICE MODEL UNIT BYTES`: the holder's key from its card, the model's hash, the unit's number;
+    their bytes are the file's; the log holds no key and no figure of them"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("s1"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        c.call("model.watch"); node_up(marks); reset()
+        h = MID[:32].lower(); lo, hi = unit_layers(c, 1)
+        cards_put(e, {"aa-holder.card": card_bytes(h, 0, hi + 5, 41001)})
+        dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
+        json.dump({"seeded": "ok"}, open(os.path.join(marks, "pay.json"), "w"))
+        w, end = peer_fetch(c, 1)
+        size = len(entry_bytes(ENT[1]))
+        lines = wait_for(lambda: (lambda ls: ls if sum(int(x.split(" ")[6]) for x in ls) >= min(size, 1) and ls else None)(pay_lines(marks, "seeded")), 10) or []
+        time.sleep(1.0)
+        lines = pay_lines(marks, "seeded")
+        key = "6b" * 32   # the test card's key, no device's
+        form = bool(lines) and all(x.split(" ")[3:6] == [key, h, "1"] for x in lines)
+        total = sum(int(x.split(" ")[6]) for x in lines)
+        log = e.log()
+        ok = end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and form and 0 < total <= size and (len(lines) >= 64 or total == size) and key not in log and log.count("was told to this computer's node") == 1
+        report("MD50", bool(ok), f"the job {end and end['d']['state']}; {len(lines)} line(s) told, each the holder's key, the model and unit 1 {form}; their bytes {total} of the file's {size}; said once and no key in the log {key not in log} (169)")
+    finally:
+        close(e, c, d)
+
+
+def md51():
+    """169.4 (SD-I2, SD-I4): the node's answers never stop a download: a node with no such line is told once and no
+    more in its run; a refusal (`own`) is said once and the telling goes on; a node that answers nothing: the file still
+    comes whole"""
+    out = []
+    for name, pay, want_lines, phrase in (("a node with no such line", {}, lambda n: n == 1, "signs no count of a holder's work"),
+                                          ("a refusal", {"seeded": "err pay seeded: own"}, lambda n: n >= 1, "left uncounted by this computer's node (own)"),
+                                          ("no answer", {"seeded": "silent"}, lambda n: n >= 1, "left uncounted by this computer's node (no answer)")):
+        rp = TU.Repo(); release_model(rp, 1, dead_publisher("s2"))
+        marks, e, c, d = node_engine(rp)
+        try:
+            c.call("model.watch"); node_up(marks); reset()
+            h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
+            cards_put(e, {"aa-holder.card": card_bytes(h, 0, hi + 5, 41001)})
+            dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
+            json.dump(pay, open(os.path.join(marks, "pay.json"), "w"))
+            w, end = peer_fetch(c, 0)
+            wait_for(lambda: phrase in e.log(), 10)
+            n = len(pay_lines(marks, "seeded"))
+            good = end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and store_ok(e, ENT[0]) and want_lines(n) and e.log().count(phrase) == 1
+            out.append((name, bool(good), f"{end and end['d']['state']}, {n} line(s), said {e.log().count(phrase)} time(s)"))
+        finally:
+            close(e, c, d)
+    bad = [f"{n}: {t}" for n, g, t in out if not g]
+    report("MD51", not bad, f"{len(out)} answers of the node: {bad or 'each download whole from the holder, each said once'} (169.4)")
+
+
+TESTS.update({"MD46": md46, "MD47": md47, "MD48": md48, "MD49": md49, "MD50": md50, "MD51": md51})
+
 if __name__ == "__main__":
     try:
         code = run(TESTS, sys.argv)

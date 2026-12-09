@@ -151,6 +151,8 @@ def serve(c):
             with open(os.path.join(mark, f"node-dir-{pid}.txt"), "a", encoding="utf-8") as f:
                 f.write(json.dumps({"line": cmd.decode(), "mono": mono()}) + "\n")
             c.sendall(b"ok\n")
+        elif cmd == b"dir holders" or cmd.startswith(b"dir holders "):   # program-spec 168 (P151): directory-spec 10.17.1's line, as MARKDIR/dial.json's "holders" scripts it
+            c.sendall(holders(cmd.decode("utf-8", "replace")).encode())
         elif cmd.startswith(b"dir owner "):   # program-spec 132 (P134): directory-spec 3b.9's lines, as MARKDIR/devices.json scripts them
             c.sendall(owner(cmd.decode("utf-8", "replace")).encode())
         elif cmd == b"dir pay" or cmd.startswith(b"dir pay "):   # program-spec 138.11 (P144): economy-protocol-spec 15.6's lines, as MARKDIR/pay.json scripts them
@@ -331,6 +333,79 @@ def pay_time(sc, name):
 
 
 STOREP = {"refused": 0}
+SEEDP = {}   # program-spec 169 (P151): `dir pay seeded`: by (device, model, unit): the count's seq and its summed amount
+
+
+def qsplit(line):
+    """link-spec 15c's cut of a `dial` line (mt-node v9.8zc): (the words, None), or (None, the refusal's text). A word
+    whose first character is a quote runs to the next quote no backslash stands before; inside it a backslash stands
+    before a quote or a backslash alone"""
+    w, i, n = [], 0, len(line)
+    while i < n:
+        while i < n and line[i] == " ":
+            i += 1
+        if i >= n:
+            break
+        if line[i] != '"':
+            j = i
+            while j < n and line[j] != " ":
+                j += 1
+            w.append(line[i:j])
+            i = j
+            continue
+        v, j, closed = "", i + 1, False
+        while j < n:
+            ch = line[j]
+            if ch == '"':
+                closed = True
+                j += 1
+                break
+            if ch == "\\":
+                if j + 1 >= n or line[j + 1] not in '"\\':
+                    return None, "in a quoted word a backslash stands before a quote or a backslash alone"
+                v += line[j + 1]
+                j += 2
+                continue
+            v += ch
+            j += 1
+        if not closed:
+            return None, "a quoted word with no closing quote"
+        if j < n and line[j] != " ":
+            return None, "a space after a quoted word's closing quote"
+        if not v:
+            return None, "an empty quoted word"
+        w.append(v)
+        i = j
+    return w, None
+
+
+def holders(line):
+    """`dir holders MODELHEX` (directory-spec 10.17.1, mt-node v9.8zc; program-spec 168.7). Kept with its answer in
+    MARKDIR/node-holders-<pid>.txt (apart from the dials' file: the older cases count that one's lines). MARKDIR/dial.json's "holders":
+    absent -> a node before v9.8zc (the `dir` usage line); a text -> that whole answer; a list of rows
+    {"key" (64 hex), "block" ("F-L" or "-"), "disk" ("F-L,F-L" or "-"), "door", "card" (a bare name or "-")} -> the
+    HOLDER lines and `ok N`"""
+    try:
+        with open(os.path.join(mark, "dial.json"), encoding="utf-8") as f:
+            sc = json.load(f)
+    except (OSError, ValueError):
+        sc = None
+    w = line.split(" ")
+    hs = (sc or {}).get("holders")
+    if hs is None:
+        out = "bad: dir want|drop MODELHEX FIRST LAST | dir invite FILE | dir relays | dir status\n"
+    elif isinstance(hs, str):
+        out = hs
+    elif len(w) != 3:
+        out = "bad: dir holders MODELHEX\n"
+    elif len(w[2]) != 32 or any(ch not in "0123456789abcdef" for ch in w[2]):
+        out = "bad: the model hash is 32 lower-case hex characters\n"
+    else:
+        out = "".join("HOLDER key=%s block=%s disk=%s door=%s card=%s\n" % (r.get("key", "a" * 64), r.get("block", "-"), r.get("disk", "-"), r.get("door", 40123), r.get("card", "-")) for r in hs)
+        out += "ok %d\n" % len(hs)
+    with open(os.path.join(mark, f"node-holders-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "said": out.split("\n")[0], "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
+    return out
 
 
 def dial(line):
@@ -338,14 +413,25 @@ def dial(line):
     its answer and the time. Without MARKDIR/dial.json the node is one before v9.8y: `err a port 1-65535, or -`. With
     it: "by_name": {the card file's bare name: a whole answer line}, else "answer" (a whole line), else
     `err the card names no store door`; "silent": true -> nothing is answered. A dial that names a port or `-` is not
-    this stand-in's: `err not played`"""
+    this stand-in's: `err not played`.
+    A line that holds a quote (link-spec 15c; program-spec 167): cut as mt-node v9.8zc cuts it, the path kept as "path"
+    beside the line; "quoted": false -> a node before v9.8zc, which cuts at spaces alone: `err a port 1-65535, or -`
+    when the path held a space, else `err cannot read the card`"""
     try:
         with open(os.path.join(mark, "dial.json"), encoding="utf-8") as f:
             sc = json.load(f)
     except (OSError, ValueError):
         sc = None
     w = line.split(" ")
-    if len(w) != 3 or w[2] != "store":
+    bad = None
+    if '"' in line and sc is not None and sc.get("quoted", True):
+        w, bad = qsplit(line)
+    if bad is not None:
+        out = "err dial: " + bad
+        w = [line, "", ""]
+    elif '"' in line and (sc is None or not sc.get("quoted", True)):
+        out = "err a port 1-65535, or -" if len(w) > 3 else "err cannot read the card"
+    elif len(w) != 3 or w[2] != "store":
         out = "err not played"
     elif sc is None:
         out = "err a port 1-65535, or -"
@@ -355,7 +441,7 @@ def dial(line):
         name = os.path.basename(w[1].replace("\\", "/"))
         out = sc.get("by_name", {}).get(name, sc.get("answer", "err the card names no store door"))
     with open(os.path.join(mark, f"node-dial-{pid}.txt"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"line": line, "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
+        f.write(json.dumps({"line": line, "path": w[1] if len(w) > 1 else "", "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
     return out + "\n" if out else ""
 
 
@@ -460,7 +546,12 @@ def pay_answer(line):
      "denied_own": N -> the WORK line ends as mt-node v9.8z's does (`answers9=1 ... denied-own=N`); absent: v9.8y's line;
      "words10": true -> the history's kinds 10 to 14 are said by words (`pool-out`, `pool-back`, `pool-work`, `repaid`,
      `pool-in`: program-spec 165.2's proposal, no node says them yet); without it by their numbers, as the tree's node does;
-     "say_once" takes "denied", "params" and "evidence" too}"""
+     "say_once" takes "denied", "params" and "evidence" too;
+     round P151 (program-spec 169 to 172): "seeded" (`dir pay seeded`: "ok", "silent", or a whole refusal; absent: the
+     usage line, a node before v9.8zb); "denied_rows" / "denied_rows_raw" / "zc" (`dir pay denied own`; none of them: the
+     usage line, a node before v9.8zc); "tails10": true with "words10" -> the fields v9.8zc says after id= for pool-work
+     ("of", "worth", "channel"), pool-back ("exam", "m") and repaid ("debt"); "words_zc": true -> the WORK line carries
+     v9.8zb's and v9.8z's other groups after denied-own=}"""
     sc = pay_script()
     if sc is not None and (sc.get("say_once") or sc.get("forget_once")):
         once = {}
@@ -501,6 +592,8 @@ def pay_answer(line):
             return [(int(k), st) for k, st in d.get("chs", [])]
         if what == "work" and len(w) == 3:
             tail = " answers9=1 root2=0 params=- denied=0 denied-own=%d" % sc["denied_own"] if "denied_own" in sc else ""
+            if sc.get("words_zc"):   # v9.8zb's and v9.8z's other groups, after it (program-spec 172)
+                tail += " answers10=1 meta2=1 pages=- fwd-large=1 large-back=0 large-out=0 large-in=0 large-whole=0"
             return "WORK folder=ok rules=1 tkeys=1 tkey-today=1 intake=1 not-home=0 moved=0 old-kept=0%s\n" % tail
         if what == "counts" and len(w) == 3:
             if "counts_raw" in sc:
@@ -522,6 +615,30 @@ def pay_answer(line):
             c = chs_of(d[0])
             out = "".join("CH epoch=%d channel=%032x kind=%d seq=%d amount=%d wu=%d state=%s\n" % (int(w[3]), 0xc0de0000 + i, k, i + 1, 900, 1000, st) for i, (k, st) in enumerate(c))
             return out + "ok %d%s\n" % (len(c), " more=%d" % d[0]["more"] if d[0].get("more") else "")
+    if what == "denied" and len(w) == 4 and w[3] == "own" and ("denied_rows" in sc or "denied_rows_raw" in sc or sc.get("zc")):
+        # v9.8zc (3b.13d (B); program-spec 171): this computer's own denied tickets. "denied_rows": [{"why" (debt |
+        # removed | a number), "time" (unix s), "id" (32 hex)}] -> the DENIEDOWN lines, the oldest first, and `ok`;
+        # "denied_rows_raw": a whole answer instead; "zc": true with neither -> the options are off
+        if "denied_rows_raw" in sc:
+            return sc["denied_rows_raw"]
+        if "denied_rows" not in sc:
+            return "err pay denied own: not on\n"
+        return "".join("DENIEDOWN id=%s why=%s list=%d ticket=%d limit=%d time=%d\n" % (r.get("id", "%032x" % (0xd0000 + i)), r.get("why", "debt"), r.get("list", 20431), r.get("ticket", 20430),
+                                                                                 r.get("limit", 5000000), r.get("time", 0)) for i, r in enumerate(sc["denied_rows"])) + "ok\n"
+    if what == "seeded" and "seeded" in sc:
+        # v9.8zb (3b.13c; program-spec 169): "seeded": "ok" -> `ok SEQ AMOUNT`, the amount summed a (device, model, unit);
+        # "silent" -> nothing is answered; any other text -> that whole line (a refusal)
+        if sc["seeded"] == "silent":
+            time.sleep(3)
+            return ""
+        if sc["seeded"] != "ok":
+            return sc["seeded"] if sc["seeded"].endswith("\n") else sc["seeded"] + "\n"
+        if len(w) != 7 or not w[5].isdigit() or not w[6].isdigit():
+            return "err pay seeded: DEVICE MODEL UNIT BYTES\n"
+        k = (w[3], w[4], w[5])
+        seq, amount = SEEDP.get(k, (0, 0))
+        SEEDP[k] = (seq + 1, amount + int(w[6]))
+        return "ok %d %d\n" % SEEDP[k]
     rows = [(int(d), int(a)) for d, a in sc.get("rows", [])] if neww else []
     floor = int(sc.get("floor", 0)) if neww else 0
     if what == "status" and len(w) == 3:
@@ -676,6 +793,13 @@ def pay_answer(line):
                     kind = {"held": "6", "given-back": "7", "split": "8", "share": "9"}[kind]
                 elif kind in ("pool-out", "pool-back", "pool-work", "repaid", "pool-in") and not sc.get("words10"):   # the tree's node: 14.6's numbers, nothing after id=
                     kind = {"pool-out": "10", "pool-back": "11", "pool-work": "12", "repaid": "13", "pool-in": "14"}[kind]
+                elif kind in ("pool-work", "pool-back", "repaid") and sc.get("tails10"):   # mt-node v9.8zc's fields after id= (3b.13d (A); program-spec 170)
+                    if kind == "pool-work":
+                        more = " until=%d wepoch=%d channel=%s worth=%d of=%s" % (e.get("until", 0), e.get("wepoch", 0), e.get("channel", "c" * 32), e.get("worth", 0), e.get("of", "seeding"))
+                    elif kind == "pool-back":
+                        more = " wepoch=%d channel=%s m=%d exam=%s" % (e.get("wepoch", 0), e.get("channel", "c" * 32), e.get("m", 1), e.get("exam", "decoy"))
+                    elif "debt" in e:
+                        more = " debt=%s" % e["debt"]
                 elif kind == "pool-work":   # program-spec 165.2's proposal: the word, and its day of confirmation
                     more = " wepoch=%d until=%d" % (e.get("wepoch", 0), e.get("until", 0))
                 elif kind == "share":   # v9.8x: which share it was, and the record's id

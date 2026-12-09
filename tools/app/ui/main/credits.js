@@ -312,10 +312,27 @@
     /* section 165.1 (P150): the balance below zero, as the node's PAY line says it; the second line only when the node
        says questions of this owner were turned down. The figure is the engine's (CRD-I9) */
     if (isFig(b.debt) && b.debt > 0) rows += '<p id="cr-debt">' + fill("cr.b.debt", { n: figure(b.debt) }) + (isFig(b.denied) && b.denied > 0 ? ' <span id="cr-denied">' + esc(t("cr.b.denied")) + "</span>" : "") + "</p>";   /* section 150.2 (P147): kept for the owner's own questions; not sendable while kept */
+    rows += downHTML(b);  /* section 171 (P151) */
     rows += penHTML(b);   /* section 148 */
     if (b.stale) rows += '<p class="cr-off" id="cr-stale" role="status"><i class="dn-dot pr-warn"></i>' + fill("cr.b.stale", { ago: bdi(ago(typeof b.as_of === "number" ? Date.now() / 1000 - b.as_of : 0)) }) + "</p>";
     else if (b.proven && typeof b.proof_age_s === "number") rows += '<p id="cr-proof">' + fill("cr.b.proof", { ago: bdi(ago(b.proof_age_s)) }) + "</p>";
     return h + (rows ? '<div class="cr-rows">' + rows + "</div>" : "");
+  }
+  /* section 171 (P151): credits this computer had kept for the owner's questions that the network stopped accepting, as
+     the node names them: a line a reason, with the day of the newest. The engine gives a reason and a time and nothing
+     else (DO-I1); a reason this page has no words for gets the line that names none */
+  var DOWN = { debt: 1, removed: 1, other: 1 };
+  function downHTML(b) {
+    var a = b && Array.isArray(b.denied_own) ? b.denied_own : [], h = "", seen = {}, n = 0;
+    for (var i = 0; i < a.length && n < 3; i++) {
+      var d = a[i];
+      if (!d || typeof d.t !== "number" || !(d.t > 0)) continue;
+      var why = DOWN[d.why] === 1 ? d.why : "other";
+      if (seen[why]) continue;
+      seen[why] = 1; n++;
+      h += '<p class="cr-down" id="cr-down-' + why + '" data-why="' + why + '">' + fill("cr.b.dn." + why, { day: bdi(day(d.t)) }) + "</p>";
+    }
+    return h;
   }
   /* section 148 (P146): the owner's view of a second look at his computer's work, under the balance. What its source
      said and nothing else (PV-I1): against the node the sum set aside and the hold (148.2); a row of the full view when
@@ -400,6 +417,7 @@
                refund: "+", helped: "+", madeup: "−" };   /* section 165.2 (P150): given back by the network, earned for the other kinds of work, gone to fill a balance below zero */
   var LOOK = { aside: 1, back: 1, gone: 1, part: 1, madeup: 1 };
   var DAYROW = { earned: 1, spent: 1, refund: 1, helped: 1 };   /* a day's total (150.1, 165.2): the ledger's day, a rounded figure */
+  var OFW = { passing: 1, files: 1, finding: 1 };   /* section 170 (P151): the one kind of work a day's total was for, when the node said it */
   /* 138.11: a transfer the ledger has not shown yet: on its way, with the network, or not sent and why */
   var WHY = { dropped: 1, dead: 1, form: 1, id: 1, key: 1, clock: 1, late: 1, replaced: 1, repeat: 1, to: 1, own: 1, over: 1, full: 1, held: 1, move: 1, other: 1 };
   function fate(r) {
@@ -416,13 +434,21 @@
     var d = day(r.t, dayRow), ing = r.state === "confirming" && r.until > 0;
     var f8 = fate(r), failed = r.state === "failed";
     var fig = (failed ? "" : SIGN[r.kind]) + (dayRow ? shown(r.credits) : exact(r.credits));   /* a transfer that was not sent moved nothing: no sign */
-    var forW = dayRow || LOOK[r.kind] ? t("cr.h." + r.kind + "for") : "";   /* section 150.1 (P147): what a day's total was for, in a person's words; a row names no piece of work. 155.1 (P148): a second look's rows say what happened the same way */
-    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []).concat(forW ? [forW.replace(/\.$/, "")] : []);
+    /* section 170 (P151): a day's total for one kind of work says which; a repayment says what was still below zero
+       after it, when the node said it. The figure is the engine's (CRD-I9) */
+    var forK = r.kind === "helped" && typeof r.of === "string" && OFW[r.of] === 1 ? "cr.h.of." + r.of : "cr.h." + r.kind + "for";
+    var leftT = "", leftH = "";
+    if (r.kind === "madeup" && isFig(r.left)) {
+      leftT = r.left > 0 ? plain("cr.h.madeupleft", { n: shown(r.left) }) : t("cr.h.madeupzero");
+      leftH = r.left > 0 ? fill("cr.h.madeupleft", { n: bdi(shown(r.left)) }) : esc(t("cr.h.madeupzero"));
+    }
+    var forW = dayRow || LOOK[r.kind] ? t(forK) : "";   /* section 150.1 (P147): what a day's total was for, in a person's words; a row names no piece of work. 155.1 (P148): a second look's rows say what happened the same way */
+    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []).concat(forW ? [forW.replace(/\.$/, "")] : []).concat(leftT ? [leftT.replace(/\.$/, "")] : []);
     /* the line of what it was for comes after the day's line, and last in the label: the row's first small element stays its day */
     return '<div class="cr-item" role="listitem" data-row="' + i + '" data-kind="' + esc(r.kind) + '" data-state="' + esc(String(r.state || "")) + '" tabindex="-1" aria-label="' + esc(label.join(". ")) + '"><div class="cr-what"><b>' + whatH + "</b>" +
       (r.peak && r.kind === "earned" ? '<span class="dn-tag">' + esc(t("cr.h.peak")) + "</span>" : "") +
       "<small>" + bdi(d) + (ing ? '<span class="cr-ing">' + fill("cr.h.ing", { day: bdi(day(r.until)) }) + "</span>" : "") + (f8 ? '<span class="cr-ing cr-fate">' + esc(f8) + "</span>" : "") + "</small>" +
-      (forW ? '<small class="cr-for">' + esc(forW) + "</small>" : "") + "</div>" +
+      (forW ? '<small class="cr-for">' + esc(forW) + (leftH ? ' <span class="cr-left">' + leftH + "</span>" : "") + "</small>" : "") + "</div>" +
       '<span class="cr-amt"><bdi dir="ltr">' + esc(fig) + "</bdi></span></div>";
   }
   /* section 164.3 (P150): the node's own count of this computer's work that is not in the history yet: a line a day,

@@ -1341,5 +1341,77 @@ def mw108():
 
 TESTS.update({"MW105": mw105, "MW106": mw106, "MW107": mw107, "MW108": mw108})
 
+
+# round P151 (docs/program-spec.md 170, 171): written, not run
+def mw109():
+    """170.2: a day's total for one kind of other work says which in its line; a day of two kinds keeps the general
+    line; a repayment's line ends with what was still below zero, or that nothing was; under a thousandth, nothing
+    more; no word of the protocol; in Arabic"""
+    w = node_win(w=True, x=True, words10=True, tails10=True, history=TC.zc_history())
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length >= 7", 15000)
+
+        def want(ar):
+            f = w.w("cr.h.madeupfor", ar)
+            return [w.w("cr.h.refundfor", ar), w.w("cr.h.of.files", ar), w.w("cr.h.helpedfor", ar), f + " " + w.w("cr.h.madeupleft", ar).replace("{n}", "2.5"), f + " " + w.w("cr.h.madeupzero", ar), f]
+        a = p.evaluate(P147)
+        why = [x["why"] for x in a["rows"][:6]]
+        en = why == want(False)
+        label = w.w("cr.h.madeupzero").rstrip(".") in a["rows"][4]["label"] and w.w("cr.h.of.files").rstrip(".") in a["rows"][1]["label"]
+        clean = not any(x in a["all"].lower() for x in P150_NOT_SAID + NOT_SAID + ["seeding", "relay", "idle"])
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 7", 8000)
+        ar = [x["why"] for x in p.evaluate(P147)["rows"][:6]] == want(True)
+        report("MW109", bool(w.node_ok and got and en and label and clean and ar), f"the lines {why}: as the words say {en}; in a row's spoken name {label}; no word of the protocol {clean}; in Arabic {ar} (170.2)")
+    finally:
+        w.close()
+
+
+DOWNJS = """() => ({ lines: [...document.querySelectorAll('#cr-bal .cr-down')].map(p => ({ why: p.getAttribute('data-why'), id: p.id, text: p.textContent })),
+  after: (() => { const d = document.getElementById('cr-debt'), n = document.querySelector('#cr-bal .cr-down'); return !!d && !!n && !!(d.compareDocumentPosition(n) & 4); })(),
+  all: document.getElementById('place-credits').textContent })"""
+
+
+def mw110():
+    """171.4: the credits the network stopped accepting, under the balance-below-zero line: a line a reason with the day
+    of its newest, the newest first, three at most; no id and no word of the protocol; in Arabic; none when the node
+    names none"""
+    now = int(time.time())
+    rows = TC.denied_rows(("debt", now - 3 * TC.DAY), ("removed", now - 2 * TC.DAY), ("debt", now - TC.DAY), ("7", now - 3600), ("debt", now - 30 * TC.DAY))
+    w = node_win(w=True, x=True, y=True, work=TC.WORK, credits=0, sendable=0, confirming=0, held=0, debt=2500999, denied_own=5, denied_rows=rows)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-bal .cr-down').length >= 3", 15000)
+        a = p.evaluate(DOWNJS)
+        order = [x["why"] for x in a["lines"]]
+        ids = [x["id"] for x in a["lines"]] == ["cr-down-" + x for x in order]
+        heads = all(x["text"].startswith(w.w("cr.b.dn." + x["why"]).split("{day}")[0]) and x["text"].endswith(w.w("cr.b.dn." + x["why"]).split("{day}")[1]) and "{" not in x["text"] for x in a["lines"])
+        clean = not any(x in a["all"].lower() for x in P150_NOT_SAID) and ("%032x" % 0xd0) not in a["all"]
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-bal .cr-down').length >= 3", 8000)
+        r = p.evaluate(DOWNJS)
+        ar = all(x["text"].startswith(w.w("cr.b.dn." + x["why"], True).split("{day}")[0]) and x["text"].endswith(w.w("cr.b.dn." + x["why"], True).split("{day}")[1]) for x in r["lines"]) and len(r["lines"]) == 3
+        ok1 = w.node_ok and got and order == ["other", "debt", "removed"] and ids and heads and a["after"] and clean and ar
+    finally:
+        w.close()
+    w = node_win(w=True, x=True, y=True, work=TC.WORK, credits=0, sendable=0, confirming=0, held=0, debt=2500999, denied_own=2)
+    try:
+        got2 = place(w)
+        waitj(w.p, "!!document.getElementById('cr-denied')", 15000)
+        none = w.p.evaluate(DOWNJS)["lines"] == []
+        ok2 = w.node_ok and got2 and none
+    finally:
+        w.close()
+    report("MW110", bool(ok1 and ok2), f"the lines' reasons {order} (expected other, debt, removed); each its words around a day {heads}; under the balance-below-zero line {a['after']}; no id and no word of the protocol {clean}; "
+           f"in Arabic {ar}; a node that names none: no line {none} (171.4)")
+
+
+TESTS.update({"MW109": mw109, "MW110": mw110})
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

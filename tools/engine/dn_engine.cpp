@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.106";
-static const char* ROUND = "P150";
+static const char* VERSION = "0.1.107";
+static const char* ROUND = "P151";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -2861,13 +2861,18 @@ static const char* net_selftest_fail() {
 // and carry a store door (link-spec 15b's field 21) are dialed through this computer's own node, `dial FILE store`; each
 // answer `ok 127.a.b.c:PORT` is one `peer` source, used only within the owner's yes (SH-I3)
 // 161.3, pure: the node's answer. 0: a mapped address (host and port set); 1: the card names no store door; 2: a node that
-// does not know `store`; 3: another refusal, or an address that is not this computer's loopback; 4: no answer
+// does not know `store`; 3: another refusal, or an address that is not this computer's loopback; 4: no answer;
+// 5 (167.2, P151): the node refused a quoted word's form (`err dial: ...`, link-spec 15c). To a QUOTED line 2 is also a
+// node before v9.8zc, which has no quoted form. 172 (P151): the address is the first word after `ok `; a later word of a
+// later node is passed over (the reader took the whole tail before)
 static int dial_answer(string got, string& host, int& port) {
     size_t e = got.find_first_of("\r\n"); if (e != string::npos) got.resize(e);
     while (!got.empty() && got.back() == ' ') got.pop_back();
     if (got.empty()) return 4;
     if (got.rfind("ok ", 0) == 0) {
-        const string a = got.substr(3); const size_t c = a.rfind(':');
+        string a = got.substr(3);
+        { const size_t sp = a.find(' '); if (sp != string::npos) a.resize(sp); }
+        const size_t c = a.rfind(':');
         if (c == string::npos) return 3;
         const string h = a.substr(0, c), p = a.substr(c + 1);
         if (!dnfetch::loopback4(h) || p.empty() || p.size() > 5 || p[0] == '0') return 3;
@@ -2877,8 +2882,151 @@ static int dial_answer(string got, string& host, int& port) {
         host = h; port = v; return 0;
     }
     if (got.find("names no store door") != string::npos) return 1;
+    if (got.rfind("err dial: ", 0) == 0) return 5;
     if (got.rfind("err a port 1-65535", 0) == 0 || got.rfind("err", 0) != 0) return 2;
     return 3;
+}
+// ---- section 167 (P151; link-spec 15c, mt-node v9.8zc): the dial's line for a card's path. A path with no space and no
+// quote: the line engine 0.1.106 sent (QD-I1). With one: a quoted word, each backslash and each quote of the path behind
+// a backslash (QD-I2). "": the path holds a line end and cannot be named. `quoted` says which form was made
+static string dial_line(const string& path, bool* quoted = nullptr) {
+    if (quoted) *quoted = false;
+    if (path.empty() || path.find_first_of("\r\n") != string::npos) return string();
+    if (path.find(' ') == string::npos && path.find('"') == string::npos) return "dial " + path + " store";
+    if (quoted) *quoted = true;
+    string q = "dial \"";
+    for (char c : path) { if (c == '\\' || c == '"') q += '\\'; q += c; }
+    return q + "\" store";
+}
+// ---- section 168 (P151; directory-spec 10.17.1, mt-node v9.8zc): `dir holders MODELHEX`, the node's own view of the
+// holders of a model's parts. A row taken: the holder's key (64 hex), its card's bare name inside the cards folder, and
+// whether the row's own block covers the file's layers (else a part it says it keeps on disk does)
+struct HolderRow { string key, card; bool by_block = false; };
+static bool holder_card_name(const string& n) {   // HR-I2: a bare name, so that it names a file inside the cards folder and nothing else
+    if (n.size() < 6 || n.size() > 160 || n[0] == '.' || n.compare(n.size() - 5, 5, ".card") != 0) return false;
+    for (char c : n) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_')) return false;
+    return n.find("..") == string::npos;
+}
+// one `FIRST-LAST` of a row covers lo..hi (any: every range of the form does)
+static bool holder_range(const string& r, int lo, int hi, bool any) {
+    const size_t d = r.find('-');
+    if (d == string::npos || d == 0 || d + 1 >= r.size() || d > 5 || r.size() - d - 1 > 5) return false;
+    int a = 0, b = 0;
+    for (size_t i = 0; i < d; i++) { if (r[i] < '0' || r[i] > '9') return false; a = a * 10 + (r[i] - '0'); }
+    for (size_t i = d + 1; i < r.size(); i++) { if (r[i] < '0' || r[i] > '9') return false; b = b * 10 + (r[i] - '0'); }
+    if (a > b || b > 65535) return false;
+    return any || (a <= lo && hi <= b);
+}
+// 168.2, 168.4, pure. 1: read (the rows taken, in the node's order); 0: this node has no such line (not asked again in
+// its run: HR-I4); -1: not known for this file (no answer, a cut one, a count that differs, a line of another form)
+static int holders_read(const string& got, int lo, int hi, bool any, std::vector<HolderRow>& out) {
+    out.clear();
+    size_t i = 0; long long rows = 0, said = -1; bool ended = false, first = true;
+    while (i < got.size() && !ended) {
+        size_t e = got.find('\n', i); if (e == string::npos) e = got.size();
+        string l = got.substr(i, e - i); i = e + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.empty()) continue;
+        if (first && l.rfind("bad: the model hash", 0) == 0) return -1;   // this engine's own word was refused: nothing is concluded of the node
+        if (first && (l.rfind("bad:", 0) == 0 || l.rfind("err", 0) == 0 || l == "?")) return 0;
+        first = false;
+        if (l == "ok" || l.rfind("ok ", 0) == 0) {
+            ended = true;
+            if (l.size() > 3) { said = 0; size_t k = 3; for (; k < l.size() && l[k] >= '0' && l[k] <= '9' && k < 12; k++) said = said * 10 + (l[k] - '0'); if (k == 3 || (k < l.size() && l[k] != ' ')) said = -1; }
+            continue;
+        }
+        if (l.rfind("HOLDER ", 0) != 0) { out.clear(); return -1; }
+        rows++;
+        std::map<string, string> kv = crn_kv(l, 7);
+        HolderRow r; r.key = kv["key"]; r.card = kv["card"];
+        long long door = 0; { const string& d = kv["door"]; if (d.empty() || d.size() > 5) door = 0; else for (char c : d) { if (c < '0' || c > '9') { door = 0; break; } door = door * 10 + (c - '0'); } }
+        if (!dnfetch::hex64(r.key) || door < 1 || door > 65535 || !holder_card_name(r.card)) continue;   // that row alone
+        r.by_block = holder_range(kv["block"], lo, hi, any);
+        bool disk = false;
+        { const string& dk = kv["disk"]; size_t p = 0; while (p < dk.size()) { size_t c = dk.find(',', p); if (c == string::npos) c = dk.size(); if (holder_range(dk.substr(p, c - p), lo, hi, any)) disk = true; p = c + 1; } }
+        if (!r.by_block && !disk) continue;
+        if (out.size() < 64) out.push_back(r);
+    }
+    if (!ended || said < 0 || said != rows) { out.clear(); return -1; }
+    return 1;
+}
+// ---- section 169 (P151; directory-spec 3b.13c, mt-node v9.8zb): a chunk that came from a dialed holder and passed its
+// hash is told to this computer's own node, which signs the count of that holder's work. Off the download's path
+// (SD-I2): the download's thread puts the words in a queue; one worker sends them
+// 169.1, pure: the line, "" when a word is not of the node's form (SD-I1)
+static string seeded_line(const string& dev, const string& model, int unit, uint64_t bytes) {
+    if (!dnfetch::hex64(dev) || model.size() != 32 || unit < 0 || unit > 65535 || bytes == 0 || bytes > (1ull << 40)) return string();
+    for (char c : model) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return string();
+    return "dir pay seeded " + dev + " " + model + " " + std::to_string(unit) + " " + std::to_string((unsigned long long)bytes);
+}
+// 169.4, pure. 0: told; 1: this node signs none (not on, a node with no such line): nothing more in its run (SD-I3);
+// 2: that piece is left; 3: no answer
+static int seeded_answer(string got) {
+    size_t e = got.find_first_of("\r\n"); if (e != string::npos) got.resize(e);
+    while (!got.empty() && got.back() == ' ') got.pop_back();
+    if (got.empty()) return 3;
+    if (got == "ok" || got.rfind("ok ", 0) == 0) return 0;
+    if (got.rfind("err pay seeded: not on", 0) == 0 || got.rfind("err dir pay", 0) == 0 || got.rfind("err pay: not on", 0) == 0 || got.rfind("err pay: not in this build", 0) == 0 || got.rfind("bad:", 0) == 0 || got == "?") return 1;
+    return 2;
+}
+// the node's fixed words of a refusal, for the log (SD-I4: they hold no key and no figure); another line: no word
+static const char* seeded_why(string got) {
+    size_t e = got.find_first_of("\r\n"); if (e != string::npos) got.resize(e);
+    while (!got.empty() && got.back() == ' ') got.pop_back();
+    static const char* const WORDS[] = {"no session", "more than came", "the seeder keeps none", "full", "own", "DEVICE MODEL UNIT BYTES"};
+    for (const char* w : WORDS) if (got == string("err pay seeded: ") + w) return w;
+    if (got == "err pay: this computer has no owner") return "this computer has no owner";
+    return nullptr;
+}
+struct SeedTell { string line, host, tok; int port = 0; unsigned long run = 0; };
+static std::mutex g_seed_mu;
+static std::deque<SeedTell> g_seed_q;         // under g_seed_mu, 64 at most
+static bool g_seed_busy = false;              // the worker runs
+static unsigned long g_seed_off_run = 0;      // a node's run that signs none (SD-I3)
+static uint64_t g_seed_told = 0, g_seed_left = 0, g_seed_dropped = 0;
+static std::set<string> g_seed_said;          // the refusals already said in the log, by their words
+static bool g_seed_ok_said = false, g_seed_part_said = false;
+static void seed_work() {
+    for (;;) {
+        SeedTell t;
+        {
+            std::lock_guard<std::mutex> g(g_seed_mu);
+            if (g_seed_q.empty() || g_stop.load()) { g_seed_q.clear(); g_seed_busy = false; return; }
+            t = g_seed_q.front(); g_seed_q.pop_front();
+            if (t.run == g_seed_off_run) continue;
+        }
+        string got;
+        dnos::tcp_talk(t.host, t.port, "auth " + t.tok + "\n" + t.line + "\n", got, 2000);
+        const int a = seeded_answer(got);
+        std::lock_guard<std::mutex> g(g_seed_mu);
+        if (a == 0) { g_seed_told++; if (!g_seed_ok_said) { g_seed_ok_said = true; LOG.line("MODEL", "a piece that came from a holder and passed its hash was told to this computer's node, for its count of that holder's work (section 169)"); } }
+        else if (a == 1) {
+            g_seed_off_run = t.run; g_seed_q.clear();
+            LOG.line("MODEL", "this computer's node signs no count of a holder's work (not on, or a node with no such line): nothing more is told until it starts again (169.4)");
+        } else {
+            g_seed_left++;
+            const char* w = a == 3 ? "no answer" : seeded_why(got);
+            const string k = w ? w : "another line";
+            if (g_seed_said.insert(k).second) LOG.line("MODEL", "a piece from a holder was left uncounted by this computer's node (" + k + "); the download goes on (169.4)");
+        }
+    }
+}
+// the download's thread: a push and nothing else (SD-I2)
+static void seed_tell(const string& dev, const string& model, int unit, uint64_t bytes) {
+    const string line = seeded_line(dev, model, unit, bytes);
+    if (line.empty()) return;
+    SeedTell t; t.line = line;
+    { std::lock_guard<std::mutex> g2(g_store_mu); if (!g_store_node.up) return; t.host = g_store_node.host; t.tok = g_store_node.tok; t.port = g_store_node.port; t.run = g_store_node.run; }
+    std::lock_guard<std::mutex> g(g_seed_mu);
+    if (t.run == g_seed_off_run || g_stop.load()) return;
+    if (g_seed_q.size() >= 64) { g_seed_q.pop_front(); g_seed_dropped++; }
+    g_seed_q.push_back(std::move(t));
+    if (!g_seed_busy) { g_seed_busy = true; std::thread(seed_work).detach(); }
+}
+// 169.3: the common part and the head's part have no unit's number: no line (said once)
+static void seed_no_unit() {
+    std::lock_guard<std::mutex> g(g_seed_mu);
+    if (!g_seed_part_said) { g_seed_part_said = true; LOG.line("MODEL", "a piece of a model's common part or head's part came from a holder: the node's count takes a unit's number, which these have not: not told (169.3)"); }
 }
 // 161.2, pure: whether a card's bytes name a holder of the file: field 6 of this model (its first 16 bytes the hash), its
 // layers covering lo..hi (any: every card of the model), field 21 two bytes naming a port above 0 (SP-I7's form)
@@ -2893,7 +3041,32 @@ static bool card_holds(const string& w, const string& model16, int lo, int hi, b
     const int first = (int)mtcard::get(b, 16, 2), last = (int)mtcard::get(b, 18, 2);
     return any || (first <= lo && hi <= last);
 }
-static bool g_dial_old_said = false, g_dial_space_said = false;
+// a card's device key (its field 1) as 64 hex, "" when the bytes are no card (section 169's DEVICE for a card of the folder)
+static string card_key_hex(const string& w) {
+    mtcard::Card c;
+    if (w.empty() || w.size() > mtcard::CARD_MAX || !mtcard::parse(w, c).empty()) return string();
+    const string& k = mtcard::fld(c, mtcard::F_KEY);
+    if (k.size() != 32) return string();
+    static const char* const H = "0123456789abcdef";
+    string o;
+    for (unsigned char ch : k) { o += H[ch >> 4]; o += H[ch & 15]; }
+    return o;
+}
+// 168.3, pure: the order of the holders of one file. rows: the node's rows taken (168.2); folder: the folder's own cards
+// taken by 161.2's rule, by name. First the rows by their block, then the folder's cards no row named, then the rows by a
+// part on disk alone. A name once
+struct HolderCand { string card, key; };
+static std::vector<HolderCand> holders_order(const std::vector<HolderRow>& rows, const std::vector<HolderCand>& folder) {
+    std::vector<HolderCand> out; std::set<string> seen;
+    for (auto& r : rows) if (r.by_block && seen.insert(r.card).second) out.push_back({r.card, r.key});
+    for (auto& f : folder) { bool named = false; for (auto& r : rows) if (r.card == f.card) named = true; if (!named && seen.insert(f.card).second) out.push_back(f); }
+    for (auto& r : rows) if (!r.by_block && seen.insert(r.card).second) out.push_back({r.card, r.key});
+    return out;
+}
+static unsigned long g_dial_old_run = 0;       // a node's run that does not know `store`: no dial again in it (QD-I3)
+static unsigned long g_dial_noquote_run = 0;   // a node's run that has no quoted form: no quoted line again in it (QD-I3)
+static unsigned long g_holders_off_run = 0;    // a node's run that has no `dir holders`: not asked again in it (HR-I4)
+static bool g_dial_form_said = false;
 static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha) {   // the models' worker, no lock held
     std::vector<dnfetch::Src> out;
     StoreNode sn;
@@ -2901,36 +3074,59 @@ static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, i
     string model16(16, '\0');
     const string mh = net_hash_of(model_id);
     if (!sn.up || !dnfetch::hex64(sha) || mh.size() != 32 || !mtid::unhex(mh, (uint8_t*)&model16[0], model16.size())) return out;
+    if (sn.run == g_dial_old_run) return out;   // 167.2: said once when it was found
     const Path dir = dnos::join(dnos::join(P.data, DN_T("D")), DN_T("cards"));
-    if (U(dir).find(' ') != string::npos) {   // 161.3: the node splits its line at spaces
-        if (!g_dial_space_said) { g_dial_space_said = true; LOG.line("MODEL", "no holder is asked: the data folder's path holds a space, which the node's dial line cannot name (161.3)"); }
-        return out;
+    // section 168 (P151): the node's own rows first, when it has the line
+    std::vector<HolderRow> rows;
+    if (sn.run != g_holders_off_run) {
+        string got;
+        dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\ndir holders " + mh + "\n", got, 2000);
+        const int r = holders_read(got, lo, hi, any, rows);
+        if (r == 0) { g_holders_off_run = sn.run; LOG.line("MODEL", "this computer's node has no line for a model's holders (an older node): the cards folder alone is read, and the line is not asked again until the node starts again (168.4)"); }
+        for (size_t i = 0; i < rows.size();) { if (!dnos::exists(dnos::join(dir, W(rows[i].card)))) rows.erase(rows.begin() + (long)i); else i++; }   // the view moved since
     }
-    std::vector<string> names;
-    for (auto& e : dnos::list_dir(dir)) {
-        const string n = U(e.name);
-        if (!e.dir && n.size() > 5 && n.compare(n.size() - 5, 5, ".card") == 0 && e.size <= mtcard::CARD_MAX) names.push_back(n);
+    std::vector<HolderCand> folder;
+    {
+        std::vector<string> names;
+        for (auto& e : dnos::list_dir(dir)) {
+            const string n = U(e.name);
+            if (!e.dir && n.size() > 5 && n.compare(n.size() - 5, 5, ".card") == 0 && e.size <= mtcard::CARD_MAX) names.push_back(n);
+        }
+        std::sort(names.begin(), names.end());
+        for (auto& n : names) {
+            string w;
+            if (dnos::read_file(dnos::join(dir, W(n)), w, mtcard::CARD_MAX) && card_holds(w, model16, lo, hi, any)) folder.push_back({n, card_key_hex(w)});
+        }
     }
-    std::sort(names.begin(), names.end());
-    int dials = 0, held = 0;
-    for (auto& n : names) {
+    const std::vector<HolderCand> cands = holders_order(rows, folder);
+    int dials = 0;
+    for (auto& cd : cands) {
         if (dials >= 4 || g_stop.load()) break;   // PS-I5
-        const Path f = dnos::join(dir, W(n));
-        string w;
-        if (!dnos::read_file(f, w, mtcard::CARD_MAX) || !card_holds(w, model16, lo, hi, any)) continue;
-        held++; dials++;
+        bool quoted = false;
+        const string line = dial_line(U(dnos::join(dir, W(cd.card))), &quoted);   // section 167 (P151)
+        if (line.empty()) continue;                             // a path with a line end cannot be named
+        if (quoted && sn.run == g_dial_noquote_run) break;      // QD-I3: every card of this folder needs the quoted form
+        dials++;
         string got, host; int port = 0;
-        dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\ndial " + U(f) + " store\n", got, 15000);
+        dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\n" + line + "\n", got, 15000);
         const int a = dial_answer(got, host, port);
-        if (a == 2) {
-            if (!g_dial_old_said) { g_dial_old_said = true; LOG.line("MODEL", "this computer's node does not know a store's door (an older node): no holder is asked (161.3)"); }
+        if (a == 2 && quoted) {
+            g_dial_noquote_run = sn.run;
+            LOG.line("MODEL", "no holder is asked: the data folder's path holds a space or a quote, and this computer's node has no quoted form for it (an older node); not sent again until the node starts again (167.2)");
             break;
         }
+        if (a == 2) {
+            g_dial_old_run = sn.run;
+            LOG.line("MODEL", "this computer's node does not know a store's door (an older node): no holder is asked until it starts again (161.3, 167.2)");
+            break;
+        }
+        if (a == 5 && !g_dial_form_said) { g_dial_form_said = true; LOG.line("MODEL", "this computer's node refused the form of a quoted dial line: that holder is left (167.2)"); }
         if (a != 0) continue;
         dnfetch::Src s; s.url = "http://" + host + ":" + std::to_string(port) + "/" + sha; s.peer = true; s.dial_host = host; s.allow.insert(host);
+        s.device = cd.key;   // section 169: whose work a verified piece is
         out.push_back(s);
     }
-    LOG.line("MODEL", "holders of a file: " + std::to_string(held) + " card(s) with a store's door, " + std::to_string(out.size()) + " reached (section 161)");   // PS-I4: counts alone
+    LOG.line("MODEL", "holders of a file: " + std::to_string(rows.size()) + " row(s) of the node, " + std::to_string(folder.size()) + " card(s) of the folder with a store's door, " + std::to_string(dials) + " dialed, " + std::to_string(out.size()) + " reached (sections 161, 168)");   // PS-I4, HR-I3: counts alone
     return out;
 }
 static const char* holders_selftest_fail() {
@@ -2972,6 +3168,96 @@ static const char* holders_selftest_fail() {
     return nullptr;
 }
 
+// sections 167 to 169 (P151): the quoted dial, the node's rows of holders, a piece told to the node. Pure
+static const char* dial_line_selftest_fail() {
+    bool q = true;
+    if (dial_line("/home/a/D/cards/k-0-15.card", &q) != "dial /home/a/D/cards/k-0-15.card store" || q) return "a path with no space is sent as before";
+    if (dial_line("C:\\Users\\a\\D\\cards\\k.card", &q) != "dial C:\\Users\\a\\D\\cards\\k.card store" || q) return "a Windows path with no space is sent as before, its backslashes single";
+    if (dial_line("C:\\Users\\a b\\D\\cards\\k.card", &q) != "dial \"C:\\\\Users\\\\a b\\\\D\\\\cards\\\\k.card\" store" || !q) return "a path with a space is quoted, each backslash doubled";
+    if (dial_line("/home/a b/c \"d\".card", &q) != "dial \"/home/a b/c \\\"d\\\".card\" store" || !q) return "a quote inside the path stands behind a backslash";
+    if (dial_line("/home/a\"b.card", &q) != "dial \"/home/a\\\"b.card\" store" || !q) return "a path with a quote and no space is quoted";
+    if (dial_line("C:\\a b\\", &q) != "dial \"C:\\\\a b\\\\\" store") return "a path that ends in a backslash";
+    if (dial_line("/a\tb.card", &q) != "dial /a\tb.card store" || q) return "a tab is no word's end at the node";
+    if (!dial_line("/a b\n.card").empty() || !dial_line("/a\rb.card").empty() || !dial_line("").empty()) return "a path with a line end, or none, has no line";
+    string h; int p = 0;
+    if (dial_answer("err a port 1-65535, or -\n", h, p) != 2 || dial_answer("err cannot read the card\n", h, p) != 3) return "an older node's two answers to a quoted line";
+    if (dial_answer("err dial: a quoted word with no closing quote\n", h, p) != 5 || dial_answer("err dial: in a quoted word a backslash stands before a quote or a backslash alone\n", h, p) != 5
+        || dial_answer("err dial: a space after a quoted word's closing quote\n", h, p) != 5 || dial_answer("err dial: an empty quoted word\n", h, p) != 5) return "the node's four refusals of a quoted word";
+    if (dial_answer("err dial <card> <port>|- [hint] [as <card>]\n", h, p) != 3 || dial_answer("err dial needs --keys\n", h, p) != 3) return "the dial's own usage line is another refusal";
+    return nullptr;
+}
+static const char* holders_rows_selftest_fail() {
+    const string k1(64, 'a'), k2(64, 'b'), k3(64, 'c');   // test keys, no computer's
+    auto row = [](const string& k, const char* block, const char* disk, const char* door, const char* card) { return "HOLDER key=" + k + " block=" + block + " disk=" + disk + " door=" + door + " card=" + card + "\n"; };
+    std::vector<HolderRow> v;
+    const string three = row(k1, "0-15", "-", "40123", "aa-0-15.card") + row(k2, "-", "0-7,16-31", "40124", "bb-32-47.card") + row(k3, "8-15", "-", "40125", "cc-8-15.card");
+    if (holders_read(three + "ok 3\n", 4, 7, false, v) != 1 || v.size() != 2 || v[0].key != k1 || v[0].card != "aa-0-15.card" || !v[0].by_block || v[1].key != k2 || v[1].by_block) return "a unit covered by a row's block, by a range of its disk, by neither";
+    if (holders_read(three + "ok 3\n", 0, 0, true, v) != 1 || v.size() != 3 || !v[0].by_block || v[1].by_block || !v[2].by_block) return "any row for the common part and the head's part";
+    if (holders_read(three + "ok 3 looking\n", 4, 7, false, v) != 1 || v.size() != 2) return "a later word after the count";
+    if (holders_read("HOLDER later=1 key=" + k1 + " card=aa-0-15.card door=40123 disk=- block=0-15 more=x\nok 1\n", 4, 7, false, v) != 1 || v.size() != 1) return "the words by their names, in any order, a later word passed over";
+    if (holders_read(row(k1, "0-15", "-", "40123", "-") + row(k1, "0-15", "-", "40123", "../x.card") + row(k1, "0-15", "-", "40123", "a/x.card") + row(k1, "0-15", "-", "40123", "a\\x.card")
+                     + row(k1, "0-15", "-", "40123", "x.txt") + row(k1, "0-15", "-", "40123", ".card") + row(k1, "0-15", "-", "40123", ".x.card") + row(k1, "0-15", "-", "40123", "C:x.card") + "ok 8\n", 4, 7, false, v) != 1 || !v.empty()) return "a row whose card is no bare name of a card file";
+    if (holders_read(row(string(63, 'a'), "0-15", "-", "40123", "x.card") + row(string(64, 'A'), "0-15", "-", "40123", "x.card") + row(k1, "0-15", "-", "0", "x.card") + row(k1, "0-15", "-", "65536", "x.card")
+                     + row(k1, "0-15", "-", "x", "x.card") + row(k1, "15-0", "-", "40123", "x.card") + row(k1, "0-", "x", "40123", "x.card") + "ok 7\n", 4, 7, false, v) != 1 || !v.empty()) return "a key, a door or a range of another form";
+    if (holders_read("ok 0\n", 4, 7, false, v) != 1 || !v.empty()) return "no row";
+    if (holders_read("bad: dir want|drop MODELHEX FIRST LAST | dir invite FILE | dir status\n", 4, 7, false, v) != 0 || holders_read("bad: this node runs without --dir\n", 4, 7, false, v) != 0
+        || holders_read("?\n", 4, 7, false, v) != 0 || holders_read("err not played\n", 4, 7, false, v) != 0) return "a node with no such line";
+    if (holders_read("bad: the model hash is 32 lower-case hex characters\n", 4, 7, false, v) != -1 || holders_read("", 4, 7, false, v) != -1 || holders_read(three, 4, 7, false, v) != -1 || !v.empty()
+        || holders_read(three + "ok 2\n", 4, 7, false, v) != -1 || holders_read(three + "ok\n", 4, 7, false, v) != -1 || holders_read(three + "ok x\n", 4, 7, false, v) != -1
+        || holders_read(row(k1, "0-15", "-", "40123", "x.card") + "DIR own=1\nok 1\n", 4, 7, false, v) != -1) return "an answer that is cut, of another count or of another form is not known";
+    {   // 168.3: the order
+        std::vector<HolderRow> rows = {{k2, "bb.card", false}, {k1, "aa.card", true}, {k3, "cc.card", true}};
+        std::vector<HolderCand> folder = {{"aa.card", k1}, {"dd.card", string(64, 'd')}, {"bb.card", string()}};
+        const std::vector<HolderCand> o = holders_order(rows, folder);
+        if (o.size() != 4 || o[0].card != "aa.card" || o[1].card != "cc.card" || o[2].card != "dd.card" || o[2].key != string(64, 'd') || o[3].card != "bb.card" || o[3].key != k2) return "the rows by their block, the folder's other cards, the rows by a part on disk";
+        const std::vector<HolderCand> f = holders_order({}, folder);
+        if (f.size() != 3 || f[0].card != "aa.card" || f[2].card != "bb.card") return "with no row, the folder's cards in their order (HR-I5)";
+    }
+    {   // a card's key, for a card of the folder
+        mtcard::Card c;
+        c.f[mtcard::F_KEY] = string(32, '\x5a'); c.f[mtcard::F_PROOF] = string(8, 'n') + string(1, (char)5); c.f[mtcard::F_SEQ] = string(8, '\0'); c.f[mtcard::F_TIME] = string(12, '\0');
+        c.f[mtcard::F_BLOCK] = string(24, '\x01');
+        string want; for (int i = 0; i < 32; i++) want += "5a";
+        if (card_key_hex(mtcard::body(c) + string(64, 's')) != want || !card_key_hex("not a card").empty() || !card_key_hex("").empty()) return "a card's key as 64 hex, none from bytes that are no card";
+    }
+    return nullptr;
+}
+static const char* seeded_selftest_fail() {
+    const string dev(64, 'a'), model(32, 'b');   // a test key and a test hash
+    if (seeded_line(dev, model, 7, 4194304) != "dir pay seeded " + dev + " " + model + " 7 4194304") return "the line from its four words";
+    if (seeded_line(dev, model, 0, 1) != "dir pay seeded " + dev + " " + model + " 0 1" || seeded_line(dev, model, 65535, 1ull << 40).empty()) return "the ends of a unit and of the bytes";
+    if (!seeded_line(dev.substr(1), model, 7, 1).empty() || !seeded_line(string(64, 'A'), model, 7, 1).empty() || !seeded_line("", model, 7, 1).empty() || !seeded_line(dev, model + "b", 7, 1).empty()
+        || !seeded_line(dev, string(32, 'G'), 7, 1).empty() || !seeded_line(dev, model, -1, 1).empty() || !seeded_line(dev, model, 65536, 1).empty() || !seeded_line(dev, model, 7, 0).empty()
+        || !seeded_line(dev, model, 7, (1ull << 40) + 1).empty()) return "a key, a hash, a unit or a count of bytes of another form gives no line";
+    if (seeded_answer("ok 3 12582912\n") != 0 || seeded_answer("ok\r\n") != 0) return "told";
+    if (seeded_answer("err pay seeded: not on\n") != 1 || seeded_answer("err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT | confirming | penalties | work | counts\n") != 1
+        || seeded_answer("err pay: not on\n") != 1 || seeded_answer("err pay: not in this build\n") != 1 || seeded_answer("bad: dir want|drop MODELHEX FIRST LAST\n") != 1 || seeded_answer("?\n") != 1) return "a node that signs none";
+    if (seeded_answer("err pay seeded: no session\n") != 2 || seeded_answer("err pay seeded: more than came\n") != 2 || seeded_answer("err pay seeded: the seeder keeps none\n") != 2 || seeded_answer("err pay seeded: full\n") != 2
+        || seeded_answer("err pay seeded: own\n") != 2 || seeded_answer("err pay seeded: DEVICE MODEL UNIT BYTES\n") != 2 || seeded_answer("err pay: this computer has no owner\n") != 2 || seeded_answer("later\n") != 2) return "a piece that is left";
+    if (seeded_answer("") != 3 || seeded_answer("\n") != 3) return "no answer";
+    auto sw = [](const string& g) { const char* w = seeded_why(g); return string(w ? w : "(none)"); };
+    if (sw("err pay seeded: more than came\r\n") != "more than came" || sw("err pay seeded: own") != "own" || sw("err pay seeded: " + dev) != "(none)" || sw("err pay seeded: owner") != "(none)"
+        || sw("err pay: this computer has no owner\n") != "this computer has no owner" || sw("") != "(none)") return "the log takes the node's fixed words alone";
+    return nullptr;
+}
+// section 172 (P151): the words mt-node v9.8za to v9.8zc added to lines the engine reads, against each reader. Pure
+static const char* readers_selftest_fail() {
+    const string base = "WORK folder=ok rules=1 tkeys=2 tkey-today=1 intake=1 not-home=0 moved=0 old-kept=0";
+    const string a9 = " answers9=1 root2=1 params=20431 denied=unknown denied-own=3", a10 = " answers10=1 meta2=1 pages=2/3", fl = " fwd-large=1 large-back=0 large-out=3 large-in=4 large-whole=2";
+    if (crn_denied_own(base + a9 + a10 + fl + "\n") != 3 || crn_denied_own(base + fl + a10 + a9 + "\n") != 3 || crn_denied_own(base + a9 + " answers10=1 meta2=0 pages=too-many later=word\n") != 3) return "the WORK line's three newer groups, in either order, and a later word";
+    if (crn_denied_own(base + fl + "\n") != -1 || crn_denied_own(base + " answers10=1 meta2=1 pages=-\n") != -1) return "a WORK line that does not count this computer's own";
+    std::vector<CrnCount> cs; std::vector<CrnDen> dv;
+    if (crn_counts("EVID epochs=1 files=2 waiting=1 answered=1 refused=0 large=0 sent=2 moved=0\nok\n", cs) != -1 || crn_denied_rows("DENIED state=ok pages=3\nok\n", dv) != -1) return "a line of another question is no answer to this one";
+    NodeDir d;
+    if (node_dir_read("DIRV6 dialback6=1 meet6=1 addr=global door=proved count=3 said=1 rounds=5 silent=0", d)) return "the DIRV6 line is not the DIR line";
+    if (!node_dir_read("DIR own=1 published=1 view=40 routes=3 relayed=0 wanted=0 hints=0 seq=9 clock_off=0 refused=0 reissued=2 suspends=1 relay_dir=12 quiet=1 off_layout=0 later=7", d) || d.suspends != 1 || d.relay_dir != 12 || d.quiet != 1) return "a DIR line with later words";
+    if (node_line_num("RELAY pairs=2 share=14280 bucket=half-q", "share") != 14280 || node_line_num("RELAY pairs=2 share=14280 bucket=half-q", "bucket") != -1) return "a status line that ends in a word that is no number";
+    string h; int p = 0;
+    if (dial_answer("ok 127.0.1.7:41234 later=1\n", h, p) != 0 || h != "127.0.1.7" || p != 41234 || dial_answer("ok 127.0.1.7:41234  \r\n", h, p) != 0 || dial_answer("ok  127.0.1.7:41234\n", h, p) != 3) return "the dial's answer: the first word after ok, a later word passed over";
+    CrnPay pay;
+    if (crn_status("PAY home=1 registered=1 credits=5 confirming=0 held=0 debt=0 withheld=0 sendable=5 proven-at=1765000000 epoch=7 asked-at=0 hold=none path=direct address=" + string(40, 'a') + " key=ok later=1 bucket=half-q\nok\n", pay) != 1 || pay.credits != 5) return "a PAY line with later words";
+    return nullptr;
+}
 static const char* store_tell_selftest_fail() {
     if (store_answer("ok 50123\n") != 0 || store_answer("ok -\n") != 1 || store_answer("?\n") != 2 || store_answer("bad: what\n") != 2 || store_answer("") != 5 || store_answer("\n") != 5) return "admitted, closed, an older node, no answer";
     if (store_answer("err port 50123 is one of the open ports (a member's door)\n") != 3 || store_answer("err port 50123 is this node's own control port\r\n") != 3 || store_answer("err port 50123 is this node's own status port\n") != 3) return "the three refusals that ask for another port";
@@ -3028,6 +3314,20 @@ static int selftest() {
             check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
             const char* pw = cr_pen_selftest_fail();
             check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
+        {   // sections 167 to 172 (P151): the forms of mt-node v9.8za to v9.8zc
+            const char* q1 = dial_line_selftest_fail();
+            check(!q1, q1 ? (string("167: the quoted dial: ") + q1).c_str() : "167: a card's path with no space or quote is sent as before; with one, a quoted word with each backslash and quote behind a backslash; a path with a line end has no line; an older node's answers to a quoted line and the node's four refusals of a quoted word read");
+            const char* h1 = holders_rows_selftest_fail();
+            check(!h1, h1 ? (string("168: the node's rows of holders: ") + h1).c_str() : "168: the HOLDER rows read by their names (a later word passed over); a row taken by its block or by a part on disk, left for a card that is no bare name, a key, a door or a range of another form; an older node told from an answer not known; the order: rows by block, the folder's other cards, rows by disk; a card's key");
+            const char* s1 = seeded_selftest_fail();
+            check(!s1, s1 ? (string("169: a piece told to the node: ") + s1).c_str() : "169: the line from a holder's key, the model's hash, a unit and a chunk's bytes, none when a word is of another form; told, a node that signs none, a piece left, no answer; the log takes the node's fixed words alone");
+            const char* k1 = crn_hk_selftest_fail();
+            check(!k1, k1 ? (string("170: the history's newer rows: ") + k1).c_str() : "170: of= as the page's three words, a day of one kind says it and a day of two the general line; what is left after a repayment in thousandths, nothing left, under a thousandth and not a number not said; exam=, a channel, a day of work and a worth in no row");
+            const char* d1 = crn_down_selftest_fail();
+            check(!d1, d1 ? (string("171: this computer's denied tickets: ") + d1).c_str() : "171: the DENIEDOWN rows into a reason and a time (a number as another reason), no id, limit or day kept; a node with no such rows told from an answer not known; asked once after a start, at the event and when the count passes the rows held, never of a node whose WORK line does not count; a reason once, the newest first, 7 days");
+            const char* r1 = readers_selftest_fail();
+            check(!r1, r1 ? (string("172: the node's newer words: ") + r1).c_str() : "172: the WORK line's three newer groups in either order and a later word; a line of another question is no answer; the DIRV6 line is not the DIR line; a status line that ends in a word; the dial's answer by its first word; a PAY line with later words");
         }
         {   // sections 163 to 165 (P150): the invite made for one owner key, the node's count of work, the ledger's newer answers
             const char* b0 = frs_bound_selftest_fail();

@@ -16300,3 +16300,351 @@ MD45: a node that is down when a holder is to be dialed (161.6).
 `test_credits_ui.py` and `test_friends_ui.py` send their stand-in link messages with 159's number, as a frame does.
 ### 166.4 The Mac signing script's comment
 `tools/installer/mac/sign-app.sh` named a company and a person in its comment; reworded, its lines untouched.
+
+## 167. A card's path that holds a space or a quote: the quoted dial (round P151; link-spec 15c, mt-node v9.8zc; closes 161.3's and 166.1's gap; engine 0.1.107)
+
+*Built, compiled, the selftest's line alone ran; against link-spec 15c's text and the node's own cutting code, read.
+Every trial is owed to the end.*
+
+161.3 asked no holder on a computer whose data folder's path holds a space: the node cut its line at spaces and had
+no other form. The node of v9.8zc reads a quoted word on the `dial` line.
+
+### 167.1 The line
+- A card's path that holds **no space and no `"`** is sent exactly as before: `dial PATH store`. Nothing changes for
+  such a computer, to the byte, whatever its node's version.
+- A path that holds a space or a `"` is sent as `dial "PATH" store`: inside the quotes each `\` of the path is
+  written `\\` and each `"` is written `\"`; nothing else is changed. (A tab is no word's end at the node and needs
+  no quote.)
+- A path that holds a line end cannot be named in any form: that card is left, no line is sent for it.
+
+### 167.2 The answers
+- 161.3's answers, unchanged: a mapped address, `err the card names no store door`, another refusal, no answer.
+- **An older node, to a quoted line** (link-spec 15c: it reads `"C:\...` as a word and the next word as a port):
+  `err a port 1-65535, or -`. That is "no holder asked": said once in the log, and **no quoted line is sent again to
+  that node until it starts again** (the engine knows a node's run by its process). An older node whose path holds a
+  quote and no space answers `err cannot read the card`, which a node of v9.8zc says too for a card it cannot read:
+  the two are not told apart, that holder is left and the next is tried (4 dials a file at most, PS-I5).
+- **A node that does not know `store`** (`err a port 1-65535, or -` to an unquoted line: a node before v9.8y): as
+  161.3, and now **no dial is sent again to that node until it starts again** (before this round one line was sent
+  for every file).
+- The node's four refusals of a quoted word (`err dial: ...`): the engine's line was not of the form. That holder is
+  left, said once in the log by its kind. No line of this engine should draw one; the selftest holds the form.
+
+### 167.3 Invariants
+- **QD-I1** A path with no space and no `"` is sent as engine 0.1.106 sent it.
+- **QD-I2** A quoted line names the path's bytes and nothing else: every `\` and `"` of it is escaped, and no path
+  with a line end is sent.
+- **QD-I3** A node that answered a quoted line as an older node is sent no quoted line again in that run; a node that
+  does not know `store` is sent no dial again in that run.
+- PS-I1 to PS-I5 hold as before (the log names counts alone: no path is written, QD's lines too).
+
+### 167.4 Failure cases
+| Case | What happens |
+|---|---|
+| the path holds a space, the node is v9.8zc | the quoted line; the dial goes on as 161 |
+| the path holds a space, the node is older | `err a port 1-65535, or -`: no holder asked, said once, not sent again until the node starts again; the download fails as before this round, with the publisher's reason |
+| the path holds a quote and no space, the node is older | `err cannot read the card` for each card: each holder left (4 at most a file) |
+| the node starts again (an update brought v9.8zc) | the mark is of the old run: the quoted line is sent again |
+| the path holds a line end | the card is left without a line |
+| the node says `err dial: ...` | the holder is left, said once |
+
+### 167.5 Tests (written, not run)
+The engine's `--selftest`: one line "167: ..." (a path with no space as before; a space, a quote, a Windows path's
+backslashes doubled, a path ending in a backslash; a line end refused; the answers of an older node to each form and
+the four refusals read). `test/test_models.py` **MD46** (a data folder whose name holds a space, the stand-in node of
+v9.8zc: the line it was sent is the quoted one with its backslashes doubled, the holder's door answers, the file
+whole after the owner's yes), **MD47** (the same folder, a stand-in node with no quoted form: one quoted line in
+all over two files, the log's line once, the download fails with the publisher's reason). `fake_node.py` reads a
+quoted `dial` line as link-spec 15c says (its script's `"quoted": false` makes it an older node).
+
+## 168. Holders by the node's own word: `dir holders MODELHEX` (round P151; directory-spec 10.17.1, mt-node v9.8zc; engine 0.1.107)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+161.2 found holders by reading the cards of `{data}/D/cards` itself, and took a card only when its field 6 names the
+model. The node of v9.8zc says the same from its own view, and one thing more: a holder that serves a block of
+ANOTHER model and says on its card (field 20) that it keeps parts of this one on disk. This section adds the node's
+line as a second way beside the folder. It is inside 161's fetch: the same moment (after every source of the
+manifest was left, PS-I1), the same bound (4 dials a file, PS-I5), the same yes (PS-I3), the same gate (PS-I2).
+
+### 168.1 The question
+One line to this computer's own node, with its token, once a file: `dir holders MODELHEX` (the 32 hex the engine
+makes of the model's id for a card's field 6). Up to 2 s.
+
+### 168.2 The rows
+`HOLDER key=64HEX block=FIRST-LAST|- disk=FIRST-LAST[,FIRST-LAST...]|- door=PORT card=NAME|-`, then `ok N`. Each word is
+read by its name; a word the engine does not know is passed over, and so are words after `ok N` (10.17.3's design
+ends the line `ok N looking`). A row is **taken** when all hold:
+- `key` is 64 lower-case hex; `door` is 1 to 65535;
+- `card` is not `-` and is a bare name: letters, digits, `.`, `-` and `_` alone, at most 160 characters, ending in
+  `.card`, not beginning with a dot (so it names a file inside the cards folder and nothing else: no `/`, `\` or
+  `..` can stand in it);
+- that file is in `{data}/D/cards` now;
+- for a unit's file: the row's `block` covers the unit's layers, or one range of its `disk` does; for the common
+  part and the head's part: any row.
+A row that is not taken is passed over alone. The answer is **not known** for this file (the folder alone is used)
+when it is empty, cut (no `ok`), `ok N` with another count than the rows that came, or holds a line of another form.
+
+### 168.3 The order of the holders
+1. the rows taken by their `block` (holders that serve those layers), in the node's order;
+2. the folder's own cards by 161.2's rule that no row named (a node that does not know the line; a row whose `card`
+   was `-`; an answer not known);
+3. the rows taken by `disk` alone (a claim the holder signed and nothing proved: a holder that lacks the file
+   answers 404 at its door and the next is taken, 161.6).
+Four dials a file in all, as before. A row is dialed by `dial <the cards folder>/NAME store` (167's line when the
+path needs it). The source made from it is 161.3's.
+
+### 168.4 An older node
+The `dir` usage line (`bad: dir want|drop ...`), `bad: this node runs without --dir`, `?`, or any first line that
+begins `bad:` or `err` other than the model hash's refusal: this node has no such line. Said once in the log; **not
+asked again until the node starts again**; the folder is the only way, exactly as engine 0.1.106.
+
+### 168.5 Invariants
+- **HR-I1** The line is asked only where 161 dials: after the manifest's sources were left, once a file.
+- **HR-I2** A row's `card` reaches a path only as a bare name inside the cards folder.
+- **HR-I3** No key, hash, name or address of a row is written to a log, a report or a page (PS-I4): counts alone.
+- **HR-I4** A node that said it has no such line is not asked again in that run.
+- **HR-I5** With no row taken, the holders and their order are 161.2's.
+
+### 168.6 Failure cases
+| Case | What happens |
+|---|---|
+| the node has no such line | 168.4 |
+| the answer is cut or of another form | not known for this file: the folder alone; asked again at the next file |
+| `ok 0` | no row: the folder alone (the node's view and the folder say the same model's cards; a card with no row is still read by 161.2) |
+| a row names a file that is not in the folder (the view moved) | passed over |
+| a row's holder does not hold the file | 404, the next holder (161.6) |
+| the model is wanted by nothing on this computer | the view is empty of it: `ok 0`. 10.17.3's look (`dir holders MODELHEX FIRST LAST`) is designed and not built at the node; this engine never sends the four-word form |
+
+### 168.7 Tests (written, not run)
+The selftest's line "168: ..." (rows read by their names; a later word passed over; `card=-`, a name with a slash, a
+backslash, two dots or another ending left; a unit covered by the block, by a range of the disk, by neither; the
+order; an older node, a cut answer, a count that differs). `test_models.py` **MD48** (the stand-in node answers two
+rows, one by block and one by disk, and the folder holds a third card: the order of the dials kept in the node's
+file is block, folder, disk; the file whole from the first), **MD49** (a node with no such line: asked once over two
+files, the folder used as before; a cut answer: asked again at the next file; a row whose `card` is `../x.card`: no
+dial names it). `fake_node.py` answers `dir holders` from its `dial.json`'s `"holders"`.
+
+## 169. A verified piece from a holder is told to the node: `dir pay seeded` (round P151; directory-spec 3b.13c, mt-node v9.8zb; engine 0.1.107)
+
+*Built for a unit's file; spec only for the common part and the head's part (169.3). Compiled, the selftest's line
+alone ran. Every trial is owed to the end.*
+
+A holder that sends model files does work for the network. The node of v9.8zb can sign a count of it (kind 3), but
+it carries a stream and sees neither a hash nor a part: the amount is the program's to say. This section is the
+program's half: after each piece that came from a dialed holder and passed its hash, the engine tells its own node.
+The profile gives the node no `--pay-kinds` today: on every install of today the node answers `err pay seeded: not
+on` to the first piece and is told nothing more until it starts again.
+
+### 169.1 The line, and where each word comes from
+`dir pay seeded DEVICE MODEL UNIT BYTES`, with the node's token, read against the node's code (`r980k_seeded`):
+- **DEVICE**, 64 lower-case hex: the holder's device key, which is its card's field 1 (the node keys its session by
+  card with the same field). The engine has it from the source's own making: the row's `key=` (168), or the key of
+  the card it parsed in the folder (161.2).
+- **MODEL**, 32 lower-case hex: the model's hash, the same 32 hex of 168.1.
+- **UNIT**, 0 to 65,535: the unit's number in the model's manifest, for a unit's file.
+- **BYTES**, 1 to 2^40: the bytes of the one chunk that just passed its hash (the manifest's chunk hash, fetch-spec's
+  check), counted once, when it passed.
+A piece from the publisher, or from a `peer` source the manifest names (the lab's 127.0.0.1), is never told: only a
+source made by a dial has a device.
+
+### 169.2 Off the download's path
+The download's thread puts the four words in a queue and goes on: it never waits for the node. One worker of the
+engine's sends the queue's lines in order (2 s an answer at most). The queue holds 64 pieces; when it is full the
+oldest waiting piece is dropped and counted. No answer of the node, and no lack of one, reaches the download: a
+piece is kept, the file is finished and the owner sees what he saw before.
+
+### 169.3 The common part and the head's part: NOT POSSIBLE with the node's line as it is
+The node's line takes a unit's number and nothing else, and the ledger's count names "first unit, units 1". The
+common part and the head's part of a model are no unit: the engine has no number for them and invents none. **No
+line is sent for them** (said once in the log). Needed, the node's and the ledger's lanes: a word for a part that is
+no unit (for example `common` and `head` in UNIT's place, with what the count then carries), and the rule that
+pays it.
+
+### 169.4 The answers
+| The node says | The engine |
+|---|---|
+| `ok SEQ AMOUNT` | counted as told; the figures are not kept |
+| `err pay seeded: not on`, the pay usage line (`err dir pay ...`: a node before v9.8zb), `err pay: not on`, `err pay: not in this build`, a line that begins `bad:` | this node signs none: the queue is emptied, said once, **nothing is told again until the node starts again** |
+| `err pay seeded: no session`, `more than came`, `the seeder keeps none`, `full`, `own`, `DEVICE MODEL UNIT BYTES`; `err pay: this computer has no owner`; any other line | that piece is left; counted; the first of each kind said once in the log, by the node's own words (they hold no key) |
+| nothing within 2 s | that piece is left; counted |
+
+### 169.5 Invariants
+- **SD-I1** A line is made only for a chunk that passed its hash, came from a dialed source with a device key, and
+  belongs to a unit's file.
+- **SD-I2** The download's thread never waits for the node and no answer changes a download's outcome or speed.
+- **SD-I3** A node that said it signs none is told nothing more in that run.
+- **SD-I4** No device key, model hash or figure of a count is written to a log, a report or a page; the log names
+  counts and the node's fixed words.
+- **SD-I5** A chunk is told once for each time its bytes came and passed (a chunk fetched again after a disk fault
+  came twice and is told twice).
+
+### 169.6 Named
+- The owner's yes (SH-I3) bounds what is asked of a holder; nothing here asks it again.
+- The node bounds what it signs by the bytes it counted itself through the store door: a piece told before the
+  node's own sum caught up is `more than came` and is left unpaid. The engine does not send it again.
+- The count travels on the session the dial opened; a piece told after that session closed is `no session`.
+- Whether the ledger's rule reads kind 3's unit as the manifest's unit number is the ledger's: NOT VERIFIED here.
+- The holder's half (holding a piece back from a downloader that signs nothing) is the store's server's and is not
+  built: 3b.13c names the bound as not held.
+
+### 169.7 Tests (written, not run)
+The selftest's line "169: ..." (the line from its four words; a key, a hash, a unit or a count of bytes of a wrong
+form gives no line; each answer's class). `test_fetch_cpp.py` **DF20** (`dnfetch` with `--peer-host`: the pieces
+printed for a dialed source are the chunks' own sizes, one line each, none for the publisher's chunks).
+`test_models.py` **MD50** (a holder found by a dial, the stand-in node with `"seeded": "ok"`: one line a chunk of a
+unit's file with the holder's key, the model's hash, the unit and the chunk's bytes; none for the common part),
+**MD51** (`not on`: one line in all, the file whole all the same; a node that answers nothing: the file whole, no
+slower than the stand-in's delay allows).
+
+## 170. The history's newer rows say more (round P151; directory-spec 3b.13d (A), mt-node v9.8zc; engine 0.1.107)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+P150 read the history's kinds 10 to 14 by words no node said yet (165.2). The node of v9.8zc says them, with fields
+after `id=`. The words are the ones P150 chose: no line of the reader's kinds changed. This section reads two of the
+new fields into the row's existing second line (the line of what a row was for: 150.1, 155.1) and says why the
+others are read past.
+
+### 170.1 What is read
+| the node's kind | the field | the engine |
+|---|---|---|
+| `pool-work` | `of=relay\|seeding\|directory\|N` | the page's word `passing`, `files` or `finding`; a number or another word: none |
+| `pool-work` | `until=DAY` | as P150 (the day of confirmation) |
+| `repaid` | `debt=LEFT` (millionths still owed after the entry) | thousandths, rounded down; 0 when nothing is left; **not said** when what is left is under a thousandth (the page would say "no longer below zero" of a balance that still is) |
+| `pool-back` | `wepoch=`, `channel=`, `m=`, `exam=` | none is kept (below) |
+| `pool-work` | `wepoch=`, `channel=`, `worth=` | none is kept (CRD-I3) |
+
+### 170.2 What a row says
+- **`helped`** (a day's total): the row gains `of` when every entry of that day and kind named the same one of the
+  three; else the row has no `of`, and the page says P150's general line. A row still names no piece of work.
+- **`madeup`** (an entry): the row gains `left`, thousandths, when the node said it.
+- The page: under "Earned for helping the network", one line by `of` in place of the general one; under "Went to
+  bring your balance back up", after P150's line, what was still below zero after it, or that nothing was.
+- The stand-in file takes `of` and `left` on its rows, so that a page's case can show them.
+
+### 170.3 `exam=` is not shown to a person (a note; decision 97)
+A `pool-back` entry says that the cost of a piece of work came back because that work was an exam of the network's,
+and `exam=decoy|idle` says which kind. Whether a person is told that one of his questions was also used as a check
+is the owner's decision (decision 97), named by P150 and by round 982. Until it is taken the engine drops `exam=`,
+`m=`, `channel=` and `wepoch=` at the reader: they reach no memory past the line, no log and no page, and the row
+says P150's words ("Part of what your questions cost that day came back") and nothing of why.
+
+### 170.4 Invariants
+- **HK-I1** Of the fields after `id=` the engine keeps `until`, `of` and `debt` alone; every other stays in the
+  line's text, which is not kept.
+- **HK-I2** A row's `of` is one of three words of the page and is said only when the whole day's entries agree.
+- **HK-I3** An entry of an older node (a number for the kind, or a word with no field) gives the row P150 gave.
+
+### 170.5 Failure cases
+A field that is not of its form (`of=9`, `debt=x`): that field alone is not said. A day with two kinds of work: the
+general line. A `repaid` entry with no `debt=` (a tail of another length at the node): P150's line alone.
+
+### 170.6 Tests (written, not run)
+The selftest's line "170: ..." (the three words of `of`, a number none; a day of one kind, a day of two; `debt=`
+into thousandths, zero, under a thousandth, not a number; `exam=` and the other fields in no row). `test_credits.py`
+**CRD50** (the stand-in node's `words10` entries with their fields: the rows' `of` and `left`; nothing of `exam`,
+a channel or a day of work in the answer or the log), **CRD51** (entries with no field: the rows of P150).
+`test_credits_ui.py` **MW109** (the three lines of `of`, the general line, the two lines of `left`, in both
+languages). `fake_node.py` writes the fields of v9.8zc after `id=`.
+
+## 171. Credits this computer kept that the network stopped accepting: `dir pay denied own` (round P151; directory-spec 3b.13d (B), mt-node v9.8zc; engine 0.1.107)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+165.1 shows a balance below zero and, when the node counts questions turned down, that this may happen. The node of
+v9.8zc names the tickets of this computer's own stock that a checked list of the ledger denied, each with its reason
+and its time. This section reads them and says them in a person's words, in the balance card beside 165.1's line.
+The node needs `--pay-work` and `--pay-answers9` for it; the profile gives neither today, so nothing is asked and
+nothing shows on an install of today.
+
+### 171.1 When the line is asked
+In the PAY reading (138.11), after the WORK line of the same reading (164.1), and only of a node whose WORK line says
+`denied-own=`: `dir pay denied own` is asked when
+- the node's event `pay` with what `denied` came since the last asking, or
+- the WORK line's `denied-own=` (at most 64, the node's own bound of rows) is above the rows held; no row is held
+  of a node's run until its first answer, so the line is asked once after each start of such a node (its file keeps
+  rows across its starts).
+
+### 171.2 What is read
+Rows `DENIEDOWN id=32HEX why=debt|removed|N list=EPOCH ticket=EPOCH limit=MILLIONTHS time=UNIXSECONDS`, then `ok`.
+Of a row the engine keeps **the reason and the time, nothing else**: `id`, `list`, `ticket` and `limit` are dropped
+at the reader (CRD-I3). The reason is `debt`, `removed`, or `other` (a number: a reason of a later node).
+- `err pay denied own: not on`, the pay usage line (a node before v9.8zc), `err pay: not on`, `err pay: not in this
+  build`, a line that begins `bad:`: this node has no such rows; **not asked again until it starts again**.
+- A cut answer, a line of another form, a time that is no number: not known; the rows held stay as they were.
+
+### 171.3 What `credits.get` says
+`denied_own`: null when the node was never read for it in this run, or this computer was removed; else at most
+three objects, the newest first, one a reason: `{why: "debt"|"removed"|"other", t}` with `t` the newest time of a
+row of that reason. **A row older than 7 days has no line** (the rule a transfer that was not sent already has,
+138.11: its row leaves the page after 7 days; the node keeps its rows for ever).
+
+### 171.4 What the person sees (inside the approved balance card, under 165.1's line)
+One line a reason, in words; no id, no count, no word of the protocol:
+
+| key | English | Arabic |
+|---|---|---|
+| `cr.b.dn.debt` | On {day} the network stopped accepting credits this computer had kept for your questions, because your balance was below zero. | في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك، لأن رصيدك كان أقل من الصفر. |
+| `cr.b.dn.removed` | On {day} the network stopped accepting credits this computer had kept for your questions, because the computer they were kept for was removed from your computers. | في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك، لأن الجهاز الذي حُفظ له أُزيل من أجهزتك. |
+| `cr.b.dn.other` | On {day} the network stopped accepting credits this computer had kept for your questions. | في {day} توقفت الشبكة عن قبول رصيد كان هذا الجهاز يحتفظ به لأسئلتك. |
+
+The lines stand whether or not 165.1's line shows (a balance that came back above zero since still has its line for
+its 7 days; a `removed` row needs no debt).
+
+### 171.5 Invariants
+- **DO-I1** No ticket's id, limit or day reaches memory past the reader, a log or a page.
+- **DO-I2** A node that said it has no such rows is not asked again in that run; a node whose WORK line does not say
+  `denied-own=` is never asked.
+- **DO-I3** A line is said only from a row the node gave in this run of it, and only within 7 days of the row's time.
+- **DO-I4** Nothing here changes a figure of the balance card or refuses a question: a denied question is refused
+  where it is asked, by the asking path's own words.
+
+### 171.6 Failure cases
+| Case | What happens |
+|---|---|
+| work not on, or a node before v9.8z | the WORK line is not read or says no `denied-own=`: never asked |
+| a node of v9.8z to v9.8zb (it counts and has no rows' line) | the pay usage line: not asked again in that run; 165.1's line as before |
+| the answer is cut | not known: asked again at the next reading that 171.1 allows (the count is still above the rows held) |
+| the node starts again | its rows are read once more; the lines stay only if it gives them again |
+| this computer was removed (section 151) | nothing asked, `denied_own` null |
+| the engine's clock is far behind the row's time | the row is within 7 days: its line shows |
+| a paired computer's tickets were denied | not told here: the node gives this computer's own rows alone (3b.13d) |
+
+### 171.7 Tests (written, not run)
+The selftest's line "171: ..." (rows into reasons, a number as `other`; the newest of a reason; 7 days; no id in
+what is kept; not on, an older node, a cut answer; when the line is asked). `test_credits.py` **CRD52** (the
+stand-in node's rows: `denied_own` by reason, the newest first, an old row left out; the line asked once after a
+start, again at the event `denied`, again when the count passes the rows; no id in the answer or the log), **CRD53**
+(a node with no such line: asked once; a cut answer: null, then the rows). `test_credits_ui.py` **MW110** (the three
+lines in both languages, with and without the line of a balance below zero). `test_words.py` **WD10**.
+
+## 172. The node's newer words and the engine's readers (round P151; mt-node v9.8za to v9.8zc; engine 0.1.107)
+
+Each reader of a line that rounds 977, 980 and 982 lengthened was read again, one by one:
+
+| The node's new word | The engine's reader | Outcome |
+|---|---|---|
+| the WORK line's ` answers9=1 root2= params= denied= denied-own=`, ` answers10=1 meta2= pages=`, ` fwd-large=1 large-back= large-out= large-in= large-whole=` | `crn_denied_own`: words read by name | sound; the selftest now holds the three groups together and in either order |
+| `dir pay evidence`'s `EVID ...` line | none: the engine never asks it (165.3) | nothing to read |
+| the pay events `params`, `denied`, `evidence` | `crn_event`: an event is one JSON object, read by its `what`; other keys (`n`, `epoch`, `answered`, `refused`) are not read | sound; `denied` now also asks 171's line |
+| `dir status`'s `DIRV6 ...` line | none in a running program: the engine never asks `dir status` (149.6's reader is the selftest's alone and reads the `DIR ` line by its fields' names) | sound |
+| a relay's status ending ` bucket=half-q` | none: the engine asks no relay's status | nothing to read |
+| the history's `E` lines with fields after `id=` | `crn_hist`: words read by name | sound; 170 |
+| `dial`'s answer | `dial_answer` took everything after `ok ` as the address: **a whole tail** | MENDED: the first word after `ok ` is the address; a later word of a later node is passed over |
+| `dir pay counts`, `counts EPOCH`, `status`, `sends`, `confirming`, `penalties` | by name; unchanged by these rounds | sound |
+
+No approved place shows such lines (Help's diagnostics file holds the engine's own log, not a node's status), so
+each of these words is read and dropped: none is kept and none is shown.
+
+## 173. Round P151: named
+- **The release profile is not changed here** (the release tools are the last round). What a node's row would need
+  for each of this round's parts to do anything: the quoted dial and `dir holders`: no option (v9.8zc, with the
+  `--dir`, `--dir-cards` and `--keys` a release already gives); `dir pay seeded`: `--pay-kinds` (with a signers file
+  that checks, `--dir` and a device key; on the holder's side `--pay-work` too, or it keeps no count); the history's
+  words: none at the node (the ledger's rules turn its pool on); `dir pay denied own`: `--pay-work` with
+  `--pay-answers9` or `--pay-answers10`.
+- **The node lines still missing:** a word for the common part and the head's part in `dir pay seeded` (169.3);
+  10.17.3's look, `dir holders MODELHEX FIRST LAST`, for a model nothing here wants (161.7's first point stays open);
+  a holder's row for a card with no file (`card=-` cannot be dialed).
+- **The owner's:** `exam=` (170.3); 171.4's three lines and their 7 days; 170.2's two lines under a repayment.

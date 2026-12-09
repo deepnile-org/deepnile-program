@@ -42,7 +42,8 @@ struct NeedsYes { uint64_t mb; string why; };   // 6c: a holder could send the r
 
 struct Range { uint64_t off = 0, len = 0; };
 struct Src { string url; std::vector<Range> ranges; std::set<string> allow; bool peer = false; bool no_range = false; string validator;
-             string dial_host; };                // section 161 (P149): the loopback address this download's own dial returned for a holder, "" for a manifest's source
+             string dial_host;                   // section 161 (P149): the loopback address this download's own dial returned for a holder, "" for a manifest's source
+             string device; };                   // section 169 (P151): a dialed holder's device key (64 hex) when its card or its row said it, "" else
 struct Entry { string path, sha; uint64_t size = 0, chunk = 0; std::vector<string> chunks; std::vector<Src> sources; };
 struct Manifest { string version; std::vector<Entry> files; };
 struct Opts {
@@ -54,6 +55,7 @@ struct Opts {
     std::function<void(uint64_t done, uint64_t size, bool peer)> progress;   // after each verified chunk, and at a resume
     std::function<void(const string&)> say = [](const string& s) { fputs((s + "\n").c_str(), stdout); fflush(stdout); };
     std::function<std::vector<Src>(const string& sha)> holders;   // section 161 (P149): asked once a file, after every source of the manifest was left: the holders a dial reached
+    std::function<void(const Src& from, uint64_t bytes)> piece;   // section 169 (P151): a chunk from a dialed holder just passed its hash (SD-I1). The caller must not wait in it (SD-I2)
 };
 
 // ---------------------------------------------------------------- small helpers
@@ -346,6 +348,7 @@ inline Path fetch_entry(const Entry& e, const Opts& o, uint64_t& asked, bool ver
                         if (!was.empty() && !src.validator.empty() && src.validator != was) o.say("NOTE " + e.path + ": the source changed since the last run (its validator); verified chunks stay");
                         if (!src.validator.empty()) st.set("validator", src.validator);
                         if (sha_hex(b) != e.chunks[i]) throw IOErr{fmt("chunk %zu: its hash is not the release's", i)};
+                        if (o.piece && src.peer && !src.dial_host.empty()) o.piece(src, b.size());   // section 169 (P151)
                         keep(i, b); fails = 0;
                     } else {                     // the whole body from the start, the bytes before this chunk skipped
                         Req q;
@@ -358,6 +361,7 @@ inline Path fetch_entry(const Entry& e, const Opts& o, uint64_t& asked, bool ver
                             size_t k = q.read(&b[0], b.size()); asked += k;
                             if (k != lens[j]) throw IOErr{"the body ended early"};
                             if (sha_hex(b) != e.chunks[j]) throw IOErr{fmt("chunk %zu: its hash is not the release's", j)};
+                            if (o.piece && src.peer && !src.dial_host.empty()) o.piece(src, b.size());   // section 169 (P151)
                             keep(j, b); fails = 0;
                         }
                     }

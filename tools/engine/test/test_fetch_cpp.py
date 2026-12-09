@@ -282,6 +282,17 @@ try:
         check("DF19", rc_a != 0 and rc_b != 0 and "PEER" not in out_a and rc_c == 0 and "PEER" in out_c and os.path.exists(f19) and open(f19, "rb").read() == file8 and S["served"] == 0,
               "no holder given: exit %d; a holder and no yes: exit %d; a holder and the yes: exit %d, the store's file the same bytes %s, nothing from the suite's own server %s"
               % (rc_a, rc_b, rc_c, os.path.exists(f19) and open(f19, "rb").read() == file8, S["served"] == 0))
+        # program-spec 169 (P151; written, not run): each chunk that came from a dialed holder and passed its hash is said
+        # once (dnfetch's PIECE line, the engine's `piece` hook); their bytes are the file's; a file that came from the
+        # publisher says none (SD-I1)
+        st20, in20 = os.path.join(T, "store20"), os.path.join(T, "inst20"); reset()
+        rc20, out20 = fetch(mp19, st20, in20, args=["--peer-host", "127.0.0.1:%d" % sport, "--peer-dialed", "127.0.0.1", "--yes-mb", "4"])
+        pieces = [int(x.split(" ")[1]) for x in out20.splitlines() if x.startswith("PIECE ")]
+        st20b, in20b = os.path.join(T, "store20b"), os.path.join(T, "inst20b"); reset()
+        rc20b, out20b = fetch(m8, st20b, in20b)
+        check("DF20", rc20 == 0 and len(pieces) >= 1 and sum(pieces) == len(file8) and rc20b == 0 and "PIECE " not in out20b,
+              "from a dialed holder: exit %d, %d piece(s) said, their bytes %d of the file's %d; from the publisher: exit %d, a piece said %s"
+              % (rc20, len(pieces), sum(pieces), len(file8), rc20b, "PIECE " in out20b))
     finally:
         sp.kill(); sp.wait()
 finally:

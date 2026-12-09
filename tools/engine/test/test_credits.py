@@ -1706,5 +1706,132 @@ def crd49():
 
 TESTS.update({"CRD42": crd42, "CRD43": crd43, "CRD44": crd44, "CRD45": crd45, "CRD46": crd46, "CRD47": crd47, "CRD48": crd48, "CRD49": crd49})
 
+
+# round P151 (docs/program-spec.md 170, 171): written, not run
+def zc_history():
+    """mt-node v9.8zc's fields after id= (fake_node.py's "tails10"): a day of one kind of work, a day of two, a
+    repayment that left a balance below zero, one that left none, one that left under a thousandth; a day given back
+    after a second look"""
+    return [{"kind": "lab", "time": D0 - 9 * DAY, "amount": 60000000},
+            {"kind": "repaid", "time": D0 - 7 * DAY + 100, "amount": 1000000, "debt": 999},
+            {"kind": "repaid", "time": D0 - 6 * DAY + 100, "amount": 1000000, "debt": 0},
+            {"kind": "repaid", "time": D0 - 5 * DAY + 100, "amount": 2000000, "debt": 2500999},
+            {"kind": "pool-work", "time": D0 - 4 * DAY + 100, "amount": 1000000, "until": E0 + 5, "of": "relay"},
+            {"kind": "pool-work", "time": D0 - 4 * DAY + 200, "amount": 1000000, "until": E0 + 5, "of": "directory"},
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 100, "amount": 1500000, "until": E0 + 5, "of": "seeding", "worth": 1777777},
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 200, "amount": 2500999, "until": E0 + 6, "of": "seeding", "worth": 2888888},
+            {"kind": "pool-back", "time": D0 - 2 * DAY + 100, "amount": 700400, "exam": "decoy", "m": 3},
+            {"kind": "pool-back", "time": D0 - 2 * DAY + 200, "amount": 700700, "exam": "idle", "m": 2}]
+
+
+def crd50():
+    """170 (HK-I1, HK-I2): a day's total for one kind of other work says which (`of`), a day of two kinds says none; a
+    repayment says what was left below zero in thousandths, 0 when none, nothing under a thousandth; a row holds
+    nothing else of the entry"""
+    e, c, ok_up = node_home(w=True, x=True, words10=True, tails10=True, history=zc_history())
+    try:
+        there(c)
+        h = page(c, 20)
+        items = (h.get("r") or {}).get("items") or []
+        got = [(x.get("kind"), x.get("credits"), x.get("of"), x.get("left")) for x in items]
+        want = [("refund", 1401, None, None), ("helped", 4000, "files", None), ("helped", 2000, None, None), ("madeup", 2000, None, 2500), ("madeup", 1000, None, 0), ("madeup", 1000, None, None),
+                ("test", 60000, None, None)]
+        closed = all(set(x) <= {"t", "kind", "credits", "state", "until", "of", "left"} for x in items)
+        report("CRD50", bool(ok_up and got == want and closed), f"{got} (expected {want}); a row's fields closed {closed} (170)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd51():
+    """170.3 (HK-I1): exam=, a channel, a day of work, a worth and the node's own words of the kinds reach neither an
+    answer nor the log; a node that says no such fields gives the rows as before (CRD48's)"""
+    e, c, ok_up = node_home(w=True, x=True, words10=True, tails10=True, history=zc_history())
+    try:
+        there(c)
+        h = page(c, 20)
+        text = json.dumps(h) + json.dumps(get(c)) + e.log()
+        hidden = not any(x in text for x in ("decoy", "idle", "exam", "c" * 32, "1777777", "2888888", "seeding", "relay", "directory", "wepoch", "pool"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up2 = node_home(w=True, x=True, words10=True, history=l10_history())
+    try:
+        there(c)
+        items = (page(c, 20).get("r") or {}).get("items") or []
+        bare = all("of" not in x and "left" not in x for x in items) and [x.get("kind") for x in items] == ["refund", "helped", "madeup", "test"]
+        c.close()
+    finally:
+        e.close()
+    report("CRD51", bool(ok_up and ok_up2 and hidden and bare), f"none of the entry's other fields in an answer or the log {hidden}; a node that says none of them: the rows as before {bare} (170.3)")
+
+
+def denied_rows(*rows):
+    return [{"why": w, "time": t, "id": "%032x" % (0xd0 + i)} for i, (w, t) in enumerate(rows)]   # test ids, no ticket's
+
+
+def crd52():
+    """171 (DO-I1, DO-I3): the node's own denied tickets as `denied_own`: a reason once with its newest time, the newest
+    first, the rows older than 7 days left out, a number as `other`; no id, limit or day in an answer or the log; asked
+    once after a start, again at the event `denied`, again when the WORK line counts more than the rows held"""
+    now = int(time.time())
+    rows = denied_rows(("debt", now - 9 * DAY), ("debt", now - 3 * DAY), ("removed", now - 2 * DAY), ("debt", now - DAY), ("7", now - 3600))
+    e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK, debt=1000000, denied_own=5, denied_rows=rows)
+    try:
+        there(c)
+        g = read(c, lambda r: isinstance(r.get("denied_own"), list))
+        got = [(x.get("why"), x.get("t")) for x in g.get("denied_own") or []]
+        want = [("other", now - 3600), ("debt", now - DAY), ("removed", now - 2 * DAY)]
+        closed = all(set(x) == {"why", "t"} for x in g.get("denied_own") or [])
+        c.call("credits.watch")
+        wait_for(lambda: False, 2.0)
+        n1 = len(pay_lines(e, "denied own"))
+        pay_script(e, say_once="denied")
+        get(c)
+        n2 = wait_for(lambda: len(pay_lines(e, "denied own")) == n1 + 1, 10)
+        pay_script(e, denied_own=6, denied_rows=rows + denied_rows(("removed", now - 60)), say_once="work")
+        get(c)
+        g3 = read(c, lambda r: (r.get("denied_own") or [{}])[0].get("why") == "removed")
+        n3 = len(pay_lines(e, "denied own"))
+        text = json.dumps(g) + json.dumps(g3) + e.log()
+        quiet = not any(x in text for x in ("%032x" % 0xd0, "%032x" % 0xd4, "5000000", "20431", "20430", "DENIEDOWN", "ticket"))
+        ok = ok_up and got == want and closed and n1 == 1 and bool(n2) and n3 == n1 + 2 and (g3.get("denied_own") or [{}])[0].get("t") == now - 60 and quiet
+        report("CRD52", bool(ok), f"{got} (expected {want}); fields closed {closed}; asked {n1} time(s) after the start, once more at the event {bool(n2)}, once more above the rows held ({n3} in all); "
+               f"no id, limit or day in an answer or the log {quiet} (171)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd53():
+    """171.2 (DO-I2, DO-I4): a node with no such line, and one whose options are off, are asked once and not again until
+    they start again: `denied_own` stays null and the rest of the reading is as before; a node whose WORK line does not
+    count them is never asked; a removed computer is never asked"""
+    out = []
+    for name, sc, want_n in (("a node before the line", {"denied_own": 2}, 1), ("the options off", {"denied_own": 2, "zc": True}, 1), ("a WORK line with no count", {"denied_rows": denied_rows(("debt", 1))}, 0),
+                             ("a removed computer", {"denied_own": 2, "denied_rows": denied_rows(("debt", 1)), "removed": True}, 0)):
+        e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK, debt=1000000, **sc)
+        try:
+            there(c)
+            g = read(c, lambda r: isinstance(r.get("work"), list) or r.get("removed"))
+            c.call("credits.watch")
+            pay_script(e, say_once="denied")
+            get(c)
+            wait_for(lambda: False, 2.5)
+            pay_script(e, say_once="work")
+            get(c)
+            wait_for(lambda: False, 2.5)
+            g = get(c)
+            n = len(pay_lines(e, "denied own"))
+            out.append((name, ok_up and n == want_n and g.get("denied_own", "absent") is None and (sc.get("removed") or g.get("debt") == 1000), f"asked {n} time(s) (expected {want_n}), denied_own {g.get('denied_own', 'absent')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("CRD53", not bad, f"{len(out)} nodes: {bad or 'each asked as expected, denied_own null, the reading as before'} (171.2)")
+
+
+TESTS.update({"CRD50": crd50, "CRD51": crd51, "CRD52": crd52, "CRD53": crd53})
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))
