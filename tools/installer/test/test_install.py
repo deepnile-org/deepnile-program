@@ -3,8 +3,8 @@
 upgrade, and a newer one never replaced by an older; IN16-IN18 the network's programs carried after the set's check
 (program-spec 89); IN19-IN24 the release's signed metadata and its root chain carried beside the engine, read only
 (program-spec 97.2, -Metadata); IN25 the card's set's names removed with the program, kept by an upgrade (program-spec
-97.5). Every install here is "DeepNile Test" (its own upgrade code,
-folder, sign-in entry, list entry and shortcut folders), made by the test and removed by it, never left behind.
+97.5); IN26 the invite link's scheme written and removed (program-spec 137.4). Every install here is "DeepNile Test" (its own upgrade code,
+folder, sign-in entry, list entry, shortcut folders and address scheme), made by the test and removed by it, never left behind.
 
     python tools/installer/test/test_install.py [IN9 ...]
 """
@@ -1054,8 +1054,98 @@ def in25():
         shutil.rmtree(data, ignore_errors=True)
 
 
+# ---- program-spec 137.4 (round P142; the MSI's rows of P139): the invite link's scheme, registered for this user alone
+SCHEME = "deepnile-test"   # the suite's own product's (build.ps1 -Test): a test install never takes the real `deepnile`
+CLASSES = "Software\\Classes\\"
+
+
+def scheme_rows(scheme):
+    """what HKCU\\Software\\Classes\\<scheme> holds, as Windows reads a scheme: None when the key is not there; else its
+    default value, `URL Protocol` (its value and its type, or None when the name is not there), DefaultIcon's default
+    and shell\\open\\command's default"""
+    def val(sub, name):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLASSES + scheme + sub) as k:
+                return winreg.QueryValueEx(k, name)
+        except OSError:
+            return None
+    try:
+        winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLASSES + scheme).Close()
+    except OSError:
+        return None
+    one = lambda sub, name: (val(sub, name) or (None,))[0]   # noqa: E731
+    return {"name": one("", ""), "protocol": val("", "URL Protocol"), "icon": one("\\DefaultIcon", ""), "command": one("\\shell\\open\\command", "")}
+
+
+def scheme_tree(scheme):
+    """every key and value under HKCU\\Software\\Classes\\<scheme>, to see that an install of the suite's left another
+    scheme's as it was (the real one's, when a real DeepNile is installed on the computer the suite runs on)"""
+    out = {}
+
+    def walk(path):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                subs, values, i = [], [], 0
+                while True:
+                    try:
+                        values.append(winreg.EnumValue(k, i))
+                    except OSError:
+                        break
+                    i += 1
+                i = 0
+                while True:
+                    try:
+                        subs.append(winreg.EnumKey(k, i))
+                    except OSError:
+                        break
+                    i += 1
+        except OSError:
+            return
+        out[path] = sorted((n, str(v), t) for n, v, t in values)
+        for s in subs:
+            walk(path + "\\" + s)
+    walk(CLASSES + scheme)
+    return out
+
+
+def in26():
+    """137.4: the install writes the scheme of an invite link under HKCU\\Software\\Classes for this user alone: the
+    key's default value `URL:<the product's name>`, the value `URL Protocol` (there, and an empty text: 137.8's fifth
+    named point, seen here on a real install), DefaultIcon naming the frame, and shell\\open\\command exactly
+    `"<folder>\\dn-shell.exe" --link "%1"` (the two words a link start takes, LK-I7); the removal takes the whole key
+    away with the shortcuts' component. The suite's product registers its own scheme, `deepnile-test`: the real
+    `deepnile` key of this computer is the same before the install, after it and after the removal (not there, or a
+    real DeepNile's own, untouched). Nothing is pressed here: the frame drops a `deepnile-test:` address as `scheme`
+    (137.4), so the registration is what this case checks, not the link"""
+    remove_all()
+    real0 = scheme_tree("deepnile")
+    before = scheme_rows(SCHEME)
+    p = build("0.1.0")
+    try:
+        code, _ = msiexec("/i", p)
+        rows = scheme_rows(SCHEME) or {}
+        real1 = scheme_tree("deepnile")
+        exe = os.path.join(DIR, "dn-shell.exe")
+        proto = rows.get("protocol")
+        want = {"name": "URL:" + NAME, "icon": '"%s",0' % exe, "command": '"%s" --link "%%1"' % exe}
+        written = all(rows.get(k) == v for k, v in want.items()) and proto is not None and proto[0] == "" and proto[1] == winreg.REG_SZ
+        there = os.path.isfile(exe)
+        code2 = msiexec("/x", products()[0])[0] if products() else -1
+        after = scheme_rows(SCHEME)
+        left = scheme_tree(SCHEME)
+        real2 = scheme_tree("deepnile")
+        same = real0 == real1 == real2
+        ok = before is None and code == 0 and there and written and code2 == 0 and after is None and not left and same
+        report("IN26", ok, f"before the install the suite's scheme {'not there' if before is None else before}; msiexec {code}: HKCU\\{CLASSES}{SCHEME} holds the name {rows.get('name')!r}, "
+               f"URL Protocol {'not there' if proto is None else 'there, %r of type %d' % (proto[0], proto[1])}, the icon {rows.get('icon') == want['icon']}, the command {rows.get('command')!r} "
+               f"(as 137.4 writes it {rows.get('command') == want['command']}; the frame it names is there {there}); the removal {code2}: the key {'gone' if after is None and not left else sorted(left)}; "
+               f"the real scheme's key ({'not on this computer' if not real0 else '%d keys of another install' % len(real0)}) the same through the install and the removal {same}")
+    finally:
+        remove_all()
+
+
 TESTS = {"IN9": in9, "IN1": in1, "IN6": in6, "IN8": in8, "IN2": in2, "IN10": in10, "IN11": in11, "IN12": in12, "IN13": in13, "IN14": in14, "IN15": in15, "IN16": in16, "IN17": in17, "IN18": in18,
-         "IN19": in19, "IN20": in20, "IN21": in21, "IN22": in22, "IN23": in23, "IN24": in24, "IN25": in25}
+         "IN19": in19, "IN20": in20, "IN21": in21, "IN22": in22, "IN23": in23, "IN24": in24, "IN25": in25, "IN26": in26}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

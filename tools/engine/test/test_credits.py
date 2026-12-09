@@ -282,7 +282,7 @@ def crd7():
         w = c.call("credits.watch")
         d = c.call("credits.send", {"to": PEER2, "credits": 12345}).get("r") or {}
         shape = (sorted(d) == ["credits", "draft", "left", "life_s", "to"] and d.get("to") == PEER2 and d.get("credits") == 12345 and d.get("left") == 41976
-                 and len(d.get("draft") or "") == 16 and abs(d.get("life_s", 0) - 60 * e.scale) < 0.01)
+                 and len(d.get("draft") or "") == 16 and abs(d.get("life_s", 0) - 300 * e.scale) < 0.01)
         nothing = not asked(e) and get(c).get("confirmed") == 54321
         s = c.call("credits.send", {"draft": d.get("draft")}).get("r") or {}
         item = s.get("item") or {}
@@ -292,7 +292,7 @@ def crd7():
         first = ((hist(c).get("r") or {}).get("items") or [{}])[0]
         ok = (ok_up and w.get("ok") and shape and nothing and sent and asked(e) == [{"to": PEER2, "credits": 12345}] and bool(ev) and ev.get("d") == {"what": "changed"}
               and after.get("confirmed") == 41976 and first == item)
-        report("CRD7", ok, f"the draft's five fields, left 41976, a life of 60 s on the test's clock {shape}; nothing at the source and the figure unmoved before Send {nothing}; sent: the row {sent}, the source's one "
+        report("CRD7", ok, f"the draft's five fields, left 41976, a life of 300 s on the test's clock {shape}; nothing at the source and the figure unmoved before Send {nothing}; sent: the row {sent}, the source's one "
                f"line {asked(e) == [{'to': PEER2, 'credits': 12345}]}, the event {ev.get('d') if ev else None}, the confirmed figure {after.get('confirmed')}, the history's first row the same row {first == item} (CRD-I4)")
         c.close()
     finally:

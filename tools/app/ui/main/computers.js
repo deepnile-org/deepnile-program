@@ -75,22 +75,31 @@
   function partsWords(d) {
     return (d.parts || []).filter(function (p) { return p.held; }).map(function (p) { return plain("dv.holds", { n: p.held, p: p.of, m: modelName(p.model) }); });
   }
+  /* P142 (132.9): which computers are not on the newest recovery words, by what each one's own program last said
+     (the engine's `words`: old, new, same, or nothing when that computer did not say). On another computer's row:
+     it is behind this one. On this computer's row: another one is ahead of it. */
+  function wordsLine(d) {
+    if (d.state === "removed") return "";
+    if (d.state === "here") return ((S.list && S.list.devices) || []).some(function (x) { return x.words === "new" && x.state !== "removed"; }) ? t("dv.w.here") : "";
+    return d.words === "old" ? t("dv.w.old") : "";
+  }
   function row(d, home) {
     var id = esc(d.id), gone = d.state === "removed";
     if (S.ask === d.id && !gone) {
       return '<div class="dv-row dv-asks" data-id="' + id + '"><div class="dn-warn" role="group" aria-label="' + esc(plain("dv.rmt", { name: label(d) })) + '"><p>' + fill("dv.rmsure", { name: name(label(d)) }) + "</p>" +
-        (S.fail === d.id ? '<p class="m-bad" role="alert">' + esc(t("dv.fail")) + "</p>" : "") +
+        (S.fail === d.id ? '<p class="m-bad" role="alert">' + esc(t(S.failKey || "dv.fail")) + "</p>" : "") +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-act="keep" data-f="keep"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.rmno")) +
         '</button><button type="button" class="dn-btn dn-removes dn-small" data-act="remove" data-f="remove"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.rmyes")) + "</button></div></div></div>";
     }
-    var words = [label(d), stateWords(d)].concat(d.home ? [t("dv.home")] : [], d.system ? [d.system] : [], gone ? [] : partsWords(d));
+    var wl = wordsLine(d);
+    var words = [label(d), stateWords(d)].concat(d.home ? [t("dv.home")] : [], d.system ? [d.system] : [], gone ? [] : partsWords(d), wl ? [wl] : []);
     var h = '<div class="dv-row' + (on(d) ? "" : " is-off") + (gone ? " is-gone" : "") + '" data-id="' + id + '" role="group" aria-label="' + esc(words.join(". ")) + '">';
     h += '<dn-icon name="computer"></dn-icon><div class="dv-body">';
     if (S.edit === d.id) {
       h += '<form class="dv-edit"><input class="dn-field" data-f="name" maxlength="64" spellcheck="false" autocomplete="off" aria-label="' + esc(t("dv.name")) + '" value="' + esc(d.name || "") + '">' +
         '<button type="submit" class="dn-btn dn-main dn-small" data-act="save" data-f="save"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.save")) +
         '</button><button type="button" class="dn-btn dn-quiet dn-small" data-act="leave" data-f="leave">' + esc(t("dv.cancel")) + "</button></form>" +
-        (S.fail === d.id ? '<p class="m-bad" role="alert">' + esc(t("dv.fail")) + "</p>" : "");
+        (S.fail === d.id ? '<p class="m-bad" role="alert">' + esc(t(S.failKey || "dv.fail")) + "</p>" : "");
     } else {
       h += '<div class="dv-who"><b>' + name(label(d)) + "</b>" +
         (home && !gone ? '<button type="button" class="dn-btn dn-quiet dn-round dv-pen" data-act="edit" data-f="edit" aria-label="' + esc(plain("dv.rename", { name: label(d) })) + '" title="' + esc(t("dv.renamet")) + '"><dn-icon name="edit"></dn-icon></button>' : "") +
@@ -98,12 +107,15 @@
     }
     h += '<div class="dv-state"><i class="dn-dot' + (on(d) ? "" : " dn-not") + '"></i><span>' + esc(stateWords(d)) + "</span>" + (d.system && !gone ? '<span class="dv-sys">' + bdi(d.system) + "</span>" : "") + "</div>";
     if (!gone) partsWords(d).forEach(function (w, i) { var p = d.parts.filter(function (x) { return x.held; })[i]; h += '<small class="dv-holds">' + fill("dv.holds", { n: bdi(p.held), p: bdi(p.of), m: bdi(modelName(p.model)) }) + "</small>"; });
+    if (wl) h += '<small class="dv-holds dv-words">' + esc(wl) + "</small>";
     h += "</div>";
     if (home && d.state !== "here" && !gone && S.edit !== d.id) h += '<span class="dn-ctl"><button type="button" class="dn-btn dn-quiet dn-small" data-act="ask" data-f="ask">' + esc(t("dv.rm")) + "</button></span>";
     return h + "</div>";
   }
 
   function say(w) { if (live) { live.textContent = ""; setTimeout(function () { live.textContent = w; }, 30); } }
+  /* P142: the node no longer holds that computer (the engine's not_found): said as that, not as a fault */
+  function failKey(m) { return m && m.err && m.err.code === "not_found" ? "dv.f.gone" : "dv.fail"; }
   function find(id) { return ((S.list && S.list.devices) || []).filter(function (d) { return d.id === id; })[0]; }
   function act(id, a, el) {
     var d = find(id); if (!d) return;
@@ -116,7 +128,7 @@
       DNE.call("device.rename", { id: id, name: v }).then(function (m) {
         S.busy = false;
         if (m.ok) { S.edit = null; d.name = v; say(plain("dv.sr.named", { name: v })); draw({ id: id, f: "edit" }); }
-        else { S.fail = id; draw({ id: id, f: "name" }); }
+        else { S.fail = id; S.failKey = failKey(m); draw({ id: id, f: "name" }); }
       });
     }
     else if (a === "ask") { S.ask = id; S.edit = null; S.fail = null; draw({ id: id, f: "keep" }); }   /* "Keep it" has the focus: the safe one (F39's order) */
@@ -126,7 +138,7 @@
       DNE.call("device.remove", { id: id }).then(function (m) {
         S.busy = false;
         if (m.ok) { S.ask = null; d.state = "removed"; d.told = false; say(plain("dv.sr.removed", { name: label(d) })); draw({ top: true }); }
-        else { S.fail = id; draw({ id: id, f: "keep" }); }
+        else { S.fail = id; S.failKey = failKey(m); draw({ id: id, f: "keep" }); }
       });
     }
   }

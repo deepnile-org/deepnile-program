@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.97";
-static const char* ROUND = "P140";
+static const char* VERSION = "0.1.98";
+static const char* ROUND = "P142";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1465,6 +1465,7 @@ static bool g_node_open_given = false;                  // section 132.1: the {o
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
 static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
+static double rc_made();                                 // recnew.inc: the time of the OWNREC the node holds now, 0 not known (P142: the stat's `rec`)
 static bool g_frs_want = false;                         // section 133 (P135): the node's list of friends asked again (friends.inc)
 static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
 static void frs_event(const J& e);                      // friends.inc: a `pake` event of the friend's run
@@ -1838,6 +1839,49 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 #include "link.h"       // the friend's invite link, its one reader (section 137, P139)
 #include "friends.inc"  // Friends: the list, the invite, an ending (section 133, P135)
 #include "recnew.inc"   // new recovery words with other computers, the two days (section 135, P137)
+// P142: the pure readers of the real node's words, each with a line the node really says (directory-spec 3b.9 to 3b.11,
+// "as built"); nullptr when every case holds, else the first that does not
+static const char* p142_selftest_fail() {
+    if (string(devs_refusal("bad: this node runs without --owner-key")) != "not_home" || string(devs_refusal("bad: the owner's computer cannot remove itself")) != "self"
+        || string(devs_refusal("bad: not one of this owner's computers")) != "gone" || string(devs_refusal("bad: a removed computer is not renamed")) != "gone"
+        || string(devs_refusal("bad: NAME (64 bytes at most) and SYSTEM (32) percent-encoded UTF-8, no control byte, - for empty")) != "name"
+        || string(devs_refusal("bad: the record was not made")) != "node" || string(devs_refusal("")) != "node") return "a rename's or a removal's refusal";
+    if (string(frs_refusal("busy friend")) != "busy" || string(frs_refusal("err friend sign needs --owner-key (the owner's home device)")) != "not_home"
+        || string(frs_refusal("err the code is nine digits")) != "code" || string(frs_refusal("err friend sign needs --dir and --device-key")) != "node" || string(frs_refusal("")) != "node") return "a friend's code's refusal";
+    if (string(frs_line_refusal("err not the home")) != "not_home" || string(frs_line_refusal("err no such friend")) != "gone"
+        || string(frs_line_refusal("err NAME: 64 bytes at most, percent-encoded UTF-8, no control byte, - for none")) != "name" || string(frs_line_refusal("err the ending was not made")) != "node") return "a friend's name's or ending's refusal";
+    if (frs_why("5 wrong tries") != "tries" || frs_why("expired") != "timeout" || frs_why("your own code") != "own" || frs_why("old owner") != "own" || frs_why("clocks apart") != "clock"
+        || frs_why("too many friends") != "full" || frs_why("wrong code") != "code" || frs_why("not found") != "code" || frs_why("no answer") != "no_answer" || frs_why("bad offer") != "no_answer"
+        || frs_why("no link pairing") != "no_answer" || frs_why("something new") != "other") return "a friend's run's failure word";
+    if (rc_refusal("err recnew: one waits") != "change" || rc_refusal("err recnew: not the home") != "not_home" || rc_refusal("err recnew: not newer than the record held") != "clock"
+        || rc_refusal("err recnew: this owner key was replaced") != "replaced" || rc_refusal("err recnew: the signature does not check") != "refused" || rc_refusal("err recnew: not taken") != "refused"
+        || rc_refusal("err recno: none waits") != "none" || rc_refusal("err recno: this computer was removed") != "removed" || rc_refusal("err recno: not made") != "refused"
+        || rc_refusal("bad: dir want|drop") != "node" || rc_refusal("") != "node") return "new words' or a stop's refusal";
+    {
+        const RcState keep = g_rc; const string rec(282, 'a');
+        bool q = rc_take("REC state=waiting left=0 mine=1 hash=0123456789abcdef due=1 hear=3540\nOWNREC " + rec + "\nok\n") && g_rc.due && g_rc.hear == 3540 && rc_change().str("state") == "checking" && rc_change().num("left_s", -1) == 0;
+        bool p = rc_take("REC state=waiting left=90000 mine=0 hash=0123456789abcdef\nOWNREC " + rec + "\nok\n") && !g_rc.due && rc_change().str("state") == "waiting" && !rc_change().flag("mine", true);
+        bool w0 = rc_take("REC state=waiting left=0 mine=0 hash=0123456789abcdef due=0 hear=0\nok\n") && rc_change().str("state") == "checking" && !rc_change().get("hear_s")->is_num();   // the engine's own count at 0: never "in 0 minutes"
+        bool n0 = rc_take("REC state=none\nOWNREC " + rec + "\nok\n") && !rc_change().is_obj() && rc_take("REC state=none\nok\n") && !rc_take("REC state=waiting mine=1\nok\n") && !rc_take("bad: dir owner\n");
+        g_rc = keep;
+        if (!q || !p || !w0 || !n0) return !q ? "recstat due=1" : !p ? "recstat of v9.8p" : !w0 ? "recstat left=0" : "recstat none, or a line of another form";
+    }
+    {
+        const string a = "{\"v\":1,\"parts\":[],\"rec\":1765300000}", b = "{\"v\":1,\"parts\":[]}", c2 = "{\"v\":1,\"parts\":[],\"rec\":\"x\"}";
+        auto hx = [](const string& s) { return hex((const unsigned char*)s.data(), s.size()); };
+        if (devs_stat_rec(hx(a)) != 1765300000.0 || devs_stat_rec(hx(b)) != -1 || devs_stat_rec(hx(c2)) != -1 || devs_stat_rec("-") != -1 || !devs_parts(hx(a)).is_arr()) return "a stat's rec";
+    }
+    {   // the list: a node that names no computer as this one has not told the list yet (its `ok 0` before an owner is there)
+        const std::vector<Dev> keep = g_devs; const bool k1 = g_devs_known, k2 = g_devs_removed;
+        const string me = "DEVICE " + string(64, '1') + " seq=3 since=1765000000 home=1 self=1 revoked=0 gone=0 up=1 seen=0 name=PC system=Windows%2011 stat=-\n";
+        const string him = "DEVICE " + string(64, '2') + " seq=1 since=1765000100 home=0 self=0 revoked=0 gone=0 up=0 seen=-1 name=- system=- stat=-\n";
+        bool none = !devs_take("ok 0\n"), other = !devs_take(him + "ok 1\n"), both = devs_take(me + him + "ok 2\n") && g_devs.size() == 2 && g_devs[0].self && g_devs[0].system == "Windows 11" && g_devs[1].seen == -1 && g_devs[1].name.empty();
+        bool gone = devs_take("REVOKED from=1765200000\n" + him + "ok 1\n") && g_devs_removed;
+        g_devs = keep; g_devs_known = k1; g_devs_removed = k2;
+        if (!none || !other || !both || !gone) return "the list of computers";
+    }
+    return nullptr;
+}
 #include "credits.inc"  // Credits: the four ops against a stand-in source that only a test has (section 138, P140)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
@@ -2255,9 +2299,11 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (op == "id.recovery.renew") {                   // section 38: new words, held until they are confirmed
         if (!owner_exists()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return; }
         if (g_renew_held || g_rec_state == "unconfirmed") { c->error(id, "busy", "err.busy"); return; }
-        if (rc_change().is_obj() || !rc_kept().empty()) { J d = J::obj(); d.set("why", "change"); c->error(id, "busy", "err.busy", d); return; }   // section 135: one waits
         const J* ws = a.get("words");
         bool lost = a.flag("lost", false);   // section 135: without the current words
+        // section 135: one waits. P142: the owner who has his current words may still make new ones with them (the waiting
+        // change is stopped first, at the check: recnew.inc's rc_give); without them a second change is refused
+        if ((rc_change().is_obj() || !rc_kept().empty()) && !(ws && !lost && g_rec_state == "confirmed")) { J d = J::obj(); d.set("why", "change"); c->error(id, "busy", "err.busy", d); return; }
         if (lost && (ws || g_rec_state != "confirmed")) { J d = J::obj(); d.set("field", "lost"); c->error(id, "bad_request", "err.bad_request", d); return; }
         if (g_rec_state == "confirmed" && !lost) {
             if (!ws) { J d = J::obj(); d.set("field", "words"); c->error(id, "bad_request", "err.words_needed", d); return; }
@@ -2313,7 +2359,8 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
             string how = rc_give(g, o, g_renew_seed, left);   // section 135: through the node, so every computer takes it
             dnos::wipe(o.sk, sizeof o.sk);
             if (how == "write") { c->error(id, "internal", "err.settings_not_saved"); return; }
-            if (how == "node" || how == "refused") { J d = J::obj(); d.set("why", how); c->error(id, "not_available", "err.not_available", d); return; }   // the new words stay held
+            if (how == "change") { J d = J::obj(); d.set("why", "change"); c->error(id, "busy", "err.busy", d); return; }   // P142: the node holds a change (asked without the words): it is stopped first, or it runs out; the new words stay held
+            if (how != "now" && how != "later") { J d = J::obj(); d.set("why", how); c->error(id, "not_available", "err.not_available", d); return; }   // node, refused, not_home, clock, replaced, removed (recnew.inc's rc_refusal); the new words stay held
             renew_wipe();
             if (how == "now") { g_rec_state = "confirmed"; save_state(false); LOG.line("IDENTITY", "the new recovery words were confirmed: the owner's record names their key now; the old words stopped"); }
             else LOG.line("IDENTITY", "the new recovery words were confirmed; they work after the wait, while every computer of the owner says so (section 135)");
@@ -2539,6 +2586,10 @@ static int selftest() {
     {   // section 138 (P140): the owner's public id and an amount's rule
         const char* cw = cr_selftest_fail();
         check(!cw, cw ? (string("138: credits: ") + cw).c_str() : "138: an owner's id made from a key checks; a changed, swapped or capital character and another length do not; an amount is a whole number of thousandths above zero");
+    }
+    {   // sections 132, 133, 135 (P142): the real node's forms (mt-node v9.8m to v9.8q), read by pure functions
+        const char* pw = p142_selftest_fail();
+        check(!pw, pw ? (string("P142: the real node's forms: ") + pw).c_str() : "P142: the node's refusals of a rename, a removal, a friend's code, a name, an ending, new words and a stop each give the engine's own word; a friend's run's failure words; recstat with due= and hear= is checking, without them (v9.8p) waiting; a stat's rec read");
     }
     {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
         const string w = mtid::tpm_form_selftest();

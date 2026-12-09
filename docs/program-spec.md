@@ -12327,6 +12327,34 @@ here and "Add a computer" gives its code in this place. MW1's list of places gai
   other computers (section 48 plans one).
 - The Mac's and Linux's frames: MW26-MW32 and the pairing screens' cases at the card's new place, with their next run.
 
+### 132.9 As built against the real node (P142, the engine 0.1.98; built, not run)
+The node's lines were read in mt-node's source (v9.8m to v9.8q) and the engine brought to them. What differed from the
+fake node the lists ran against, and what the engine does now:
+- **`ok 0` and a list with no `self=1` line.** A node that has no owner yet answers `dir owner devices` with `ok 0`,
+  and so does one just started. A paired engine no longer takes a list that names no computer as this one (and has no
+  `REVOKED` line) as its owner's list: `known` stays false, the last good list and the friends file stay, and the node
+  is asked again. The friends' list is taken as empty only after the computers' list is known (133.9).
+- **A refusal of `name` or `revoke` begins `bad:`.** Each is turned into the engine's own answer and the node's text is
+  never shown: "this node runs without --owner-key" -> `not_available {why: "not_home"}`; "not one of this owner's
+  computers" and "a removed computer is not renamed" -> `not_found` (and the list is asked again); "the owner's
+  computer cannot remove itself" -> `not_available {why: "self"}`; a name the node will not take -> `bad_request
+  {why: "name"}`; anything else, a line of a later node included -> `not_ready` (F01). The page says "That computer
+  is no longer one of yours." for `not_found`, and its general line for the rest.
+- **Which computers have not taken the newest recovery words.** The node says nothing per computer (135.4). Each
+  engine now adds to its own stat the time of the owner's record its node holds: `{"v":1,"parts":[...],"rec":T}`
+  (`rec` is left out while the record is not known; the stat is sent again at once when the record changes). In
+  `device.list` a row of another computer that is not removed carries `words`: `"old"` (its `rec` is before this
+  computer's), `"new"` (after) or `"same"`; no `words` when either side is not known (a program before 0.1.98, a stat
+  not yet received). The page writes under an `old` row "Has not taken your newest recovery words yet. It will when it
+  is next on.", and under this computer's own row, when any row says `new`, "Another of your computers has newer
+  recovery words than this one. This one takes them when the two are on together." Nothing is written for `same` or
+  for a row that says nothing: no computer is called up to date by a guess.
+  This is the program's word about itself, carried by the stat: a computer whose program is older says nothing, and a
+  stat is as old as that computer's last time on. The node could say it truthfully for every computer with one field
+  per `DEVICE` line taken from the records it already holds (named in 135.4).
+Tests (written, not run): DV12 (the refusals), DV13 (`ok 0`, no `self` line), RN13 (`rec` and `words`). The fake node
+answers a `name` or a `revoke` its script gives no answer for as the real node would.
+
 ### 132.8 Result (8 Dec, results/p134)
 The engine 0.1.92 (`dn-engine-p134b.exe`): test_devices 13 of 13 (DV3b and DV4b counted apart), after two mends of the
 first run (DV1 by its driver; DV10 by the rule: the node was started again when `{open}` had not changed, now only when
@@ -12448,6 +12476,36 @@ The window's suite `tools/app/test/test_friends_ui.py`: **MW33** the menu's seco
 rows and their sentences in both languages; **MW35** the invite: name, code, copy, the friend arriving; **MW36** "I have
 a code": the field, Accept, a failure's words, then success; **MW37** End's card, "Keep it" first; **MW38** a joined
 computer. MW1's list of places gains `friends`.
+
+### 133.9 As built against the real node (P142, the engine 0.1.98; built, not run)
+- **The run's steps.** The node says `showing` (with `tries_left`) on the inviting side, and `looking`, `found`,
+  `pairing`, `signing` on the entering side (with `dropped`), then `done` (with the other owner's key) or `failed`
+  (with `why`). `found` is one more step of "joining"; it was not in the fake node.
+- **Why a run failed** is the node's own English; each is turned into one word of the engine's and never shown:
+  "expired" -> `timeout`; "5 wrong tries" -> `tries`; "your own code" and "old owner" -> `own`; "clocks apart" ->
+  `clock`; "too many friends" -> `full`; "wrong code" and "not found" -> `code`; "no answer", "bad offer" and "no link
+  pairing" -> `no_answer` (new; the page: "The other computer didn't answer. Check that both are online, then try
+  again with a new code."); every other word, one of a later node included -> `other`.
+- **`cancelled`.** A cancel is always this engine's own line and the op that sent it has ended the run already; the
+  node's `failed` "cancelled" that follows is logged and changes nothing (it could otherwise end a new run started in
+  the same moment). A cancel answered `err no pairing runs` is quiet: the run had ended by itself.
+- **`busy friend`.** The node's slot holds one run. When the node says `busy friend` to an invite or an accept while
+  the engine itself holds no run (the node kept one whose end the engine missed), the engine sends `pake cancel friend`
+  and the line once more; a second `busy` is answered `busy {why: "inviting"}`.
+- **The node's refusals.** `err friend sign needs --owner-key` -> `not_available {why: "not_home"}` (the page: 133.3's
+  line for a computer that is not the one that approves new computers); a code the node will not read ->
+  `bad_request {why: "code"}`; anything else -> `not_ready` (F01). `dir friend name|end`: `err not the home` ->
+  `not_available {why: "not_home"}`; `err no such friend` -> `not_found` (and the list is asked again); a name the
+  node will not take -> `bad_request {why: "name"}`; the rest -> `not_ready` (F01).
+- **`confirmed`** among the node's friend events (the other side's computers took the record) asks the list again, as
+  `made`, `ended`, `devices` and `name` do.
+- **An ended friend** stays in the node's list for 30 days as `state=ended` (with `ended=T`, `ndev=0` and no `FDEV`
+  line). The engine reads the line, shows it in no list, counts it in nothing, and refuses a rename or an end of it
+  with `not_found`; its computers leave the friends file at once.
+- **`ok 0`** to `dir friend list` from a node that has no owner yet is not believed until the computers' list is
+  known (132.9): the friends file is not emptied by a node that is still starting.
+Tests (written, not run): FD14 (the failure words, `found`), FD15 (`busy friend`, the refusals), FD16 (an ended
+friend). The fake node's friend slot now holds one run as the real one does.
 
 ### 133.8 The result (8 Dec)
 Against the fake node, with the engine 0.1.93: FD1-FD10 10 of 10 at the first run; MW33-MW38 6 of 6 after one mend
@@ -12614,6 +12672,42 @@ the notice with its warning in every place, Arabic, its stop; **MW41** (a) the o
 made at once, the file names the new key; (b) another computer and an older node: the next version's line, nothing
 changed, no words held.
 
+### 135.6 As built against the real node (P142, the engine 0.1.98; built, not run)
+- **`recstat` always carries the owner's record.** `OWNREC <282 hex>` follows the `REC` line whenever the node knows
+  its owner, with or without a change waiting. The engine reads it at every look; a joined computer rewrites its own
+  copy from it as before, and its time is what 132.9's `rec` says.
+- **A change with the current words while one waits.** The real node refuses any `recnew` while a change waits, a
+  signed one too (`err recnew: one waits`). The decision built: an owner who has the current words may always make
+  new ones. `id.recovery.renew {"words"}` is taken while a change waits (without the words it stays `busy {why:
+  "change"}`); at the check the engine sends `dir owner recno` first (`ok` and `err recno: none waits` both go on),
+  then the signed `recnew`. If the stop is refused nothing is given and the check answers `not_available` with the
+  reason. An unsigned change never replaces one that waits. In the window the waiting change's box on the home gains
+  "I have my current words" beside "Stop the change", with the line "If you have your current words, you can make new
+  ones now. The waiting change is stopped."; while a change waits the form's "I don't have them" is not offered.
+- **The node's refusals**, each as one word in `not_available {why}` and never as the node's text: `not the home` ->
+  `not_home`; `one waits` -> answered `busy {why: "change"}`; `not newer than the record held` -> `clock` ("This
+  computer's clock looks wrong. Set the date and time, then try again."); `this owner key was replaced` -> `replaced`
+  ("These words were replaced already. Use your newest words."); the record or the signature does not check, `not
+  taken`, a line of a later node -> `refused` (the page's general line); `bad:` -> `node` (as before).
+  `id.recovery.stop`: `err recno: none waits` -> `not_available {why: "none"}`; `this computer was removed` ->
+  `{why: "removed"}`; no answer -> `{why: "node"}`; after each the node is asked again.
+- **`due=1 hear=N` (mt-node v9.8q): the state "checking".** When the two days have passed the node does not apply the
+  change until this computer has heard the owner's other computers (3b.11's return rule; `hear` is the most it still
+  listens, in seconds of running). `change` is then `{"state": "checking", "left_s": 0, "mine", "hear_s"}`; `hear_s` is
+  null when the node did not say it. The engine says "checking" too as soon as its own count of `left` reaches 0 (a
+  v9.8p node, or the moment between two looks), so no page ever shows a change "in 0 minutes", and it looks at the
+  node every 10 s while checking. The notice and the card say "The two days have passed. This computer is checking
+  with your other computers before the new words start working." with "Your current words keep working until then.
+  Any of your computers can still stop it." (on a computer that did not ask: "If this wasn't you, stop it now.");
+  "Stop the change" stays.
+- **The `recnew` event's `cancelled`** arrives on every computer of the owner, also on the one that stopped it. The
+  engine asks the node again at each event. When a change that waited is gone by the node's word and not by a press
+  on this computer, the pages are told once how it ended, `recovery: {"change": null, "ended"}`: `"applied"` when the
+  node now holds another record ("Your new recovery words work now. The old ones no longer do."), `"stopped"` when it
+  holds the same one ("The change was stopped. Your current words stay."). The line stays 30 s.
+Tests (written, not run): RN8's first half turned (the words while one waits: `recno`, then the signed `recnew`),
+RN10 (checking, three forms of the line), RN11 (the refusals), RN12 (the stop's refusals, `ended`), RN13 (132.9).
+
 ### 135.5 Result (8 Dec 2026)
 The engine 0.1.95 against the fake node: RN1-RN9 9 of 9 at the first run, ID12-ID15 4 of 4. The window: MW39-MW41 3
 of 3 at the first run, but the screenshots showed three faults the cases had not asked about: the card's day came out
@@ -12625,7 +12719,13 @@ before. Not run: RN6's node down (only its `bad:`), a real node (mt-node v9.8o i
 ### 135.4 Named
 - Until mt-node v9.8o runs, a real home with other computers answers `not_available` to a change (its node says
   `bad:`), and the page says "This needs the next version of DeepNile on your computers."; a lone computer works today.
-- Which computers have not taken the new words yet is not shown (the node's `recstat` does not say it).
+- Which computers have not taken the new words yet: the node says nothing per computer (`recstat` gives the one
+  record this node holds). Since P142 each program says its own record's time in its stat and the list compares
+  (132.9): true for computers on 0.1.98 or later, as old as each one's last time on, silent for the rest. For every
+  computer to be covered the node would add one field to each `DEVICE` line, the time of the newest owner's record
+  that computer has acknowledged (a new item in the directory's own messages; not asked for in this round).
+- A change stopped from another computer is not told apart from one ended by a removal of this computer or by a
+  recovery: `ended: "stopped"` covers the three (135.6), and its words name none.
 - The power for another computer to start a change is not built (3b.11 R3): a lost home is replaced by recovery.
 
 ## 136. The polish round over the program's texts, and the conversation's choices under its box (round P138; open item E.21; the founder, 6 and 8 Dec 2026)
@@ -12914,6 +13014,32 @@ Written in this round and **not run** (the owner's word of 9 Dec: every trial at
   shown as text and copied; a QR picture of it is not built. (8) An invite's link is lost with its code when the
   engine or its node stops (133.7).
 
+### 137.10 A pasted link, and the link as a QR picture (P142; built, not run)
+**A pasted link.** The field for the code takes a pasted link as well as nine digits. On a paste whose text holds
+anything but digits, spaces and the marks people put between groups, the page stops the paste and gives the text to
+`friend.link` (137.2, the one reader). The answer's nine digits fill the field with "The code from the link is filled
+in. Give your friend a name, then press Accept.", the focus goes to the name (to Accept when a name is typed
+already), and nothing is accepted: LK-I1 to LK-I4 hold as for a link from outside, the name and the press stay the
+person's. A text the reader refuses leaves the field as it was and says "That isn't a DeepNile invite link or a
+code. Type the nine digits here."; a text over 200 characters is not sent to the engine at all. A pasted code is left
+to the field. The field's hint: "Nine digits, or paste the invite link. Spaces don't matter."
+**The QR picture.** `ui/main/qr.js` draws the invite's link as a QR symbol with no library: byte mode, error
+correction level M, version 3 (29 by 29 modules; the link is 27 bytes and version 2 at level M holds 26), the mask
+with the lowest penalty, as an SVG of black modules on white with four light modules around it. In the invite's card
+it stands under the link with "Or let them point a phone's camera at this picture. It holds the same link."; its
+label for a screen reader is "A QR picture of the invite link above", and the link as text above it is its text
+alternative. **It is built and OFF** (`QR_ON` in friends.js, the one constant): nothing of it could be run in this
+round, and a picture that does not read is worse than none. It is turned on after `test_qr.py` has passed (QR1-QR4: a
+second encoder written apart in Python must give the same 841 modules for three fixed texts, and its own symbol must
+read back) and a phone has read the picture at the end's trial.
+Tests (written, not run): MW59 (a pasted link, four that do not read, a pasted code), MW60 (the picture off or on),
+`tools/app/test/test_qr.py` QR1-QR4. The frames' and installers' cases for a link from outside written in this round:
+test_shell SH29-SH32, test_shell_linux SH29-SH32 and SHL23, test_install IN26, test_install_linux IL28,
+test_install_mac IM14. Named by them: the Windows frame gives a test no way to read a page it started with a link
+(SH30 passes the page's test port through the web view's environment and says "not reached" when that fails); no
+frame writes a line to its log when the page answers that it took a link; not written: a link that arrives while an
+installer's or a removal's window holds the first frame, and the two minutes after which a held link is dropped.
+
 ### 137.9 Owed to the end's trials
 Every case of 137.7 by name; the engine's lists on 0.1.96 (test_friends FD1-FD13, test_devices, test_pair,
 test_recnew, test_identity); the window's lists (test_friends_ui MW33-MW38 and MW42-MW45, test_main MW1 and MW14,
@@ -13018,7 +13144,7 @@ owner on this computer (neither the home nor a joined one): `not_ready` `{"for":
   - The source not reachable: `not_available` `{"why":"ledger"}`. `limit` or `before` of another form: `bad_request`.
 - **`credits.send {"to","credits"}`** (the home only) -> the draft `{"draft","to","credits","left","life_s"}`.
   Nothing is sent. `draft` is 16 random hexadecimal characters; `left` is the confirmed credits less this send, made
-  by the engine; `life_s` is 60. **A draft is one use, dies after its life, and only the last one lives:** a new draft
+  by the engine; `life_s` is 300 (60 before P142; 138.9). **A draft is one use, dies after its life, and only the last one lives:** a new draft
   ends the one before it.
 - **`credits.send {"draft"}`** (the home only) -> `{"sent":true,"item":row}`. The draft is spent by this call whatever
   the source then answers. Every watcher gets the `credits` event.
@@ -13054,9 +13180,10 @@ then what it costs (136.2): "Credits pay for your questions on the public networ
 work for others." and "Credits never expire." Then, each only when its figure is not zero:
 - being confirmed: "{n} more are being confirmed. They pay for your own questions now and can be sent from {day}.";
   with more than one entry: "…now. The first {m} can be sent from {day}." (the earliest entry);
-- the guarantee: "{n} held as a guarantee while your computers share." (the plan's `staked`; one name for it
+- the guarantee: "{n} held as a guarantee while your computers share. It returns when your computers stop
+  sharing." (P142; no period is named. The plan's `staked`; one name for it
   everywhere: guarantee, «ضمان»);
-- the proof: "Confirmed by the network {ago}." ("a moment ago" under a minute; then the language's own form of
+- the proof: "Proven by the network {ago}." (P142: its own word, «أثبتته»; "a moment ago" under a minute; then the language's own form of
   minutes, hours, days ago).
 Stale: the last figures stay, with "The network can't be reached right now. These figures are as they were {ago}.
 Sending is off until it's back." in the proof line's place. No reading at all: no figure, "Your credits can't be read
@@ -13116,7 +13243,7 @@ the counted texts keep one more form, for exactly one credit in English (`cr.uni
 | the ledger does not know the id | `not_found` to | "The network doesn't know this id. Check it with the person who gave it to you." |
 | the network goes between Review and Send | `not_available` ledger; the draft spent | "The network can't be reached right now, so nothing was sent. Try again in a moment." and the fields |
 | the balance fell between Review and Send | `no_credits` over; the draft spent | the words for over, with the new figure, and the fields |
-| the draft's minute passes | the draft dies | "That took too long, so nothing was sent. Review it again." |
+| the draft's five minutes pass | the draft dies | "That took too long, so nothing was sent. Review it again." |
 | Send pressed twice | the second finds the draft spent | the button is off after the first press; nothing more is sent |
 | a second window makes a draft | the first window's draft dies | the first, at its Send: "That took too long…" |
 | a joined computer | `not_available` not_home | the line naming the computer that sends |
@@ -13189,6 +13316,10 @@ the counted texts keep one more form, for exactly one credit in English (`cr.uni
 - The page's place has no chart of earnings over time (plan 10.9 lists one; it waits for real figures).
 - Testnet labels (plan 10.9's NP3) are not built: there is no testnet's ledger to label.
 - The kit gained one icon, `credits`.
+- P142's three mends: the proof's line says "Proven by the network {ago}." (Arabic «أثبتته الشبكة»), so that
+  "confirmed" stays the credits' word alone; a draft lives 300 s, not 60 (forty characters are compared
+  with what was sent, and a screen reader reads them out, before the press); the guarantee's line says when it
+  returns: "It returns when your computers stop sharing." No period is named: none is decided.
 
 ### 138.10 Owed to the end's trials
 The engine built on Linux and the Mac; `test_credits.py` CRD1-CRD15 on dn-engine-p140; the engine's other lists on

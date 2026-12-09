@@ -3,9 +3,9 @@
 // Included by dn_engine.cpp after friends.inc; every function is called with g_mu held. No word, seed, key or
 // signature of this file is logged or written to the state (RW-I2): the kept OWNREC is public bytes.
 
-struct RcState { bool known = false; string state = "none"; double left = 0; bool mine = false; uint64_t read_at = 0; string ownrec; };
+struct RcState { bool known = false; string state = "none"; double left = 0, hear = 0; bool mine = false, due = false; uint64_t read_at = 0; string ownrec; };
 static RcState g_rc;
-static bool g_rc_want = false, g_rc_bad_said = false, g_rc_write_said = false;
+static bool g_rc_want = false, g_rc_bad_said = false, g_rc_write_said = false, g_rc_checking_said = false;
 static uint64_t g_rc_pid = 0, g_rc_next = 0;
 static std::future<string> g_rc_ask;
 static string g_rc_kept;                       // the home's new OWNREC while the node holds its change (hex; state.json's `recnew`)
@@ -17,12 +17,31 @@ static const string& rc_kept() { return g_rc_kept; }
 static void rc_keep(const string& hex) { g_rc_kept = hex; }
 static void rc_hold_old(const unsigned char seed[32]) { memcpy(g_renew_old, seed, 32); g_renew_old_held = true; }
 
+// the seconds to the date, as last read and counted on from then (the node's `left` is the time to one fixed date since
+// mt-node v9.8q, so the date a page shows is the same at every look)
+static double rc_left_now() { double left = g_rc.left - (double)(mono_ms() - g_rc.read_at) / 1000.0; return left > 0 ? std::floor(left) : 0.0; }
+// "checking" (P142; 3b.11's DUE): the date has come and this computer is hearing the owner's other computers before the
+// new words work. The node says it (`due=1`); the engine says it too once its own count of `left` reaches 0, so that no
+// page ever shows a change "in 0 minutes" between two looks.
+static bool rc_checking() { return g_rc.known && g_rc.state == "waiting" && (g_rc.due || rc_left_now() <= 0); }
 static J rc_change() {
     if (!g_rc.known || g_rc.state != "waiting") return J();
     J o = J::obj();
-    double left = g_rc.left - (double)(mono_ms() - g_rc.read_at) / 1000.0;
-    o.set("state", "waiting"); o.set("left_s", left > 0 ? std::floor(left) : 0.0); o.set("mine", g_rc.mine);
+    if (rc_checking()) {
+        double hear = g_rc.due ? g_rc.hear - (double)(mono_ms() - g_rc.read_at) / 1000.0 : -1;
+        o.set("state", "checking"); o.set("left_s", 0.0); o.set("mine", g_rc.mine);
+        o.set("hear_s", !g_rc.due ? J() : J(hear > 0 ? std::floor(hear) : 0.0));   // the most this computer still listens (an hour of running at most); null until the node said it
+        return o;
+    }
+    o.set("state", "waiting"); o.set("left_s", rc_left_now()); o.set("mine", g_rc.mine);
     return o;
+}
+// the time of the OWNREC the node holds now (its `made`, unix seconds), 0 when not known: what this computer tells its
+// owner's other computers in its stat, so each can say which has not taken new words yet (devices.inc, section 132)
+static double rc_made() {
+    std::vector<unsigned char> raw;
+    if (!g_rc.known || g_rc.ownrec.size() != 282 || !pair_unhex(g_rc.ownrec, raw, 141) || raw.size() != 141) return 0;
+    return (double)mtcard::ownrec_made(std::string((const char*)raw.data(), raw.size()));
 }
 static J rc_obj() { J r = J::obj(); r.set("change", rc_change()); return r; }
 static void rc_notify() { notify("recovery", rc_obj()); }
@@ -38,8 +57,10 @@ static bool rc_write_files(const string& rec_hex) {
     return write_atomic(keyp(DN_T("owner.key.ownrec")), rec_hex + "\n") && write_atomic(keyp(DN_T("device.key.owner")), f13 + "\n" + rec_hex + "\n");
 }
 
-// the node's answer to `dir owner recstat` (3b.11): `REC state=none` | `REC state=waiting left=N mine=0|1 hash=...`,
-// then `OWNREC <282 hex>`, then `ok`. false: another form (an older node's `bad:`, a cut answer)
+// the node's answer to `dir owner recstat` (3b.11): `REC state=none` | `REC state=waiting left=N mine=0|1 hash=...
+// [due=0|1 hear=N]` (the last two since mt-node v9.8q; a line without them is v9.8o's or v9.8p's and reads as not due),
+// then `OWNREC <282 hex>` (the one held now, on every computer that has an owner, waiting or not), then `ok`.
+// false: another form (an older node's `bad:`, a cut answer)
 static bool rc_take(const string& got) {
     RcState s; bool rec = false, ended = false;
     size_t i = 0;
@@ -70,6 +91,8 @@ static bool rc_take(const string& got) {
             char* end = nullptr; s.left = strtod(kv["left"].c_str(), &end);
             if (kv["left"].empty() || !end || *end || s.left < 0 || s.left > 400000) return false;
             s.mine = kv["mine"] == "1";
+            s.due = kv["due"] == "1";
+            if (s.due) { char* e2 = nullptr; s.hear = strtod(kv["hear"].c_str(), &e2); if (kv["hear"].empty() || !e2 || *e2 || s.hear < 0) s.hear = 0; if (s.hear > 7200) s.hear = 7200; }
         }
     }
     if (!ended || !rec) return false;
@@ -111,23 +134,61 @@ static void rc_look() {
     if (g_rc_ask.valid() && g_rc_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_rc_ask.get();
         string was = g_rc.state; bool mine = g_rc.mine, known = g_rc.known;
+        string made_was = g_rc.ownrec;
         if (rc_take(got)) {
+            if (made_was != g_rc.ownrec) g_devs_stat_at = 0;   // the record changed: this computer's stat says so at once (132.1)
             rc_settle();
-            if (!known || was != g_rc.state || mine != g_rc.mine || g_rc.state == "waiting") rc_notify();
+            // P142: a change that waited is over by the node's word, not by a press here (the stop's op sets `none` itself, so
+            // it never comes this way): the pages are told once how it ended, by the record the node holds before and
+            // after. `applied`: it holds another one now; `stopped`: the same one (a stop from another computer, a
+            // removal of this one, a recovery). Not said when either record was not given.
+            if (known && was == "waiting" && g_rc.state == "none" && !made_was.empty() && !g_rc.ownrec.empty()) {
+                J r = rc_obj(); r.set("ended", made_was != g_rc.ownrec ? "applied" : "stopped");
+                notify("recovery", r);
+            }
+            else if (!known || was != g_rc.state || mine != g_rc.mine || g_rc.state == "waiting") rc_notify();
         } else if (!g_rc_bad_said) {
             g_rc_bad_said = true;
             LOG.line("IDENTITY", string("the node's answer to dir owner recstat was of another form (") + (got.empty() ? "no answer" : got.rfind("bad", 0) == 0 ? "bad: an older node" : "cut") + "); no change of words is shown (section 135)");
         }
     }
     bool live = (g_rc.known && g_rc.state == "waiting") || !g_rc_kept.empty();
+    bool checking = rc_checking();
+    if (checking != g_rc_checking_said) {   // the date came between two looks: the pages are told, the node asked at once
+        g_rc_checking_said = checking;
+        if (checking) { g_rc_want = true; rc_notify(); }
+    }
     if (!g_rc_ask.valid() && (g_rc_want || (live && now >= g_rc_next))) {
-        g_rc_want = false; g_rc_next = now + scaled(60);
+        g_rc_want = false; g_rc_next = now + scaled(checking ? 10 : 60);   // while checking the node applies within seconds once the others were heard: looked at more often
         string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
         g_rc_ask = std::async(std::launch::async, [host, port, tok] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\ndir owner recstat\n", got, 2000); return got; });
     }
 }
 
-// id.recovery.check's yes (135.1): the new OWNREC given to the node. "now": written; "later": the node waits; else why
+// the real node's refusals of `dir owner recnew` and `dir owner recno` (directory-spec 3b.11, "The control lines as
+// built"), each as one word of the engine's that a page has words for. A line the engine does not know is "refused":
+// the node's own text is never shown and never logged.
+static string rc_refusal(const string& got) {
+    auto has = [&](const char* w) { return got.find(w) != string::npos; };
+    if (got.empty()) return "node";
+    if (got.rfind("err recnew:", 0) == 0) {
+        if (has("not the home")) return "not_home";
+        if (has("one waits")) return "change";
+        if (has("not newer than the record held")) return "clock";       // this computer's clock reads earlier than the record it holds
+        if (has("this owner key was replaced")) return "replaced";      // the owner was recovered on another computer (a SUCCEED is held)
+        return "refused";   // the record or the signature does not check, a form of another kind, `not taken`
+    }
+    if (got.rfind("err recno:", 0) == 0) {
+        if (has("none waits")) return "none";
+        if (has("this computer was removed")) return "removed";
+        return "refused";   // `not made`
+    }
+    if (got.rfind("bad", 0) == 0) return "node";   // a node older than 3b.11
+    return "refused";
+}
+
+// id.recovery.check's yes (135.1): the new OWNREC given to the node. "now": written; "later": the node waits; else
+// why not, one of rc_refusal's words (or "node", "write")
 static string rc_give(std::unique_lock<std::mutex>& g, const mtid::DevKey& owner, const unsigned char new_seed[32], double& left_s) {
     left_s = 0;
     mtid::DevKey nk; mtid::ed25519_keypair(new_seed, nk.sk, nk.pk); dnos::wipe(nk.sk, sizeof nk.sk);
@@ -142,22 +203,48 @@ static string rc_give(std::unique_lock<std::mutex>& g, const mtid::DevKey& owner
         dnos::wipe(ok.sk, sizeof ok.sk);
     }
     string line = "dir owner recnew " + hexs(rec) + " " + (have_old ? hex(oldpk, 32) : string(64, '0')) + " " + sig;
+    const bool is_signed = sig != "-";
     Child* n = node_child();
     bool up = n && n->st == CS::UP && n->proc.running();
-    string got = up ? pair_talk(g, line) : "";
-    if (sig != "-") dnos::wipe(&sig[0], sig.size());
+    // P142 (3b.11's as-built: while one waits the node refuses a signed change too, `err recnew: one waits`): the owner
+    // who has his current words stops the waiting change first, then gives the signed one. An unsigned change never
+    // replaces one that waits.
+    string got;
+    if (up && is_signed && ((g_rc.known && g_rc.state == "waiting") || !g_rc_kept.empty())) {
+        string no = pair_talk(g, "dir owner recno");
+        if (no != "ok" && no != "err recno: none waits") {
+            LOG.line("IDENTITY", string("the waiting change of recovery words could not be stopped before the new one (") + rc_refusal(no) + "); nothing changed (section 135)");
+            dnos::wipe(&sig[0], sig.size()); dnos::wipe(&line[0], line.size());
+            g_rc_want = true;
+            return rc_refusal(no);
+        }
+        if (no == "ok") { LOG.line("IDENTITY", "the waiting change of recovery words was stopped: new words are being made with the current ones (section 135)"); g_rc.state = "none"; }   // this computer's own stop: no page is told another one did it
+        if (!g_rc_kept.empty()) { g_rc_kept.clear(); save_state(false); }
+    }
+    got = up ? pair_talk(g, line) : "";
+    if (got == "err recnew: one waits" && is_signed) {   // the node held a change this engine had not heard of yet
+        string no = pair_talk(g, "dir owner recno");
+        if (no == "ok" || no == "err recno: none waits") { if (no == "ok") g_rc.state = "none"; if (!g_rc_kept.empty()) { g_rc_kept.clear(); save_state(false); } got = pair_talk(g, line); }
+    }
+    if (is_signed) dnos::wipe(&sig[0], sig.size());
     dnos::wipe(&line[0], line.size());
     if (got == "ok applied") {
         if (!rc_write_files(hexs(rec))) return "write";
         g_rc_want = true;
         return "now";
     }
-    if (got.rfind("ok waiting ", 0) == 0) {
-        left_s = atof(got.c_str() + 11);
+    if (got.rfind("ok waiting", 0) == 0) {
+        left_s = got.size() > 11 ? atof(got.c_str() + 11) : 172800.0;
+        if (left_s <= 0 || left_s > 400000) left_s = 172800.0;
         g_rc_kept = hexs(rec); g_rc_want = true; save_state(false);
         return "later";
     }
-    if (got.rfind("err", 0) == 0) return "refused";
+    if (got.rfind("err", 0) == 0) {
+        const string why = rc_refusal(got);
+        LOG.line("IDENTITY", "the node refused the new recovery words (" + why + "); nothing changed (section 135)");   // the engine's own word: never the node's line
+        g_rc_want = true;
+        return why;
+    }
     // no node, or one older than 3b.11: section 38's way, when this is the owner's only computer
     if (leave_has_computers()) return "node";
     if (!rc_write_files(hexs(rec))) return "write";
@@ -166,12 +253,18 @@ static string rc_give(std::unique_lock<std::mutex>& g, const mtid::DevKey& owner
 
 static bool rc_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J&, std::unique_lock<std::mutex>& g) {
     if (op != "id.recovery.stop") return false;
-    auto none = [&]() { J d = J::obj(); d.set("why", "none"); c->error(id, "not_available", "err.not_available", d); };
+    auto none = [&](const char* why = "none") { J d = J::obj(); d.set("why", why); c->error(id, "not_available", "err.not_available", d); };
     if (!devs_paired() || !g_rc.known || g_rc.state != "waiting") { none(); return true; }
     Child* n = node_child();
-    if (!n || n->st != CS::UP || !n->proc.running()) { none(); return true; }
+    if (!n || n->st != CS::UP || !n->proc.running()) { none("node"); return true; }
     string got = pair_talk(g, "dir owner recno");
-    if (got != "ok") { none(); return true; }
+    if (got != "ok") {   // P142: the real node's refusals. `none waits`: it was applied or stopped a moment ago; `this computer was removed`; no answer
+        const string why = rc_refusal(got);
+        LOG.line("IDENTITY", "the node did not take the stop of the change of recovery words (" + why + ") (section 135)");
+        g_rc_want = true;
+        none(why == "removed" ? "removed" : why == "none" ? "none" : "node");
+        return true;
+    }
     LOG.line("IDENTITY", "the change of recovery words was stopped from this computer (section 135)");
     g_rc.state = "none"; g_rc.ownrec.clear();   // the node's own word follows (its event, and the look)
     g_rc_want = true;

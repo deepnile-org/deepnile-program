@@ -378,7 +378,56 @@ def dv11():
         e.close()
 
 
-TESTS = {"DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11}
+def dv12():
+    """P142: the real node's refusals of name and revoke (they begin `bad:`), each as the engine's own answer"""
+    out = []
+    e, c, ok_up = home(THREE)
+    try:
+        known(c, 3)
+        script(e, lines=[THREE[0], THREE[1]])               # the node no longer holds the third (the engine's list still does)
+        gone = (c.call("device.rename", {"id": LAP[:16], "name": "y"}).get("err") or {}).get("code")
+        gone2 = (c.call("device.remove", {"id": LAP[:16]}).get("err") or {}).get("code")
+        again = wait_for(lambda: len(lst(c).get("devices", [])) == 2, 10)
+        out.append(("not one of this owner's computers", ok_up and gone == "not_found" and gone2 == "not_found" and bool(again), f"rename {gone}, remove {gone2}; the list asked again and now two {bool(again)}"))
+        script(e, lines=THREE, home=False)
+        nh = err(c.call("device.rename", {"id": MAC[:16], "name": "y"}))
+        nh2 = err(c.call("device.remove", {"id": MAC[:16]}))
+        out.append(("a node without the owner's key", nh == ("not_available", "not_home") and nh2 == ("not_available", "not_home"), f"rename {nh}, remove {nh2}"))
+        script(e, lines=THREE, name="bad: a removed computer is not renamed", revoke="bad: the record was not made")
+        rm = err(c.call("device.rename", {"id": MAC[:16], "name": "y"}))
+        nm = (c.call("device.remove", {"id": MAC[:16]}).get("err") or {}).get("code")
+        raw = "not renamed" in json.dumps(rm) or "bad:" in json.dumps(rm)
+        out.append(("a removed computer renamed; a record not made", rm[0] == "not_found" and nm == "not_ready" and not raw, f"rename {rm}, remove {nm}; the node's words in an answer {raw}"))
+        c.close()
+    finally:
+        e.close()
+    report("DV12", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+def dv13():
+    """P142: `ok 0`, or a list that names no computer as this one, is not this owner's list: not known, the friends file kept"""
+    out = []
+    for name, lines in (("ok 0", []), ("no line says self", [dev(SELF, "This PC", "Windows 11", home=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4)])):
+        def pre(e, lines=lines):
+            home_keys(e)
+            os.makedirs(os.path.join(e.data, "keys"), exist_ok=True)
+            with open(os.path.join(e.data, "keys", "friends.txt"), "w", encoding="ascii", newline="\n") as f:
+                f.write(SELF + "\n" + LAP + "\n")
+            script(e, lines=lines)
+        e, c, ok_up = up(True, pre)
+        try:
+            wait_for(lambda: any(x == "dir owner devices" for x in taken(e)), 10)
+            wait_for(lambda: False, 1.0)
+            r = lst(c)
+            kept = friends(e)
+            out.append((name, ok_up and r.get("known") is False and kept == [SELF, LAP], f"known {r.get('known')}, the friends file as it was {kept == [SELF, LAP]}"))
+            c.close()
+        finally:
+            e.close()
+    report("DV13", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+TESTS = {"DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

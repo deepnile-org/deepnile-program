@@ -224,7 +224,7 @@ def mw50():
         back = waitj(p, "!document.getElementById('cr-draft') && !!document.getElementById('cr-to')", 4000)
         s = p.evaluate(SEND)
         ok = (w.node_ok and got and drafted and f == "say" and d["say"] == say and d["big"] == [PEER[:4], PEER[-4:]] and d["mid"].replace(" ", "") == PEER[4:-4] and d["left"] == left
-              and final == w.w("cr.d.final") and order == ["cancel", "send"] and d["btns"][1][1] == w.w("cr.d.go") and d["btns"][1][2] and re.match(r"^0:0[0-3]$", t1 or "") and t1 != t2
+              and final == w.w("cr.d.final") and order == ["cancel", "send"] and d["btns"][1][1] == w.w("cr.d.go") and d["btns"][1][2] and re.match(r"^0:1[0-5]$", t1 or "") and t1 != t2
               and nothing and still and bool(back) and s["to"] == spaced and s["amt"] == "12.345" and not asked(w.e))
         report("MW50", ok, f"an id typed in capitals and groups is taken; the draft: \"{d['say']}\" {d['say'] == say}, the id's first and last four large {d['big']}, the middle small {d['mid'].replace(' ', '') == PEER[4:-4]}, "
                f"\"{d['left']}\" {d['left'] == left}, \"{final}\"; the focus on the draft's text {f!r}; Cancel before Send {order}; the time {t1} then {t2}; Enter on the text sends nothing {bool(still)}; "
@@ -302,7 +302,7 @@ def mw53():
         p = w.p
         got = place(w)
         drafted = review(w, PEER, "7")
-        back = waitj(p, "!document.getElementById('cr-draft') && !!document.getElementById('cr-bothf')", 9000)
+        back = waitj(p, "!document.getElementById('cr-draft') && !!document.getElementById('cr-bothf')", 26000)   # the draft's 300 s on the test's clock (P142)
         s = p.evaluate(SEND)
         ok = w.node_ok and got and drafted and bool(back) and s["bothf"] == w.w("cr.d.dead") and s["to"] == PEER and s["amt"] == "7" and s["review"] is True and not asked(w.e)
         report("MW53", ok, f"the draft left alone past its life: the fields come back {bool(back)} with \"{s['bothf']}\", holding what was typed {s['to'] == PEER and s['amt'] == '7'}, Review ready {s['review']}; nothing sent {not asked(w.e)} (CRD-I10)")

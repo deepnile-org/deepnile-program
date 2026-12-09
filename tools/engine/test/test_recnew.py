@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """New recovery words with other computers, and the two days without the current ones: the engine's half
 (docs/program-spec.md 135, round P137): RN1-RN9 with test_profile's engine and fake_node.py's `dir owner
-recnew|recno|recstat` lines (directory-spec 3b.11), scripted by MARKDIR/recnew.json. Every key and word here is the
-suite's own or made by the engine under test.
+recnew|recno|recstat` lines (directory-spec 3b.11), scripted by MARKDIR/recnew.json; RN10-RN13 and RN8's first half are
+round P142's (the real node's forms: the engine 0.1.98). Every key and word here is the suite's own or made by the
+engine under test.
 
     python tools/engine/test/test_recnew.py [RN1 ...]
 """
@@ -239,12 +240,22 @@ def rn7():
 
 
 def rn8():
-    """a renew while a change waits: busy; both words and lost: bad_request; lost when the words were skipped: bad_request"""
+    """while a change waits: new words WITH the current ones stop it first and then work at once (P142); without them:
+    busy; both words and lost: bad_request"""
     e, c, w, nw, rec0 = waiting()
     try:
         wait_for(lambda: change(c), 8)
-        busy = err(c.call("id.recovery.renew", {"words": " ".join(w)}))
         busy2 = err(c.call("id.recovery.renew", {"lost": True}))
+        rscript(e, **dict(rread(e), recnew="ok applied"))
+        n0 = len(taken(e))
+        r, nw2, chk = renew(c, " ".join(w))
+        cr = chk.get("r") or {}
+        lines = [x.split(" ") for x in taken(e)[n0:] if x.startswith("dir owner rec") and not x.startswith("dir owner recstat")]
+        order = [x[2] for x in lines]
+        signed = len(lines) == 2 and len(lines[1]) == 6 and len(lines[1][5]) == 128
+        gone = wait_for(lambda: change(c) is None, 8)
+        said = "the waiting change of recovery words was stopped" in e.log()
+        mine = key_of(nw2) == ownrec(e)
         c.close()
     finally:
         e.close()
@@ -255,8 +266,157 @@ def rn8():
         c.close()
     finally:
         e.close()
-    ok = busy == ("busy", "change") and busy2 == ("busy", "change") and both == "bad_request" and not held
-    report("RN8", ok, f"with words while one waits {busy}; lost while one waits {busy2}; both words and lost {both}, nothing held {not held}")
+    ok = (r.get("ok") and cr.get("ok") and cr.get("when") == "now" and order == ["recno", "recnew"] and signed and bool(gone) and said and mine
+          and busy2 == ("busy", "change") and both == "bad_request" and not held)
+    report("RN8", ok, f"with the current words while one waits: taken {r.get('ok')}, the node's lines {order} (the stop first), the second signed {signed}, the check {cr}, the change null after "
+           f"{bool(gone)}, the log says the stop {said}, the file names the newest words' key {mine}; lost while one waits {busy2}; both words and lost {both}, nothing held {not held}")
+
+
+def joined_with(**rs):
+    """a joined computer whose node says a change as the script gives it"""
+    def pre(e):
+        new_keys(e)
+        keyfile(e, "device.key.owner", owner_text().encode())
+        TD.script(e, lines=[dev(SELF, "Home", "Windows 11", home=1, up_=1, seen=0), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0)])
+        rscript(e, **rs)
+    return up(False, pre)
+
+
+def rn10():
+    """P142, mt-node v9.8q's `due=1 hear=N`: the state "checking", never a time of 0; v9.8p's line with left 0 too"""
+    out = []
+    for name, rs, hear in (("v9.8q: due=1 hear=3540", {"state": "waiting", "left": 0, "mine": 0, "due": 1, "hear": 3540}, True),
+                           ("v9.8q: left 0, due=0", {"state": "waiting", "left": 0, "mine": 0, "due": 0}, False),
+                           ("v9.8p: left 0, no due", {"state": "waiting", "left": 0, "mine": 0, "old": True}, False)):
+        e, c, ok_up = joined_with(**rs)
+        try:
+            ch = wait_for(lambda: change(c), 10) or {}
+            hs = ch.get("hear_s")
+            good = (ok_up and ch.get("state") == "checking" and ch.get("left_s") == 0 and ch.get("mine") is False
+                    and ((isinstance(hs, (int, float)) and 3000 < hs <= 3540) if hear else hs is None))
+            st = c.call("id.recovery.stop")
+            out.append((name, good and st.get("ok") is True, f"{ch}, its stop still taken {st.get('ok')}"))
+            c.close()
+        finally:
+            e.close()
+    e, c, ok_up = joined_with(state="waiting", left=90000, mine=0)
+    try:
+        ch = wait_for(lambda: change(c), 10) or {}
+        out.append(("before the date", ok_up and ch.get("state") == "waiting" and "hear_s" not in ch and 89000 < ch.get("left_s", 0) <= 90000, f"{ch}"))
+        c.close()
+    finally:
+        e.close()
+    report("RN10", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+def rn11():
+    """P142: the real node's refusals of recnew, each as the engine's own word; the node's text in no answer"""
+    out = []
+    for line, want in (("err recnew: not newer than the record held", ("not_available", "clock")),
+                       ("err recnew: this owner key was replaced", ("not_available", "replaced")),
+                       ("err recnew: the signature does not check", ("not_available", "refused")),
+                       ("err recnew: the record does not check", ("not_available", "refused")),
+                       ("err recnew: not taken", ("not_available", "refused")),
+                       ("err a line of a later node", ("not_available", "refused"))):
+        e, c, w, ok_up = home(True, line)
+        try:
+            rec0 = rec_hex(e)
+            r, nw, chk = renew(c, " ".join(w))
+            raw = line.split(": ")[-1] in json.dumps(chk)
+            held = c.call("id.get")["r"]["owner"]["renewing"]
+            out.append((line, ok_up and err(chk) == want and rec_hex(e) == rec0 and held and not raw, f"{err(chk)}, the file untouched {rec_hex(e) == rec0}, the node's words in the answer {raw}"))
+            c.close()
+        finally:
+            e.close()
+    e, c, w, ok_up = home(True, "ok applied")
+    try:
+        rscript(e, **dict(rread(e), home=False))
+        r, nw, chk = renew(c, " ".join(w))
+        out.append(("not the home", ok_up and err(chk) == ("not_available", "not_home"), f"{err(chk)}"))
+        c.close()
+    finally:
+        e.close()
+    report("RN11", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+def rn12():
+    """P142: the real node's refusals of recno at a stop; and a change that ends by the node's word is said once"""
+    out = []
+    e, c, ok_up = joined_with(state="waiting", left=90000, mine=0, removed=True)
+    try:
+        wait_for(lambda: change(c), 10)
+        st = err(c.call("id.recovery.stop"))
+        out.append(("this computer was removed", ok_up and st == ("not_available", "removed"), f"{st}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = joined_with(state="waiting", left=90000, mine=0, ownrec="ab" * 141)
+    try:
+        wait_for(lambda: change(c), 10)
+        c.call("state.watch")
+        rscript(e, state="none", ownrec="ab" * 141)        # stopped from another computer: the same record
+        st = err(c.call("id.recovery.stop"))                # the node: none waits
+        ev = c.wait_event(lambda m: m.get("ev") == "state.changed" and ((m.get("d") or {}).get("recovery") or {}).get("ended"), 8)
+        ended = json.dumps(ev or {})
+        gone = wait_for(lambda: change(c) is None, 8)
+        out.append(("none waits, then said as stopped", ok_up and st == ("not_available", "none") and '"ended": "stopped"' in ended and bool(gone), f"the stop {st}; the pages told {ended[:120]}; null after {bool(gone)}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = joined_with(state="waiting", left=90000, mine=0, ownrec="ab" * 141)
+    try:
+        wait_for(lambda: change(c), 10)
+        c.call("state.watch")
+        rscript(e, state="none", ownrec="cd" * 141)        # applied: the node holds another record
+        c.call("id.recovery.stop")
+        ev = c.wait_event(lambda m: m.get("ev") == "state.changed" and ((m.get("d") or {}).get("recovery") or {}).get("ended"), 8)
+        ended = json.dumps(ev or {})
+        out.append(("applied meanwhile", ok_up and '"ended": "applied"' in ended, f"the pages told {ended[:120]}"))
+        c.close()
+    finally:
+        e.close()
+    report("RN12", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+def rn13():
+    """P142 (132.9): which computers have not taken the newest words, by what each one's own program says in its stat"""
+    e, c, w, ok_up = home(True, "ok applied")
+    try:
+        r, nw, chk = renew(c, " ".join(w))                  # the node holds a record made now; the engine reads it back
+        own = None
+
+        def said():
+            nonlocal own
+            for x in reversed(taken(e)):
+                if x.startswith("dir owner stat "):
+                    try:
+                        own = json.loads(bytes.fromhex(x.split(" ")[3]))
+                    except (ValueError, IndexError):
+                        own = None
+                    return bool(own and own.get("rec"))
+            return False
+        told = wait_for(said, 20)
+        rec = (own or {}).get("rec", 0)
+        st = lambda v: json.dumps(dict({"v": 1, "parts": []}, **({} if v is None else {"rec": v})), separators=(",", ":")).encode().hex()  # noqa: E731
+        keys4 = [LAP, NEWK, TD.MAC, "ab" * 32]
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(LAP, "Behind", "Linux", up_=1, seen=0, st=st(rec - 500)),
+                            dev(NEWK, "Same", "Linux", up_=1, seen=0, st=st(rec)), dev(TD.MAC, "Ahead", "macOS", up_=1, seen=0, st=st(rec + 500)),
+                            dev("ab" * 32, "Silent", "Linux", up_=1, seen=0, st=st(None))])
+        c.call("device.rename", {"id": LAP[:16], "name": "Behind"})   # the node's event: the list asked again
+        got = {}
+
+        def listed():
+            got.clear()
+            got.update({d.get("id"): d.get("words") for d in (c.call("device.list").get("r") or {}).get("devices", [])})
+            return got.get(LAP[:16]) == "old"
+        seen = wait_for(listed, 10)
+        want = {SELF[:16]: None, LAP[:16]: "old", NEWK[:16]: "same", TD.MAC[:16]: "new", ("ab" * 32)[:16]: None}
+        ok = ok_up and (chk.get("r") or {}).get("when") == "now" and bool(told) and rec == int(rec) and rec > 1700000000 and bool(seen) and got == want
+        report("RN13", ok, f"this computer's own stat says its record's time {bool(told)} (a whole number of seconds {rec == int(rec)}); the list's `words` for a computer behind, the same, ahead, "
+               f"one that said nothing, and this one: {[got.get(k[:16]) for k in keys4] + [got.get(SELF[:16])]} (wanted old, same, new, none, none)")
+        c.close()
+    finally:
+        e.close()
 
 
 def rn9():
@@ -284,7 +444,7 @@ def rn9():
         e.close()
 
 
-TESTS = {"RN1": rn1, "RN2": rn2, "RN3": rn3, "RN4": rn4, "RN5": rn5, "RN6": rn6, "RN7": rn7, "RN8": rn8, "RN9": rn9}
+TESTS = {"RN1": rn1, "RN2": rn2, "RN3": rn3, "RN4": rn4, "RN5": rn5, "RN6": rn6, "RN7": rn7, "RN8": rn8, "RN9": rn9, "RN10": rn10, "RN11": rn11, "RN12": rn12, "RN13": rn13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

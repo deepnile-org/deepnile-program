@@ -17,6 +17,7 @@ static uint64_t g_devs_next = 0, g_devs_look_next = 0, g_devs_watch_since = 0;
 static bool g_devs_said_bad = false;     // an answer of another form, said once a node
 static bool g_devs_named = false;        // the home's own name given once a node start (132.1)
 static string g_devs_selfkey;            // this device's key, 64 hex ("" none yet)
+static std::atomic<uint64_t> g_devs_stat_at{0};   // when this computer's stat is made again (devs_stat_look); 0: at once
 
 static const string& devs_self_key() {
     if (g_devs_selfkey.empty() && dnos::exists(keyp(DN_T("device.key")))) {
@@ -79,6 +80,28 @@ static J devs_parts(const string& hexs) {
     }
     return out;
 }
+// P142, section 132 "which computers have not taken the new words": the node says nothing of it per computer (its
+// `dir owner devices` line has no such field, `recstat` is this computer's own), so each engine says in its own stat
+// the time of the OWNREC its node holds (`rec`, the record's `made`), and the others compare it with their own. -1: that
+// computer's program did not say (an engine before 0.1.98, or no stat came)
+static double devs_stat_rec(const string& hexs) {
+    std::vector<unsigned char> raw;
+    if (hexs.empty() || hexs == "-" || !pair_unhex(hexs, raw, 512)) return -1;
+    J j; string text((const char*)raw.data(), raw.size());
+    if (!dn::parse(text, j) || !j.is_obj() || j.num("v", 0) != 1) return -1;
+    const J* r = j.get("rec");
+    return r && r->is_num() && r->n > 0 && r->n < 1e11 && r->n == std::floor(r->n) ? r->n : -1;
+}
+// the real node's refusals of `dir owner name` and `dir owner revoke` (mt-node v9.8m: they begin `bad:`), each as one
+// word of the engine's. A line the engine does not know is "node": the node's own text is never shown
+static const char* devs_refusal(const string& got) {
+    auto has = [&](const char* w) { return got.find(w) != string::npos; };
+    if (has("without --owner-key")) return "not_home";
+    if (has("cannot remove itself")) return "self";
+    if (has("not one of this owner's computers") || has("a removed computer is not renamed")) return "gone";
+    if (has("NAME (64 bytes")) return "name";
+    return "node";
+}
 static const char* devs_state(const Dev& d) {
     if (d.self) return "here";
     if (d.revoked > 0) return "removed";
@@ -106,6 +129,10 @@ static J devs_obj() {
             o.set("state", devs_state(*d)); o.set("home", d->home); o.set("since", d->since > 0 ? J(d->since) : J());
             if (d->revoked > 0) o.set("told", d->gone);
             if (!d->self && d->revoked <= 0 && !d->up && d->seen >= 0) o.set("seen", d->seen);   // seconds since it was last seen, while the node remembers
+            if (!d->self && d->revoked <= 0) {   // P142: its recovery words against this computer's, by what its own program last said
+                double mine = rc_made(), his = devs_stat_rec(d->stat);
+                if (mine > 0 && his > 0) o.set("words", his < mine ? "old" : his > mine ? "new" : "same");
+            }
             // this computer's own parts are the engine's own stat (the node need not echo it)
             o.set("parts", !d->self ? devs_parts(d->stat) : g_devs_stat.empty() ? J() : devs_parts(hex((const unsigned char*)g_devs_stat.data(), g_devs_stat.size())));
             a.push(o);
@@ -158,6 +185,12 @@ static bool devs_take(const string& got) {
         if (v.size() < 64) v.push_back(std::move(d));
     }
     if (!ended || said < 0 || (size_t)said != v.size() + (size_t)skipped) return false;
+    // P142: the real node answers `ok 0` while it has no owner yet, and a joined computer's node may hold the others'
+    // records a moment before its own. A list that names no computer as this one (and no removal of it) is not the list
+    // yet: the last one stays, the friends file keeps its keys (DV-I5), the node's next `devices` event asks again
+    bool self_named = removed;
+    for (auto& d : v) if (d.self) self_named = true;
+    if (!self_named) return false;
     if (skipped) LOG.line("DEVICES", std::to_string(skipped) + " line(s) of the node's list skipped: a key of another form");
     g_devs = std::move(v); g_devs_removed = removed; g_devs_known = true;
     return true;
@@ -195,7 +228,9 @@ static void devs_look() {
     if (g_devs_ask.valid() && g_devs_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_devs_ask.get();
         int before = g_friends_others;
+        const bool knew = g_devs_known;
         if (devs_take(got)) {
+            if (!knew) g_frs_want = true;   // P142: the friends' list is taken once this one is (friends.inc)
             friends_write();
             bool open_now = share_obj().flag("on") || g_friends_others > 0;   // part 2b; only when the other computers came or went: a change of sharing alone starts nothing again here
             if ((before > 0) != (g_friends_others > 0) && open_now != g_node_open_given && !pair_running() && !ask_any_open() && n->st != CS::STOPPING) {
@@ -210,7 +245,7 @@ static void devs_look() {
             devs_notify();
         } else if (!g_devs_said_bad) {
             g_devs_said_bad = true;
-            LOG.line("DEVICES", "the node's answer to dir owner devices was of another form (" + (got.empty() ? string("no answer") : got.rfind("bad", 0) == 0 ? string("bad: an older node") : string("cut")) + "); the list stays as it was");
+            LOG.line("DEVICES", "the node's answer to dir owner devices was of another form (" + (got.empty() ? string("no answer") : got.rfind("bad", 0) == 0 ? string("bad: an older node") : got.rfind("ok ", 0) == 0 || got.find("\nok ") != string::npos ? string("it names no computer as this one yet") : string("cut")) + "); the list stays as it was");
         }
     }
     bool watched = devs_watched();
@@ -231,19 +266,20 @@ static void devs_look() {
 
 // what this computer holds, for its owner's other computers (132.1); never under g_mu (the models' lock first)
 static void devs_stat_look() {
-    static uint64_t next = 0;
     uint64_t now = mono_ms();
-    if (now < next) return;
-    next = now + scaled(5);
+    if (now < g_devs_stat_at.load()) return;
+    g_devs_stat_at = now + scaled(5);
     J ml = model_list(), parts = J::arr();
     if (ml.is_arr()) for (auto& m : ml.a) {
         const J* held = m.get("held");
         if (!held || !held->is_arr() || held->a.empty() || parts.a.size() >= 8) continue;
         J o = J::obj(); o.set("model", m.str("id")); o.set("held", (double)held->a.size()); o.set("of", m.num("parts", 0)); o.set("at", *held); parts.push(o);
     }
+    double made = 0;   // P142: the time of the OWNREC this computer's node holds, for the others' "has not taken the new words yet"
+    { std::lock_guard<std::mutex> g(g_mu); made = rc_made(); }
     string s;
     for (;;) {
-        J j = J::obj(); j.set("v", 1); j.set("parts", parts);
+        J j = J::obj(); j.set("v", 1); j.set("parts", parts); if (made > 0) j.set("rec", made);
         s = dn::dump(j);
         if (s.size() <= 512 || parts.a.empty()) break;
         parts.a.pop_back();
@@ -252,6 +288,17 @@ static void devs_stat_look() {
     g_devs_stat = s;
 }
 
+// P142: the op's answer for a line the real node refused, by devs_refusal's word; the list is asked again, so a row the
+// node no longer holds leaves the page
+static void devs_refused(const std::shared_ptr<Client>& c, const J& id, const string& got) {
+    const string why = devs_refusal(got);
+    g_devs_want = true;
+    J d = J::obj();
+    if (why == "not_home" || why == "self") { d.set("why", why); c->error(id, "not_available", "err.not_available", d); }
+    else if (why == "gone") c->error(id, "not_found", "err.not_found");
+    else if (why == "name") { d.set("why", "name"); c->error(id, "bad_request", "err.bad_request", d); }
+    else c->error(id, "not_ready", "err.f01", d);
+}
 // the three ops (132.2); true when op was one of them (answered)
 static bool devs_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
     if (op != "device.list" && op != "device.rename" && op != "device.remove") return false;
@@ -286,7 +333,7 @@ static bool devs_op(const std::shared_ptr<Client>& c, const J& id, const string&
         if (d->revoked > 0) { c->error(id, "not_found", "err.not_found"); return true; }
         string line = "dir owner name " + key + " " + pair_pct(name) + " " + (d->system.empty() ? string("-") : pair_pct(d->system));
         string got = pair_talk(g, line);
-        if (got != "ok") { LOG.line("DEVICES", "the node did not take a computer's new name (" + (got.empty() ? string("no answer") : got.substr(0, got.find(' '))) + ")"); refuse("not_ready", "err.f01", nullptr); return true; }
+        if (got != "ok") { LOG.line("DEVICES", string("the node did not take a computer's new name (") + (got.empty() ? "no answer" : devs_refusal(got)) + ")"); devs_refused(c, id, got); return true; }
         for (auto& x : g_devs) if (x.key == key) x.name = name;
         LOG.line("DEVICES", "the owner renamed one of his computers");
         g_devs_want = true;
@@ -297,7 +344,7 @@ static bool devs_op(const std::shared_ptr<Client>& c, const J& id, const string&
     if (d->self) { refuse("not_available", "err.not_available", "self"); return true; }
     if (d->revoked > 0) { c->reply(id, J::obj()); return true; }
     string got = pair_talk(g, "dir owner revoke " + key);
-    if (got != "ok") { LOG.line("DEVICES", "the node did not take a computer's removal (" + (got.empty() ? string("no answer") : got.substr(0, got.find(' '))) + ")"); refuse("not_ready", "err.f01", nullptr); return true; }
+    if (got != "ok") { LOG.line("DEVICES", string("the node did not take a computer's removal (") + (got.empty() ? "no answer" : devs_refusal(got)) + ")"); devs_refused(c, id, got); return true; }
     for (auto& x : g_devs) if (x.key == key && x.revoked <= 0) { x.revoked = (double)time(nullptr); x.gone = false; x.up = false; }
     friends_write();     // DV-I2: out of the file before the answer
     LOG.line("DEVICES", "the owner removed one of his computers; its key is out of the friends file");

@@ -3,7 +3,8 @@
 as a user runs it, the frame as the installer and as the removal, in the cases of 90.9; and the update on Linux (91.6:
 IL12-IL16), against test_update.py's test mirror (test keys outside the repository, the release tools' python-tuf on
 PYTHONPATH); a release's set and its metadata in the file (98.9, round P98: IL18, its programs built with gcc); step 2's libcurl
-and OpenSSL (100, round P99b: IL19); the icon theme's folder given the time now (90.3 as amended after P103c's RD1: IL20).
+and OpenSSL (100, round P99b: IL19); the icon theme's folder given the time now (90.3 as amended after P103c's RD1: IL20);
+the invite link's desktop entry, written and removed, and its cache step (137.4: IL28).
 Run by run_install_linux.sh, which builds
 the files (0.1.0, then the same stage packed as 0.1.1 and 0.0.9), starts an Xvfb of its own and the frame suite's
 window manager in it. Each case has a home of its own (a space and Arabic in its name, so every entry is quoted),
@@ -1658,9 +1659,89 @@ def il27():
         c.end()
 
 
+# ---------------------------------------------------------------- 137.4 (round P142; the installer's of P139): the invite link's entry
+
+DB_TOOLS = ("/usr/bin/update-desktop-database", "/bin/update-desktop-database", "/usr/local/bin/update-desktop-database")   # install.inc's own three
+DB_DONE = "the desktop's list of programs by address was written again"
+DB_NONE = "no update-desktop-database here"
+SCHEME_TYPE = "x-scheme-handler/deepnile"
+
+
+def cache_names(c):
+    """the entries the applications folder's mimeinfo.cache gives for the scheme (the file update-desktop-database
+    writes and GLib reads); None when the file is not there"""
+    t = read(os.path.join(os.path.dirname(c.entry), "mimeinfo.cache"))
+    if t is None:
+        return None
+    for ln in t.split("\n"):
+        if ln.startswith(SCHEME_TYPE + "="):
+            return [x for x in ln.split("=", 1)[1].split(";") if x]
+    return []
+
+
+def case_logs(c):
+    """every frame's log of the case: the setup's and the removal's kept copies, and the installed frame's own"""
+    out = ""
+    for f in sorted(glob.glob(os.path.join(c.logs, "*.log"))) + sorted(glob.glob(os.path.join(c.data, "logs", "shell-*.log"))):
+        out += read(f) or ""
+    return out
+
+
+def il28():
+    """137.4: the install writes a second desktop entry beside the program's own, `org.deepnile.DeepNile.link.desktop`:
+    hidden from the menus (NoDisplay=true), the program of `deepnile:` addresses (MimeType=x-scheme-handler/deepnile;),
+    its Exec the installed frame with the link start's two words (`<folder>/dn-shell --link %u`, the folder quoted by
+    the entry's rules: this home's name holds a space and Arabic), 0644, valid; the program's own entry is as 90.3
+    writes it, with no `--link` and no MimeType (its Exec line is how an installed frame knows itself). The cache step:
+    where update-desktop-database is on this system (one of the installer's own three places) the applications folder's
+    mimeinfo.cache names the link's entry, and no other, for the scheme, and the log says so; where it is not, the case
+    passes with that said (137.8's third named point) and the log's own line for it. The removal from Settings takes
+    both entries, and the cache no longer names one for the scheme"""
+    c = Case("IL28")
+    link = os.path.join(os.path.dirname(c.entry), APP + ".link.desktop")
+    tool = next((t for t in DB_TOOLS if os.access(t, os.X_OK)), None)
+    try:
+        if not c.install("0.1.0"):
+            report("IL28", False, "the install it starts from failed")
+            return
+        text = read(link) or ""
+        lines = text.split("\n")
+        exec_line = "Exec=" + exec_arg(c.prog + "/dn-shell") + " --link %u"
+        want = ["[Desktop Entry]", "Type=Application", "Name=DeepNile", exec_line, "Icon=" + entry_str(c.icon(256)), "Terminal=false", "NoDisplay=true",
+                "MimeType=" + SCHEME_TYPE + ";"]
+        miss = [w for w in want if w not in lines]
+        execs = [ln for ln in lines if ln.startswith("Exec=")]
+        starts = exec_first(entry_read(execs[0][5:])) if len(execs) == 1 else None      # read back by the entry's own rules
+        mode = stat.S_IMODE(os.stat(link).st_mode) if os.path.isfile(link) and not os.path.islink(link) else None
+        v_ok, v_said = validate(link) if mode is not None else (False, "no entry to validate")
+        own_bad = installed_ok(c, "0.1.0")
+        own = (read(c.entry) or "").split("\n")
+        own_plain = ("Exec=" + exec_arg(c.prog + "/dn-shell")) in own and not any("--link" in ln or ln.startswith("MimeType=") or ln.startswith("NoDisplay=") for ln in own)
+        logs = case_logs(c)
+        named = cache_names(c)
+        if tool:
+            cache_ok = named == [APP + ".link.desktop"] and DB_DONE in logs
+            cache_said = f"{os.path.basename(tool)} is here: mimeinfo.cache gives the scheme {named}, the log's line {DB_DONE in logs}"
+        else:
+            cache_ok = DB_NONE in logs
+            cache_said = f"update-desktop-database is not on this system: the desktop is not told (137.8, named), the log's line for it {cache_ok}; mimeinfo.cache {named}"
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        left = program_gone(c) + ([link] if os.path.lexists(link) else [])
+        named_after = cache_names(c)
+        cache_gone = not named_after if tool else True
+        ok = (not miss and len(execs) == 1 and starts == c.prog + "/dn-shell" and mode == 0o644 and v_ok and not own_bad and own_plain and cache_ok
+              and info is True and stopped and not left and gone and cache_gone)
+        report("IL28", ok, f"the link's entry: {('lacks ' + str(miss)) if miss else 'every line of 137.4'}, its one Exec starts the installed frame {starts == c.prog + '/dn-shell'} "
+               f"with `--link %u` after it {exec_line in lines}, mode {oct(mode) if mode is not None else None}; {v_said}; the program's own entry: {own_bad or 'as 90.3'}, "
+               f"no link's word in it {own_plain}; {cache_said}; the removal: Settings {info}, stopped {stopped}, left {left or 'nothing'}, its copy gone {gone}; "
+               f"after it the cache gives the scheme {named_after}")
+    finally:
+        c.end()
+
+
 TESTS = {"IL1": il1, "IL2": il2, "IL3": il3, "IL4": il4, "IL5": il5, "IL6": il6, "IL7": il7, "IL8": il8, "IL9": il9, "IL10": il10, "IL11": il11,
          "IL12": il12, "IL13": il13, "IL14": il14, "IL15": il15, "IL16": il16, "IL17": il17, "IL18": il18,
-         "IL19": il19, "IL20": il20, "IL21": il21, "IL22": il22, "IL23": il23, "IL24": il24, "IL25": il25, "IL26": il26, "IL27": il27, "SB5": sb5}
+         "IL19": il19, "IL20": il20, "IL21": il21, "IL22": il22, "IL23": il23, "IL24": il24, "IL25": il25, "IL26": il26, "IL27": il27, "IL28": il28, "SB5": sb5}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

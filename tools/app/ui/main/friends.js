@@ -3,7 +3,9 @@
    that approves the card that invites one or takes a friend's code. The page never holds a friend's key (P-I28): a
    friend is named by his id. The code is on the screen only while this place shows (as section 95's).
    Section 137: the invite's link under its code, and a link the frame was handed: its code fills the field of "I have a
-   code" and nothing is accepted by it (LK-I1); the person types the name and presses Accept. */
+   code" and nothing is accepted by it (LK-I1); the person types the name and presses Accept.
+   137.10 (P142): a link pasted into the code's field is read by the engine's friend.link (the one reader) and fills the
+   same nine digits; and a QR picture of the invite's link, drawn by qr.js, behind QR_ON. */
 (function () {
   "use strict";
   function t(k) { return window.DNWords ? window.DNWords(k) : k; }
@@ -35,6 +37,12 @@
   var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "" },
             link: null, linkSay: null, fromLink: false, focusTo: null };
   var LINK_LIFE_MS = 600000;
+  /* 137.10: the QR picture of the invite's link. OFF until its check has run (tools/app/test/test_qr.py: a second
+     encoder must give the same modules) and a phone has read the picture at the end's trial: a picture that does not
+     read is worse than none. The one constant to turn. */
+  var QR_ON = false;
+  /* a pasted text that is not a code: anything but digits, spaces and the marks people put between groups */
+  function notACode(s) { return /[^0-9\u0660-\u0669\u06F0-\u06F9\s.\-\u2013\u2014]/.test(s); }
   var host = null, headEl = null, rowsEl = null, cardEl = null, live = null, sayEl = null;
 
   function take(r) { S.list = r; S.err = null; draw(); }
@@ -145,7 +153,8 @@
         '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "code" ? "fr.inv.copied" : "fr.inv.copy")) + "</span></button></div>" +
         (typeof inv.link === "string" && inv.link ? '<p class="pr-hint" id="fr-linkh">' + esc(t("fr.inv.linkh")) + "</p>" +   /* 137.3: the same code, written as an address */
           '<div class="pr-codeline fr-linkline"><bdi class="fr-link" id="fr-link" dir="ltr" data-f="link" tabindex="-1" aria-describedby="fr-linkh">' + esc(inv.link) + "</bdi>" +
-          '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copylink" data-f="copylink"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "link" ? "fr.inv.copied" : "fr.inv.copylink")) + "</span></button></div>" : "") +
+          '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copylink" data-f="copylink"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "link" ? "fr.inv.copied" : "fr.inv.copylink")) + "</span></button></div>" +
+          qrHTML(inv.link) : "") +
         (typeof inv.tries_left === "number" && inv.tries_left < 5 ? '<p class="dn-state" role="status"><i class="dn-dot pr-warn"></i><span>' + esc(triesText(inv.tries_left)) + "</span></p>" : "") +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("fr.inv.cancel")) + "</button></div>";
     } else if (st === "joining") {
@@ -155,7 +164,7 @@
       h += '<p class="m-okline" role="status"><i class="m-dot"></i><span>' + fill("fr.inv.done", { name: nm }) + "</span></p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.inv.ok")) + "</button></div>";
     } else if (st === "failed") {
-      var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1 }[inv.why] ? inv.why : "other";
+      var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1, no_answer: 1 }[inv.why] ? inv.why : "other";
       h += '<p class="m-bad" role="alert">' + esc(t("fr.f." + why)) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.again")) + "</button></div>";
     } else if (st === "name") {
@@ -168,7 +177,7 @@
       h += '<form class="pr-field" data-form="accept">' + (S.fromLink ? '<p class="dn-state" role="status" id="fr-linkgot"><i class="dn-dot"></i><span>' + esc(t("fr.link.got")) + "</span></p>" : "") +
         '<label class="dn-label" for="fr-codein">' + esc(t("pr.join.label")) + "</label>" +
         '<input class="dn-field dn-code-in" id="fr-codein" data-f="icode" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="fr-codeh" value="' + esc(grouped(S.typed.code)) + '">' +
-        '<p class="pr-hint" id="fr-codeh">' + esc(t("pr.join.hint")) + "</p>" +
+        '<p class="pr-hint" id="fr-codeh">' + esc(t("fr.acc.hint")) + "</p>" +
         '<label class="dn-label" for="fr-name">' + esc(t("fr.inv.name")) + "</label>" +
         '<input class="dn-field" id="fr-name" data-f="iname" maxlength="64" spellcheck="false" autocomplete="off" value="' + esc(S.typed.name) + '"><p class="pr-hint">' + esc(t("fr.inv.nameh")) + "</p>" +
         (S.cardFail ? '<p class="m-bad" role="alert">' + esc(t(S.cardFail)) + "</p>" : "") +
@@ -181,10 +190,37 @@
     }
     return h;
   }
+  /* 137.10: the link as a QR picture, with its words; the link itself stands above it as text (the picture's text
+     alternative). Nothing when the picture is off, the encoder is not loaded, or the link is not one it draws */
+  function qrHTML(link) {
+    if (!QR_ON || !window.DNQR) return "";
+    var pic = DNQR.svg(link, t("fr.inv.qralt"));
+    return pic ? '<figure class="fr-qrbox" id="fr-qr">' + pic + '<figcaption class="pr-hint">' + esc(t("fr.inv.qrh")) + "</figcaption></figure>" : "";
+  }
+  /* 137.10: a link pasted into the code's field. The engine's reader says its nine digits or refuses it; the digits
+     fill the field and nothing is accepted (LK-I1): the name and the press on Accept are the person's */
+  function pasted(text) {
+    var link = String(text || "").trim();
+    S.linkSay = null; S.cardFail = null;
+    if (!link || link.length > 200) { S.cardFail = "fr.link.paste"; draw({ card: "icode" }); return; }
+    DNE.call("friend.link", { link: link }).then(function (m) {
+      if (S.view !== "have" || (S.list && S.list.invite)) return;   /* the card moved on meanwhile */
+      if (m.ok && m.r && typeof m.r.code === "string" && /^[0-9]{9}$/.test(m.r.code)) {
+        S.typed.code = m.r.code; S.fromLink = true; S.cardFail = null;
+        draw({ card: S.typed.name.trim() ? "go" : "iname" });
+      } else {
+        S.fromLink = false;
+        S.cardFail = m.err && m.err.code === "bad_request" ? "fr.link.paste" : "dv.fail";
+        draw({ card: "icode" });
+      }
+    });
+  }
   function failKey(m) {
     var e = m.err || {}, why = e.d && e.d.why;
     if (e.code === "busy") return "fr.f.busy";
     if (why === "full") return "fr.f.full";
+    if (why === "not_home") return "fr.joined0";   /* P142: the node says this is not the computer that approves */
+    if (e.code === "bad_request" && why === "code") return "fr.f.code";
     return "dv.fail";
   }
   function cardAct(a) {
@@ -249,6 +285,13 @@
       else if (f === "icode") { S.typed.code = digits(e.target.value); var g = grouped(S.typed.code); if (e.target.value !== g) e.target.value = g; }
       var go = cardEl.querySelector("[data-f=go]");
       if (go) go.disabled = S.busy || !S.typed.name.trim() || (S.view === "have" && S.typed.code.length !== 9);
+    });
+    cardEl.addEventListener("paste", function (e) {   /* 137.10: a pasted link, read by the engine; a pasted code goes on as typed */
+      if (!e.target.getAttribute || e.target.getAttribute("data-f") !== "icode") return;
+      var text = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData("text") : "";
+      if (!text || !notACode(text)) return;
+      e.preventDefault();
+      pasted(text);
     });
     cardEl.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !(S.list && S.list.invite) && S.view !== "menu") { e.preventDefault(); e.stopPropagation(); cardAct("back"); }

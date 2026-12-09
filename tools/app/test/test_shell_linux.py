@@ -3,7 +3,8 @@
 through the frame's test hook (--test only) and the suite's own X server. Run by run_shell_linux.sh, which starts an Xvfb
 of its own and fake_wm.py in it (its compositor's part on, so GTK draws its shadow), so no window reaches a real screen.
 The tray's cases use the run's own D-Bus daemon (nothing activatable on it) and the suite's fake watcher (fake_sni.py).
-The engine is tools/engine's (DN_ENGINE), started by the engine suite's helpers.
+The engine is tools/engine's (DN_ENGINE), started by the engine suite's helpers. SH29-SH32 and SHL23 are the invite
+link's (program-spec 137.4): the link start and the first frame's socket lines; SH30 needs an engine that has Friends.
 
     bash tools/app/test/run_shell_linux.sh OUT [SH1 ...]
 """
@@ -3078,8 +3079,451 @@ def sh28():
         e.close()
 
 
+# ---------------------------------------------------------------- a friend's invite link from outside (program-spec 137.4 to 137.6; round P142, on the frame of round P139)
+LINK = "deepnile://friend/"
+L_CODE, L_CODE2, L_CODE3 = "613470952", "135792468", "908172635"   # the suite's own digits: the code of no node
+L_GROUPED = " ".join(L_CODE[i:i + 3] for i in range(0, 9, 3))
+LINK_SPY = """() => { window.__raw = []; window.__lk = [];
+    chrome.webview.addEventListener('message', ev => { const m = ev.data; if (m && m.shell === 'link') window.__raw.push(m); });
+    DNE.onLink(l => window.__lk.push(l)); return true; }"""
+LINK_HAVE = """() => { const c = document.getElementById('fr-card'); if (!c) return null;
+    const v = f => { const e = c.querySelector('[data-f=' + f + ']'); return e ? e.value : null; }, go = c.querySelector('[data-f=go]');
+    return { code: v('icode'), name: v('iname'), go: go ? go.disabled : null, got: !!document.getElementById('fr-linkgot') }; }"""
+LINK_TOOK = "a friend's link: its code goes to the page's field"
+LINK_NOT_WHOLE = "a friend's link that is not whole: the page is told"
+LINK_HANDED = "a second start handed a friend's link to the first window"
+LINK_STARTED = "a friend's link started DeepNile: it waits for the page"
+LINK_WORDS = "a start that names a link among other words: nothing of it taken"
+LINK_DROPPED = "an address from outside that is not a friend's link (%s): dropped"
+LINE_UNKNOWN = "a second start's request the frame does not know"
+
+
+def frame_log(data):
+    """the frames' log of a data folder, whichever start wrote it (a link start writes where its first frame does)"""
+    d = os.path.join(data, "logs")
+    out = ""
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if fn.startswith("shell-"):
+            with open(os.path.join(d, fn), encoding="utf-8", errors="replace") as f:
+                out += f.read()
+    return out
+
+
+def logs_beside(data):
+    """every other file of the data folder's logs (the engine's own among them), as text"""
+    d = os.path.join(data, "logs")
+    out = ""
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        p = os.path.join(d, fn)
+        if not fn.startswith("shell-") and os.path.isfile(p):
+            with open(p, encoding="utf-8", errors="replace") as f:
+                out += f.read()
+    return out
+
+
+def link_pieces(text, code, words=True):
+    """what a text holds of a link's code or of an address (LK-I5, LK-I2: nothing): six digits in a row of the code
+    anywhere (a log's own times and counts are shorter runs of digits, so "no digit of the code" is read as no piece
+    of it long enough to be the code's), the code grouped in threes; with WORDS the scheme with its colon and the
+    word `friend` with its slash too"""
+    t = text.lower()
+    grouped = " ".join(code[i:i + 3] for i in range(0, 9, 3))
+    found = {code[i:i + 6] for i in range(len(code) - 5) if code[i:i + 6] in t} | ({grouped} if grouped in t else set())
+    if words:
+        found |= {w for w in ("deepnile:", "deepnile-test:", "friend/") if w in t}
+    return sorted(found)
+
+
+def link_popen(data, words, exe=None, env=None):
+    """a start as the desktop makes one for a pressed address (the link's entry: `dn-shell --link %u`), WORDS after the
+    frame's own name. DN_TEST_LINK_DATA names the data folder whose frame gets the link and turns --test on for this
+    start (137.4): no word of the command line can, and without it the start would use the person's own data folder.
+    Its output goes to the run's frames.txt under a line that does not name the words"""
+    out = open(os.path.join(OUT, "frames.txt"), "a", encoding="utf-8")
+    out.write(f"\n== {time.strftime('%H:%M:%S')} a link start ({len(words)} words)\n")
+    out.flush()
+    p = subprocess.Popen([exe or SHELL] + list(words), stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+                         env=dict(frame_env(), DN_TEST_LINK_DATA=data, **(env or {})))
+    out.close()
+    return p
+
+
+def link_start(data, words, env=None, timeout=20):
+    """a link start that is to end: its exit code (None when it had not ended in TIMEOUT s and was ended here) and
+    the seconds it took"""
+    t0 = time.time()
+    p = link_popen(data, words, env=env)
+    try:
+        return p.wait(timeout), time.time() - t0
+    except subprocess.TimeoutExpired:
+        p.send_signal(signal.SIGTERM)
+        try:
+            p.wait(5)
+        except Exception:
+            p.kill()
+            p.wait(5)
+        return None, time.time() - t0
+
+
+def link_frame(data):
+    """a frame on the suite's own page, started hidden, its page listening for the frame's link messages (the raw
+    message and what the bridge hands on)"""
+    s = Shell(data, extra=["--background"]).start()
+    try:
+        wait_for(lambda: "READY" in s.log(), 15)
+        up(s)
+        s.page.evaluate(LINK_SPY)
+        return s
+    except Exception:
+        s.close()
+        raise
+
+
+def link_away(sh):
+    w = sh.win()
+    return not w["visible"] and not w["mapped"]
+
+
+def link_shown(sh):
+    w = sh.win()
+    return bool(w["visible"] and w["mapped"] and not w["hidden"])
+
+
+def link_seen(sh, n, timeout=5):
+    """the link messages the page has had from its frame, once there are N (or the time is up)"""
+    wait_for(lambda: sh.page.evaluate("window.__raw.length") >= n, timeout)
+    return sh.page.evaluate("window.__raw"), sh.page.evaluate("window.__lk")
+
+
+def seen_js(page, expr, timeout_ms=10000):
+    try:
+        return bool(wait_js(page, expr, timeout_ms))
+    except TimeoutError:
+        return False
+
+
+def one_line(data, line, timeout=4):
+    """a request written to the first frame's own socket (<data>/run/shell.sock, single.inc) as a second start writes
+    one: LINE (text, or bytes) and a newline. Returns the frame's answer ("ok\\n"), or "" when it closed the connection
+    without one"""
+    b = line if isinstance(line, bytes) else line.encode("utf-8")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(os.path.join(data, "run", "shell.sock"))
+        s.sendall(b + b"\n")
+        got = b""
+        while b"\n" not in got:
+            more = s.recv(64)
+            if not more:
+                break
+            got += more
+        return got.decode("ascii", "replace")
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def sh29():
+    """137.4, a link start that finds the first frame: `dn-shell --link deepnile://friend/<nine digits>` ends 0, having
+    handed the first frame `link NNNNNNNNN` on its socket; the first frame, hidden, shows its window; its page gets
+    exactly {"shell":"link","kind":"friend","code":"<the nine digits>"} (LK-I4: digits, never an address) and the bridge
+    hands on the kind and the code; the page's link_taken makes the frame forget it (a later hello_state brings no
+    second message, LK-I5); a second link, its scheme and its word in capitals and the start holding an activation
+    token (`link NNNNNNNNN token`), replaces the first; the frames' log has its two lines for each and no piece of
+    either code, no scheme and no address (LK-I5), and no other log of the data folder has a piece of a code"""
+    e = Engine().start()
+    s = None
+    try:
+        s = link_frame(e.data)
+        hid = link_away(s)
+        rc, took = link_start(e.data, ["--link", LINK + L_CODE])
+        shown = bool(wait_for(lambda: link_shown(s), 5))
+        raw, lk = link_seen(s, 1)
+        first = raw == [{"shell": "link", "kind": "friend", "code": L_CODE}] and lk == [{"kind": "friend", "code": L_CODE}]
+        time.sleep(0.5)                                # the page's link_taken reaches the frame
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+        time.sleep(1.0)
+        forgot = s.page.evaluate("window.__raw.length") == 1
+        rc2, _ = link_start(e.data, ["--link", "DeepNile://Friend/" + L_CODE2], env={"XDG_ACTIVATION_TOKEN": "dn-suite-token-1"})
+        raw2, lk2 = link_seen(s, 2)
+        second = raw2[1:] == [{"shell": "link", "kind": "friend", "code": L_CODE2}] and lk2[1:] == [{"kind": "friend", "code": L_CODE2}]
+        log = s.log()
+        lines = (log.count(LINK_TOOK), log.count(LINK_HANDED))
+        leak = link_pieces(log, L_CODE) + link_pieces(log, L_CODE2) + link_pieces(logs_beside(e.data), L_CODE, False) + link_pieces(logs_beside(e.data), L_CODE2, False)
+        still = s.p.poll() is None
+        ok = hid and rc == 0 and took < 8 and shown and first and forgot and rc2 == 0 and second and lines == (2, 2) and not leak and still
+        report("SH29", ok, f"the frame hidden {hid}; a link start ended {rc} in {took:.1f} s: the window shown {shown}, the page got the kind and the nine digits and nothing else {first} "
+               f"({len(raw)} message); after its link_taken a hello_state brought no second {forgot}; a second link, in capitals and with a token, ended {rc2} and its digits came {second}; "
+               f"the log's lines (taken, handed) {lines}; of the codes or an address in the logs: {leak or 'nothing'}; the first frame goes on {still}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def link_home():
+    """an engine that is the home of its owner, with the fake node and no friend, as test_friends_ui's home_win makes
+    one: the terms agreed, the owner made, the recovery words checked, the first run finished; no frame. Returns the
+    engine, a channel of the suite's and whether the node is up"""
+    import test_devices as TD
+    from test_devices import SELF, dev
+    from test_friends import frscript
+    from test_pair import home_keys, up as pair_up
+
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Ubuntu 24.04", home=1, self_=1, up_=1, seen=0)])
+        frscript(e, lines=[])
+    e, c, node_ok = pair_up(True, pre)
+    words = c.call("id.recovery.show")["r"]["words"]
+    c.call("id.recovery.check", {"at": [1, 2], "words": words[:2]})
+    c.call("first.measure")
+    c.call("first.finish")
+    return e, c, node_ok
+
+
+def sh30():
+    """137.4 and 137.5, a link start that finds no frame: it goes on as a plain start with the link held for its page.
+    The frame is a copy in a folder of the suite's with the pages beside it, as an install lays them (a link start
+    takes no --ui and no --page: LK-I7), on a home's engine that is already up. The start stays as the frame: its log
+    says a link started it, its window is shown, its page is the main one, and the page, which was not there when the
+    link came, gets it at its hello_state: Friends opens with the nine digits grouped in the code's field, the name
+    empty, Accept off (137.3); the node is asked nothing (LK-I1); the frame forgot the link at the page's link_taken
+    (a later hello_state brings no message); no log has a piece of the code or an address. The page is read through
+    the frame's test hook, which DN_TEST_LINK_DATA's --test opens"""
+    from test_friends import taken
+    e = c = s = None
+    try:
+        e, c, node_ok = link_home()
+        stage = tempdir("dn-link-")
+        exe = os.path.join(stage, "dn-shell")
+        shutil.copy2(SHELL, exe)
+        shutil.copytree(UI, os.path.join(stage, "ui"))
+        s = Shell(e.data)
+        s.p = link_popen(e.data, ["--link", LINK + L_CODE], exe=exe)
+        started = bool(wait_for(lambda: LINK_STARTED in s.log(), 20))
+        reached = False
+        try:
+            s.hook = Hook(e.data)
+            s.page = Page(s.hook, xs())
+            reached = seen_js(s.page, "window.DNE !== undefined", 15000)
+        except Exception:
+            reached = False
+        stayed = s.p.poll() is None
+        shown = field = main = forgot = False
+        have = None
+        if reached:
+            shown = bool(wait_for(lambda: link_shown(s), 20))
+            field = seen_js(s.page, "!!document.getElementById('place-friends') && !document.getElementById('place-friends').hidden && "
+                                    f"(document.querySelector('#fr-card [data-f=icode]') || {{}}).value === {L_GROUPED!r}", 20000)
+            have = s.page.evaluate(LINK_HAVE)
+            main = s.page.url.startswith("deepnile://app/main/index.html")
+            s.page.evaluate(LINK_SPY)
+            s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+            time.sleep(1.0)
+            forgot = s.page.evaluate("window.__raw.length") == 0
+        time.sleep(1.0)
+        asked = [x for x in taken(e, "frpake") if x.startswith("pake enter ")]
+        log = s.log()
+        plain = log.count("START dn-shell") == 1 and "test switches on" in log and LINK_HANDED not in log
+        leak = link_pieces(log, L_CODE) + link_pieces(logs_beside(e.data), L_CODE, False)
+        filled = bool(field) and bool(have) and have["code"] == L_GROUPED and have["name"] == "" and have["go"] is True and have["got"]
+        ok = node_ok and started and plain and stayed and reached and shown and main and filled and forgot and not asked and not leak
+        report("SH30", ok, f"the home's engine and node up {node_ok}; no frame was running: the link start stayed as the frame {stayed}, one START and the link's line {started and plain}; "
+               f"its page reached through the test hook {reached}, its window shown {shown}, the main page {main}; Friends open with the digits grouped in the field {bool(field)}: {have}; "
+               f"a later hello_state brought no message {forgot}; the node asked {asked or 'nothing'}; of the code or an address in the logs: {leak or 'nothing'}")
+    finally:
+        if s and s.p:
+            s.close()
+        if c:
+            c.close()
+        if e:
+            e.close()
+
+
+def sh31():
+    """137.5 and LK-I7, a link start whose command line holds other words: it ends 1, the log has the one line for it,
+    and nothing of it is taken: the page of the running frame gets no message and no other word is obeyed (the data
+    folder a word names is never made; `--version` and `--sandbox-check` do not answer and end 0; `--setup` and `--page`
+    start nothing). Windows' rule, word for word. Every one of these starts runs with DN_TEST_LINK_DATA, which an
+    address cannot set"""
+    e = Engine().start()
+    s = None
+    try:
+        s = Shell(e.data).start()
+        up(s)
+        s.page.evaluate(LINK_SPY)
+        other = os.path.join(tempdir("dn-link-"), "other data")
+        good = LINK + L_CODE
+        tries = [("a data folder after the address", ["--link", good, "--data", other]),
+                 ("a test switch before it", ["--test", "--link", good]),
+                 ("the address with no --link", [good]),
+                 ("--link with no address", ["--link"]),
+                 ("the address twice", ["--link", good, good]),
+                 ("a data folder, the version's word and the address", ["--data", other, "--version", good]),
+                 ("the sandbox check's word and the address", ["--sandbox-check", good]),
+                 ("the installer's words after it", ["--link", good, "--setup", os.path.join(other, "x.run"), "--setup-version", "0.1.0"]),
+                 ("a page's word and the address in capitals", ["--page", "install/index.html", "DEEPNILE://FRIEND/" + L_CODE])]
+        ends = []
+        for _, words in tries:
+            rc, took = link_start(e.data, words, timeout=15)
+            ends.append((rc, round(took, 1)))
+        time.sleep(1.0)
+        raw = s.page.evaluate("window.__raw")
+        log = s.log()
+        n = log.count(LINK_WORDS)
+        quiet = LINK_TOOK not in log and LINK_HANDED not in log and LINK_STARTED not in log and log.count("START dn-shell") == 1
+        made = os.path.exists(other)
+        leak = link_pieces(log, L_CODE)
+        still = s.p.poll() is None
+        bad = [f"{name}: ended {rc} in {t} s" for (name, _), (rc, t) in zip(tries, ends) if rc != 1 or t > 8]
+        ok = not bad and n == len(tries) and raw == [] and quiet and not made and not leak and still
+        report("SH31", ok, f"{len(tries)} link starts with other words: " + ("each ended 1" if not bad else " | ".join(bad)) + f"; the log's line for it {n} times; "
+               f"the running frame's page got {raw or 'no message'}, no link taken, handed or started and no second frame {quiet}; the data folder a word named was made {made}; "
+               f"of the code or an address in the log: {leak or 'nothing'}; the first frame goes on {still}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh32():
+    """137.4, 137.5 and LK-I2, LK-I3: an address from outside that is not a friend's link is dropped. The pages' own
+    `deepnile://app/...` (the very address the web view serves the pages at) and `deepnile://settings` (the reader's
+    word `kind`), two other schemes (`scheme`), one past 64 bytes (`long`), one with a space in it (`form`): each start
+    ends 0, the log has one line with the reader's word and no part of the address, no frame is started for it when
+    none runs, and with a hidden frame running the window stays hidden, its page gets no message and stays where it
+    was. A friend's link that is not whole (eight digits; a query after the nine) is the other thing: the window is
+    shown and the page gets {"shell":"link","kind":"friend","bad":true}, no digit with it (the socket's `linkbad`)"""
+    e = Engine().start()
+    s = None
+    try:
+        drops = [("the pages' own address", "deepnile://app/main/index.html", "kind"), ("another word of ours", "deepnile://settings", "kind"),
+                 ("a scheme that only begins as ours", "deepnile-test://friend/" + L_CODE, "scheme"), ("another scheme", "https://friend/" + L_CODE, "scheme"),
+                 ("past 64 bytes", LINK + L_CODE + "0" * 40, "long"), ("a space in it", LINK + L_GROUPED, "form")]
+        # no frame runs: nothing is started for a dropped address
+        rc0, took0 = link_start(e.data, ["--link", drops[0][1]])
+        log0 = frame_log(e.data)
+        none = rc0 == 0 and took0 < 8 and "START dn-shell" not in log0 and not os.path.exists(os.path.join(e.data, "frame.running")) \
+            and not os.path.exists(os.path.join(e.data, "run", "shell.sock")) and log0.count(LINK_DROPPED % "kind") == 1
+        s = link_frame(e.data)
+        hid = link_away(s)
+        at = s.page.url
+        ends = []
+        for _, address, word in drops:
+            before = s.log().count(LINK_DROPPED % word)
+            rc, took = link_start(e.data, ["--link", address])
+            ends.append((rc, round(took, 1), s.log().count(LINK_DROPPED % word) - before))
+        time.sleep(1.0)
+        hidden = link_away(s)
+        raw = s.page.evaluate("window.__raw")
+        same_page = s.page.url == at
+        log = s.log()
+        quiet = LINK_TOOK not in log and LINK_NOT_WHOLE not in log and LINK_HANDED not in log
+        parts = [w for w in ("://", "app/main", "index.html", "deepnile-test") if w in log.lower()] + link_pieces(log, L_CODE)
+        bad = [f"{name}: ended {rc} in {t} s, its line {n}" for (name, _, _), (rc, t, n) in zip(drops, ends) if rc != 0 or t > 8 or n != 1]
+        # a friend's link that is not whole
+        rc8, _ = link_start(e.data, ["--link", LINK + L_CODE[:8]])
+        shown = bool(wait_for(lambda: link_shown(s), 5))
+        raw8, lk8 = link_seen(s, 1)
+        rcq, _ = link_start(e.data, ["--link", LINK + L_CODE + "?a=1"])
+        rawq, lkq = link_seen(s, 2)
+        not_whole = rawq == [{"shell": "link", "kind": "friend", "bad": True}] * 2 and lkq == [{"kind": "friend", "code": None}] * 2 and len(raw8) == 1
+        log = s.log()
+        leak = link_pieces(log, L_CODE) + link_pieces(logs_beside(e.data), L_CODE, False)
+        ok = none and hid and not bad and hidden and raw == [] and same_page and quiet and not parts and rc8 == 0 and rcq == 0 and shown and not_whole \
+            and log.count(LINK_NOT_WHOLE) == 2 and not leak
+        report("SH32", ok, f"with no frame running a dropped address ended {rc0} in {took0:.1f} s and started nothing {none}; with a hidden frame, {len(drops)} addresses that are not a friend's link: "
+               + ("each ended 0 with its one line and the reader's word" if not bad else " | ".join(bad)) + f"; the window still hidden {hidden}, the page got {raw or 'no message'} and is where it was {same_page}, "
+               f"nothing taken {quiet}; parts of an address in the log: {parts or 'none'}; a friend's link of eight digits ended {rc8} and one with a query {rcq}: the window shown {shown}, "
+               f"the page told twice that a link was not whole, with no digit {not_whole}; of the code in the logs: {leak or 'nothing'}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def shl23():
+    """137.4, the first frame's socket (section 75's `show` line; single.inc): beside `show [token]` it takes
+    `link NNNNNNNNN [token]` and `linkbad [token]` and nothing else of a link. The suite writes the lines itself, as a
+    second start does. The four whole forms are answered `ok` and reach the page (the digits, or the fact of a link
+    that is not whole): they show that the suite's writing is the frame's reading. Every malformed line is refused:
+    no answer, one log line for it, no message to the page, and no digit of it in the log: eight digits, ten, a letter
+    among them, digits of another script, two spaces, a space after the digits and nothing, a token with a space, a
+    control byte or past 256 bytes, the word in capitals, a whole address where the digits go (LK-I4: the first frame
+    takes digits, never an address), `linkbad` with a space in what follows, a control byte, past 256 bytes or with
+    no space before it, and a `link` line of 600 bytes with no end"""
+    e = Engine().start()
+    s = None
+    try:
+        s = Shell(e.data).start()
+        up(s)
+        s.page.evaluate(LINK_SPY)
+        whole = [("the digits alone", "link " + L_CODE, {"shell": "link", "kind": "friend", "code": L_CODE}),
+                 ("the digits and a token", "link " + L_CODE2 + " dn-suite-token-2", {"shell": "link", "kind": "friend", "code": L_CODE2}),
+                 ("linkbad alone", "linkbad", {"shell": "link", "kind": "friend", "bad": True}),
+                 ("linkbad and a token", "linkbad dn-suite-token-3", {"shell": "link", "kind": "friend", "bad": True})]
+        took = []
+        for i, (_, line, want) in enumerate(whole):
+            ans = one_line(e.data, line)
+            raw, _ = link_seen(s, i + 1, 3)
+            took.append(ans == "ok\n" and len(raw) == i + 1 and raw[-1] == want)
+        n_raw = len(s.page.evaluate("window.__raw"))
+        d = L_CODE3
+        arabic = "".join(chr(0x660 + int(x)) for x in d)
+        wrong = [("eight digits", "link " + d[:8]), ("ten digits", "link " + d + "0"), ("a letter among them", "link " + d[:8] + "x"),
+                 ("digits of another script", "link " + arabic), ("two spaces", "link  " + d), ("a space after the digits and nothing", "link " + d + " "),
+                 ("a token with a space", "link " + d + " a b"), ("a token with a control byte", b"link " + d.encode() + b" a\x01b"),
+                 ("a token past 256 bytes", "link " + d + " " + "t" * 257), ("the word in capitals", "LINK " + d),
+                 ("a whole address where the digits go", "link " + LINK + d), ("the address alone", LINK + d),
+                 ("the digits with no word", d), ("linkbad and words with a space", "linkbad a b"), ("linkbad and a control byte", b"linkbad a\x01b"),
+                 ("linkbad and 257 bytes", "linkbad " + "t" * 257), ("linkbad with no space before what follows", "linkbad" + d),
+                 ("linkbad and a space and nothing", "linkbad ")]
+        refused = []
+        for name, line in wrong:
+            before = s.log().count(LINE_UNKNOWN)
+            ans = one_line(e.data, line)
+            wait_for(lambda: s.log().count(LINE_UNKNOWN) > before, 3)
+            refused.append((name, ans, s.log().count(LINE_UNKNOWN) - before))
+        # a line that never ends: 600 bytes with no newline (past the frame's own bound of 512), then the frame's close
+        # (the end of the stream, or a reset when it closed with bytes of ours unread; a wait that runs out is not a close)
+        long_before = s.log().count("a second start's request too long")
+        big = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        big.settimeout(4)
+        long_closed = False
+        try:
+            big.connect(os.path.join(e.data, "run", "shell.sock"))
+            big.sendall(b"link " + d.encode() + b" " + b"t" * 585)
+            long_closed = big.recv(64) == b""
+        except socket.timeout:
+            long_closed = False
+        except OSError:
+            long_closed = True
+        finally:
+            big.close()
+        long_ok = long_closed and bool(wait_for(lambda: s.log().count("a second start's request too long") == long_before + 1, 3))
+        time.sleep(1.0)
+        raw_after = s.page.evaluate("window.__raw")
+        log = s.log()
+        bad = [f"{name}: answered {ans!r}, its line {n}" for name, ans, n in refused if ans != "" or n != 1]
+        leak = link_pieces(log, L_CODE) + link_pieces(log, L_CODE2) + link_pieces(log, L_CODE3)
+        still = s.p.poll() is None
+        ok = all(took) and n_raw == len(whole) and not bad and long_ok and len(raw_after) == n_raw and log.count(LINK_TOOK) == 2 and log.count(LINK_NOT_WHOLE) == 2 \
+            and not leak and still
+        report("SHL23", ok, f"the four whole lines answered ok and given to the page {took}; {len(wrong)} malformed lines: " + ("each refused with no answer and one log line" if not bad else " | ".join(bad)) +
+               f"; a line of 600 bytes with no end closed and logged {long_ok}; the page's messages after them still {len(raw_after)} of {n_raw}; the log's lines (taken, not whole) "
+               f"{(log.count(LINK_TOOK), log.count(LINK_NOT_WHOLE))}; of any code or an address in the log: {leak or 'nothing'}; the frame goes on {still}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
-         "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28, "SHL1": shl1, "SHL2": shl2,
+         "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28,
+         "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32, "SHL23": shl23, "SHL1": shl1, "SHL2": shl2,
          "SHL3": shl3, "SHL4": shl4, "SHL5": shl5, "SHL6": shl6, "SHL7": shl7, "SHL8": shl8, "SHL9": shl9, "SHL10": shl10,
          "SHL11": shl11, "SHL12": shl12, "SHL13": shl13, "SHL14": shl14, "SHL15": shl15, "SHL16": shl16, "SHL17": shl17, "SHL18": shl18, "SHL19": shl19, "SHL20": shl20, "SHL21": shl21, "SHL22": shl22,
          "SB1": sb1, "SB2": sb2, "SB3": sb3, "SB4": sb4, "SB6": sb6}

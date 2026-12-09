@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The place Friends (docs/program-spec.md 133.3 and 133.6; design spec 9b2): MW33-MW38, and the invite link's MW42-MW45
-(section 137: they need the engine and the frame of round P139, named by DN_ENGINE and DN_SHELL), in the Windows frame through
+(section 137: they need the engine and the frame of round P139, named by DN_ENGINE and DN_SHELL), and 137.10's MW59 and MW60
+(a pasted link, the link's QR picture: the engine of round P142), in the Windows frame through
 its test port, on the real engine with test_profile's profile and fake_node.py's `dir friend` lines and friend's `pake`
 slot (MARKDIR/friends.json), as test_friends does. Every key, name and code is the suite's own.
 
     python tools/app/test/test_friends_ui.py [MW33 ...]
 
-DN_ENGINE (default dn-engine-p135.exe) and DN_SHELL (default dn-shell-p132.exe) choose the programs.
+DN_ENGINE (default dn-engine-p142.exe) and DN_SHELL (default dn-shell-p139.exe) choose the programs.
 """
 import os
 import sys
@@ -14,8 +15,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p135.exe"))
-os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p132.exe"))
+os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p142.exe"))
+os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p139.exe"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "engine", "test"))
 from engtest import report, run, wait_for  # noqa: E402
@@ -430,7 +431,79 @@ def mw45():
         w.close()
 
 
-TESTS = {"MW33": mw33, "MW34": mw34, "MW35": mw35, "MW36": mw36, "MW37": mw37, "MW38": mw38, "MW42": mw42, "MW43": mw43, "MW44": mw44, "MW45": mw45}
+PASTE = """(text) => { const e = document.querySelector('#fr-card [data-f=icode]'); e.focus();
+  const d = new DataTransfer(); d.setData('text', text);
+  const ev = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true });
+  e.dispatchEvent(ev); return ev.defaultPrevented; }"""
+
+
+def mw59():
+    """137.10: a link pasted into the code's field fills the nine digits and accepts nothing; one that does not read says so"""
+    good = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.8, {"state": "done", "friend": FA, "_lines": [fr(FA, made=1765300000, ndev=1, up_=1, seen=0)]}]]}
+    w = home_win([], pake={"enter": good})
+    try:
+        p = w.p
+        got = place(w, 0)
+        click(w, "#fr-card [data-c=have]")
+        waitj(p, "!!document.querySelector('#fr-card [data-f=icode]')", 4000)
+        hint = w.q("#fr-codeh")
+        plain = p.evaluate(PASTE, GROUPED)                 # a code pasted is left to the field
+        held = p.evaluate(PASTE, "  " + LINK + CODE + "\n")   # a link is taken by the page
+        filled = waitj(p, f"(document.querySelector('#fr-card [data-f=icode]') || {{}}).value === {GROUPED!r}", 6000)
+        h = p.evaluate(HAVE)
+        f1 = w.focus()
+        wait_for(lambda: False, 1.0)
+        quiet = entered(w) == []
+        bads = []
+        for name, text in (("another scheme", "https://example.org/friend/" + CODE), ("eight digits", LINK + CODE[:8]), ("a query added", LINK + CODE + "?a=1"), ("words", "hello there")):
+            p.evaluate(PASTE, text)
+            said = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.link.paste')!r}", 4000)
+            s = p.evaluate(HAVE)
+            bads.append((name, bool(said) and s["code"] == GROUPED and entered(w) == []))
+            p.evaluate(PASTE, LINK + CODE)                 # a good one again takes the words away
+            waitj(p, "!document.querySelector('#fr-card .m-bad')", 4000)
+        typed(w, "#fr-card [data-f=iname]", A_NAME)
+        click(w, "#fr-card [data-f=go]")
+        done = waitj(p, "!!document.querySelector('#fr-card .m-okline')", 8000)
+        line = (entered(w) or [""])[-1].split(" ")
+        ok = (w.node_ok and got and hint == w.w("fr.acc.hint") and plain is False and held is True and filled and h["name"] == "" and h["go"] is True and h["got"] == w.w("fr.link.got")
+              and f1 == "iname" and quiet and all(b for _, b in bads) and done and line[:3] == ["pake", "enter", CODE])
+        report("MW59", ok, f"the hint \"{hint}\"; a pasted code is left to the field {plain is False}; a pasted link is taken {held is True} and its nine digits fill the field {bool(filled)}, "
+               f"\"{h['got']}\", the focus on the name {f1}, Accept off {h['go']}; a second later the node was asked nothing {quiet} (LK-I1); links that do not read, each said and the field "
+               f"unchanged: {bads}; the name typed and Accept pressed: the node's line {line[:2]} with the digits {line[2:3] == [CODE]}, done {bool(done)}")
+    finally:
+        w.close()
+
+
+def mw60():
+    """137.10: the link's QR picture. While the page keeps it off: the encoder is loaded and no picture is in the card;
+    turned on: one picture of 29 modules and four light ones around, labelled, the link above it as text"""
+    show = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]}
+    w = home_win([], pake={"show": show})
+    try:
+        p = w.p
+        got = place(w, 0)
+        click(w, "#fr-card [data-c=new]")
+        typed(w, "#fr-card [data-f=iname]", A_NAME)
+        click(w, "#fr-card [data-f=go]")
+        code = waitj(p, "!!document.querySelector('#fr-card .dn-code')", 8000)
+        s = p.evaluate("""() => { const b = document.getElementById('fr-qr'), v = b && b.querySelector('svg'), l = document.getElementById('fr-link');
+          return { enc: !!(window.DNQR && DNQR.matrix), box: !!b, view: v ? v.getAttribute('viewBox') : null, role: v ? v.getAttribute('role') : null,
+                   label: v ? v.getAttribute('aria-label') : null, cap: b ? (b.querySelector('figcaption') || {}).textContent : null, link: l ? l.textContent.trim() : null,
+                   after: !!(b && l && (l.compareDocumentPosition(b) & 4)), w: v ? v.getBoundingClientRect().width : 0 }; }""")
+        if s["box"]:
+            ok = (s["enc"] and s["view"] == "0 0 37 37" and s["role"] == "img" and s["label"] == w.w("fr.inv.qralt") and s["cap"] == w.w("fr.inv.qrh") and s["link"] == LINK + CODE
+                  and s["after"] and s["w"] >= 120)
+            said = f"on: one picture {s['view']}, role {s['role']}, \"{s['label']}\", \"{s['cap']}\", after the link's text {s['after']}, {s['w']} px wide"
+        else:
+            ok = s["enc"] and s["link"] == LINK + CODE
+            said = f"off (friends.js QR_ON): no picture in the card, the link as text {s['link'] == LINK + CODE}"
+        report("MW60", bool(w.node_ok and got and code and ok), f"the encoder loaded {s['enc']}; the picture is {said}")
+    finally:
+        w.close()
+
+
+TESTS = {"MW33": mw33, "MW34": mw34, "MW35": mw35, "MW36": mw36, "MW37": mw37, "MW38": mw38, "MW42": mw42, "MW43": mw43, "MW44": mw44, "MW45": mw45, "MW59": mw59, "MW60": mw60}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

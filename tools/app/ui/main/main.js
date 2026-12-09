@@ -147,46 +147,57 @@
     });
     DNE.watch("state.watch", function (ev, d) {
       if (d.update && window.DNSettings) DNSettings.update(d.update);   /* 42.4c: the updates card follows the engine */
-      if (d.recovery) recTake(d.recovery.change);   /* section 135: a change of recovery words that waits */
+      if (d.recovery) recTake(d.recovery.change, d.recovery.ended);   /* section 135: a change of recovery words that waits; P142: how one ended */
       if (d.check && window.DNTalk && DNTalk.check) DNTalk.check(d.check);   /* 97.4: the install check's change reaches the asking page */
       if (d.first_run) { var was = st.agreed; st.agreed = d.first_run.step !== "legal"; if (st.agreed && !was) loadShare(); render(); }
     });
   }
 
   /* ---- section 135: new recovery words that wait their two days; said on every computer of the owner, stopped by one press */
-  var rec = { change: null, end: 0, stopped: false, busy: false };
+  var rec = { change: null, end: 0, stopped: false, busy: false, said: null, saidT: 0 };
+  /* P142: "checking" is the change whose two days have passed while this computer hears the others (3b.11's return
+     rule): it has no time to show, and is never said as "in 0 minutes" */
+  function recLive(c) { return c && (c.state === "waiting" || c.state === "checking") ? c : null; }
+  function recHead(c) { return c.state === "checking" ? t("rn.check") : t(c.mine ? "rn.mine" : "rn.other").replace("{when}", recWhen(c)); }
+  function recBody(c) { return c.state === "checking" ? t(c.mine ? "rn.checkp" : "rn.otherp") : t(c.mine ? "rn.minep" : "rn.otherp"); }
   function recWhen(c) {
     var d = new Date(rec.end), ar = lang === "ar";
     return new Intl.DateTimeFormat(ar ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(d);
   }
-  function recTake(c) {
+  function recTake(c, ended) {
     var was = rec.change;
-    rec.change = c && c.state === "waiting" ? c : null;
+    rec.change = recLive(c);
     var end = rec.change ? Date.now() + rec.change.left_s * 1000 : 0;
+    if (!rec.change && was && !rec.stopped && (ended === "applied" || ended === "stopped")) {   /* P142: it ended by another computer's word, or its time came */
+      rec.said = ended === "applied" ? "rn.applied" : "rn.stopped";
+      var sl = $("recnote-live"); if (sl) sl.textContent = t(rec.said);
+      clearTimeout(rec.saidT); rec.saidT = setTimeout(function () { rec.said = null; recDraw(); }, 30000);
+    }
+    if (rec.change) rec.said = null;
     if (!rec.change || !was || Math.abs(end - rec.end) > 120000) rec.end = end;   /* the same minute said at every look */
     window.DNRecEnd = rec.end;
     if (rec.change) rec.stopped = false;
-    if (!was && rec.change) { var l = $("recnote-live"); if (l) { l.textContent = ""; setTimeout(function () { l.textContent = t(rec.change.mine ? "rn.mine" : "rn.other").replace("{when}", recWhen(rec.change)); }, 30); } }
+    if (rec.change && (!was || was.state !== rec.change.state)) { var l = $("recnote-live"); if (l) { l.textContent = ""; setTimeout(function () { if (rec.change) l.textContent = recHead(rec.change); }, 30); } }
     recDraw();
     if (window.DNSettings && DNSettings.change) DNSettings.change(rec.change);
   }
   function recDraw() {
     var n = $("recnote"); if (!n) return;
     var c = rec.change;
-    n.hidden = !(c || rec.stopped) || st.engine !== "up";
+    n.hidden = !(c || rec.stopped || rec.said) || st.engine !== "up";
     if (n.hidden) return;
     $("recnote-stop").hidden = !c; $("recnote-stop").disabled = rec.busy;
-    if (!c) { $("recnote-t").textContent = t("rn.stopped"); $("recnote-p").textContent = ""; $("recnote-p").hidden = true; return; }
+    if (!c) { $("recnote-t").textContent = t(rec.stopped ? "rn.stopped" : rec.said); $("recnote-p").textContent = ""; $("recnote-p").hidden = true; return; }
     $("recnote-p").hidden = false;
-    $("recnote-t").textContent = t(c.mine ? "rn.mine" : "rn.other").replace("{when}", recWhen(c));
-    $("recnote-p").textContent = t(c.mine ? "rn.minep" : "rn.otherp");
+    $("recnote-t").textContent = recHead(c);
+    $("recnote-p").textContent = recBody(c);
   }
   function recStop() {
     if (rec.busy || !rec.change) return;
     rec.busy = true; recDraw();
     DNE.call("id.recovery.stop").then(function (m) {
       rec.busy = false;
-      if (m.ok) { rec.change = null; rec.end = 0; window.DNRecEnd = 0; rec.stopped = true; var l = $("recnote-live"); if (l) l.textContent = t("rn.stopped"); setTimeout(function () { rec.stopped = false; recDraw(); }, 12000);   /* said, then gone */ if (window.DNSettings && DNSettings.change) DNSettings.change(null); }
+      if (m.ok) { rec.change = null; rec.end = 0; window.DNRecEnd = 0; rec.stopped = true; rec.said = null; var l = $("recnote-live"); if (l) l.textContent = t("rn.stopped"); setTimeout(function () { rec.stopped = false; recDraw(); }, 12000);   /* said, then gone */ if (window.DNSettings && DNSettings.change) DNSettings.change(null); }
       recDraw();
     });
   }

@@ -128,7 +128,7 @@ def serve(c):
                 c.sendall(f"ok {0 if lst == '-' else len(lst.split(','))}\n".encode())
         elif cmd.startswith(b"dir friend "):   # program-spec 133 (P135): directory-spec 3b.10's lines, as MARKDIR/friends.json scripts them
             c.sendall(friend(cmd.decode("utf-8", "replace")).encode())
-        elif cmd.startswith(b"pake ") and cmd.split()[-2:] in ([b"friend", b"sign"], [b"cancel", b"friend"]):   # the friend's slot (3b.10)
+        elif cmd.startswith(b"pake ") and cmd.split()[-2:] in ([b"friend", b"sign"], [b"cancel", b"friend"], [b"status", b"friend"]):   # the friend's slot (3b.10)
             c.sendall((frpake(cmd.decode("utf-8", "replace")) + "\n").encode())
         elif cmd.startswith(b"pake "):   # program-spec 92 (P83): link-pake-spec 12.2's lines, as MARKDIR/pake.json scripts them
             c.sendall((pake(cmd.decode("utf-8", "replace")) + "\n").encode())
@@ -155,7 +155,13 @@ def owner(line):
     """`dir owner devices|name|revoke|look|stat` (directory-spec 3b.9; program-spec 132, P134). MARKDIR/devices.json:
     {"lines": [DEVICE lines], "revoked": bool, "raw": a whole answer instead, "name": the answer to name, "revoke": the
     answer to revoke}; no file: `ok 0`. Each line taken is kept in MARKDIR/node-owner-<pid>.txt; a name and a revoke
-    that answer ok change the script's line of that key, as the real node's next answer would show them"""
+    that answer ok change the script's line of that key, as the real node's next answer would show them.
+    P142, the real node's forms (mt-node v9.8m to v9.8q): a name or a revoke the script gives no answer for is refused
+    as the node refuses it, each line beginning `bad:` ("home": false in the script: a node without --owner-key; a key
+    that is not 64 hex; one that is no line of the list; the home computer removed; a removed computer renamed; the
+    node's refusal of a name too long is not played: the engine fits a name before it sends it). recstat says v9.8q's `due=` and `hear=` ("old": true: v9.8p's line without them); recnew while a
+    change waits is `err recnew: one waits` and "home": false `err recnew: not the home`; recno with "removed": true
+    `err recno: this computer was removed`"""
     with open(os.path.join(mark, f"node-owner-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
     fn = os.path.join(mark, "devices.json")
@@ -174,7 +180,7 @@ def owner(line):
     if what in ("look", "stat"):
         return "ok\n"
     if what in ("name", "revoke") and len(w) >= 4:
-        ans = sc.get(what, "ok")
+        ans = sc.get(what) or owner_refusal(sc, what, w) or "ok"
         if ans == "ok":
             out = []
             for x in sc.get("lines", []):
@@ -209,8 +215,22 @@ def owner(line):
             if "raw" in rs:
                 return rs["raw"]
             st = "REC state=waiting left=%d mine=%d hash=%s" % (rs.get("left", 172800), rs.get("mine", 0), "ab" * 8) if rs.get("state") == "waiting" else "REC state=none"
-            return st + "\n" + ("OWNREC " + rs["ownrec"] + "\n" if rs.get("ownrec") else "") + "ok\n"
+            if rs.get("state") == "waiting" and not rs.get("old"):   # v9.8q: the two days passed and the others still heard (3b.11's return rule)
+                due = int(rs.get("due", 1 if rs.get("left", 172800) <= 0 else 0))
+                st += " due=%d hear=%d" % (due, rs.get("hear", 3600 if due else 0))
+            rec = rs.get("ownrec", "")
+            if not rec and rs.get("ownrec_file"):   # P142: the record the home's own file holds (written after the script, at the engine's start)
+                try:
+                    with open(rs["ownrec_file"], encoding="ascii") as f:
+                        rec = f.read().strip()
+                except OSError:
+                    rec = ""
+            return st + "\n" + ("OWNREC " + rec + "\n" if rec else "") + "ok\n"
         if what == "recnew" and len(w) >= 6:
+            if rs.get("home") is False:
+                return "err recnew: not the home\n"
+            if rs.get("state") == "waiting":
+                return "err recnew: one waits\n"
             ans = rs.get("recnew", "ok applied")
             if ans == "ok applied":
                 rs["ownrec"] = w[3]
@@ -226,6 +246,8 @@ def owner(line):
                 say({"ev": "recnew", "what": "waiting"})
             return ans + "\n"
         if what == "recno":
+            if rs.get("removed"):
+                return "err recno: this computer was removed\n"
             if rs.get("state") != "waiting":
                 return "err recno: none waits\n"
             if rs.get("recno", "ok") != "ok":
@@ -236,6 +258,24 @@ def owner(line):
             say({"ev": "recnew", "what": "cancelled"})
             return "ok\n"
     return "bad: dir owner ...\n"
+
+
+def owner_refusal(sc, what, w):
+    """the real node's refusal of `dir owner name|revoke KEY ...`, or None when it would take the line (P142)"""
+    if sc.get("home") is False:
+        return "bad: this node runs without --owner-key"
+    key = w[3]
+    if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
+        return "bad: a key is 64 lower-case hex characters"
+    mine = [x.split(" ") for x in sc.get("lines", []) if x.split(" ")[1:2] == [key]]
+    if not mine:
+        return "bad: not one of this owner's computers"
+    gone = not any(y == "revoked=0" for y in mine[0])
+    if what == "revoke" and "home=1" in mine[0]:
+        return "bad: the owner's computer cannot remove itself"
+    if what == "name" and gone:
+        return "bad: a removed computer is not renamed"
+    return None
 
 
 def fr_script():
@@ -257,7 +297,11 @@ def friend(line):
     """`dir friend list|name|end|look` (directory-spec 3b.10; program-spec 133, P135). MARKDIR/friends.json: {"lines":
     [FRIEND and FDEV lines], "raw": a whole answer instead, "name" and "end": their answers, "pake": the friend's slot
     (frpake)}; no file: `bad: dir friend` (an older node). Each line taken is kept in MARKDIR/node-friend-<pid>.txt; a name
-    and an end that answer ok change the script's lines, as the real node's next answer would show them"""
+    and an end that answer ok change the script's lines, as the real node's next answer would show them.
+    P142, the real node's forms: a name or an end the script gives no answer for is refused as the node refuses it
+    ("home": false: `err not the home`; a key that is not 64 hex; one that is no FRIEND line or is ended: `err no such
+    friend`); an ended friend stays in the list as the node keeps him: state=ended, ended=T, ndev=0, no FDEV line;
+    `dir friend status` answers the node's FRC line"""
     with open(os.path.join(mark, f"node-friend-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
     if not os.path.exists(os.path.join(mark, "friends.json")):
@@ -272,8 +316,12 @@ def friend(line):
         return "".join(x + "\n" for x in lines) + f"ok {len([x for x in lines if x.startswith('FRIEND ')])}\n"
     if what == "look":
         return "ok\n"
+    if what == "status":
+        st = [x.split(" ")[2] for x in sc.get("lines", []) if x.startswith("FRIEND ") and len(x.split(" ")) > 2]
+        return "FRC home=%s mutual=%d unconfirmed=%d ended=%d mydev=1 met=0 sum_out=0 sum_in=0 msg_out=0 msg_in=0 bad=0 over=0\n" % (
+            "no" if sc.get("home") is False else "yes", st.count("state=mutual"), st.count("state=unconfirmed"), st.count("state=ended"))
     if what in ("name", "end") and len(w) >= 4:
-        ans = sc.get(what, "ok")
+        ans = sc.get(what) or friend_refusal(sc, w) or "ok"
         if ans == "ok":
             out = []
             for x in sc.get("lines", []):
@@ -282,7 +330,8 @@ def friend(line):
                     if what == "end":
                         if t[0] == "FDEV":
                             continue
-                        t = ["state=ended" if y.startswith("state=") else y for y in t]
+                        t = ["state=ended" if y.startswith("state=") else "ended=1765400000" if y.startswith("ended=") else "ndev=0" if y.startswith("ndev=") else
+                             "up=0" if y.startswith("up=") else y for y in t]
                     elif len(w) >= 5 and t[0] == "FRIEND":
                         t = ["name=" + w[4] if y.startswith("name=") else y for y in t]
                 out.append(" ".join(t))
@@ -293,9 +342,20 @@ def friend(line):
     return "bad: dir friend ...\n"
 
 
-FRPAKE = {"side": ""}
+def friend_refusal(sc, w):
+    """the real node's refusal of `dir friend name|end KEY ...`, or None when it would take the line (P142)"""
+    if sc.get("home") is False:
+        return "err not the home"
+    key = w[3]
+    if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
+        return "err a key is 64 lower-case hex characters"
+    live = [x for x in sc.get("lines", []) if x.startswith("FRIEND " + key + " ") and " state=ended " not in x + " "]
+    return None if live else "err no such friend"
+
+
+FRPAKE = {"side": "", "live": False, "gen": 0}
 FRPAKE_DEFAULT = {"show": {"answer": "code 517204963 life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]},
-                  "enter": {"answer": "ok", "events": [[0.1, {"state": "looking"}]]},
+                  "enter": {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}]]},
                   "cancel": {"answer": "ok", "events": [[0.05, {"state": "failed", "why": "cancelled"}]]}}
 
 
@@ -303,20 +363,50 @@ def frpake(line):
     """the friend's slot (3b.10): `pake show NAME friend sign`, `pake enter CODE - - NAME friend sign`, `pake cancel friend`,
     kept in MARKDIR/node-frpake-<pid>.txt and answered as friends.json's "pake" scripts it ({"show"|"enter"|"cancel":
     {"answer", "events"}}). Its events carry "kind": "friend"; an event's "_lines": [lines] are added to the script's
-    lines first (the new friend, as the real node's next list would show him)"""
+    lines first (the new friend, as the real node's next list would show him).
+    P142, the real node's forms: the slot holds one run. A show or an enter while one lives is `busy friend`; a run
+    lives from a show answered `code ...` or an enter answered `ok` until its `done` or `failed` event or a cancel.
+    A cancel with no run is `err no pairing runs` and says no event; `pake status friend` is the slot's PAKE line.
+    "home": false in the script: `err friend sign needs --owner-key (the owner's home device)`. "orphan": true: the
+    slot holds a run from the start (one whose end the engine never saw), until a cancel. A cancelled run's later
+    events are not said"""
     with open(os.path.join(mark, f"node-frpake-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
     words = line.split()
     key = words[1] if len(words) > 1 else ""
+    sc = fr_script()
+    if sc.get("orphan") and not FRPAKE.get("orphan_done"):
+        FRPAKE["orphan_done"] = True
+        FRPAKE["live"] = True
+        FRPAKE["side"] = "home"
+    if key == "status":
+        return "PAKE side=%s state=%s kind=friend" % ((FRPAKE["side"], "showing" if FRPAKE["side"] == "home" else "looking") if FRPAKE["live"] else ("none", "none"))
     if key in ("show", "enter"):
+        if sc.get("home") is False:
+            return "err friend sign needs --owner-key (the owner's home device)"
+        if FRPAKE["live"]:
+            return "busy friend"
         FRPAKE["side"] = "home" if key == "show" else "new"
-    step = fr_script().get("pake", {}).get(key, FRPAKE_DEFAULT.get(key, {"answer": "ok", "events": []}))
+    if key == "cancel" and not FRPAKE["live"] and "cancel" not in sc.get("pake", {}):
+        return "err no pairing runs"
+    step = sc.get("pake", {}).get(key, FRPAKE_DEFAULT.get(key, {"answer": "ok", "events": []}))
     side = FRPAKE["side"]
+    ans = step.get("answer", "ok")
+    FRPAKE["gen"] += 1
+    gen = FRPAKE["gen"]
+    if key in ("show", "enter"):
+        FRPAKE["live"] = ans == "ok" or ans.startswith("code ")
+    elif key == "cancel" and ans == "ok":
+        FRPAKE["live"] = False
 
     def later():
         for d, ev in step.get("events", []):
             time.sleep(d)
+            if FRPAKE["gen"] != gen:   # a later line took the slot: this run's events are over
+                return
             ev = dict(ev)
+            if ev.get("state") in ("done", "failed"):
+                FRPAKE["live"] = False
             add = ev.pop("_lines", None)
             if add:
                 sc = fr_script()
@@ -326,7 +416,7 @@ def frpake(line):
             if add:
                 say({"ev": "friend", "what": "made"})
     threading.Thread(target=later, daemon=True).start()
-    return step.get("answer", "ok")
+    return ans
 
 
 PAKE = {"side": ""}

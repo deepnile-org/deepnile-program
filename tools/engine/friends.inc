@@ -35,6 +35,34 @@ static bool frs_hex64(const string& k) {
     for (char ch : k) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
     return true;
 }
+// P142: the real node's words (mt-node v9.8n to v9.8q), each as one word of the engine's; the node's own text reaches
+// no page. A friend's run's failure (the `pake` event's `why`, "kind":"friend"):
+static string frs_why(const string& w) {
+    if (w == "expired" || w == "timeout") return "timeout";                       // the code's 24 hours passed
+    if (w == "5 wrong tries" || w == "tries" || w == "too many tries") return "tries";
+    if (w == "your own code" || w == "own" || w == "old owner") return "own";        // this owner's own key, or one a recovery of his replaced
+    if (w == "clocks apart" || w == "clock") return "clock";
+    if (w == "too many friends" || w == "full") return "full";
+    if (w == "wrong code" || w == "not found" || w == "code") return "code";         // the entering side: no computer showed that code, or its proof failed
+    if (w == "no answer" || w == "no_answer" || w == "bad offer" || w == "no link pairing") return "no_answer";
+    return "other";   // "not approved", "no random source", "peers file", a session name in use, a word of a later node
+}
+// the node's answer to `pake show|enter ... friend sign` when it is not the code or `ok`
+static const char* frs_refusal(const string& got) {
+    auto has = [&](const char* w) { return got.find(w) != string::npos; };
+    if (got.rfind("busy", 0) == 0) return "busy";                 // `busy friend`: one friend's code at a time
+    if (has("needs --owner-key")) return "not_home";               // not the computer that approves
+    if (has("the code is nine digits")) return "code";
+    return "node";
+}
+// the node's answer to `dir friend name|end` when it is not `ok`
+static const char* frs_line_refusal(const string& got) {
+    auto has = [&](const char* w) { return got.find(w) != string::npos; };
+    if (has("not the home")) return "not_home";
+    if (has("no such friend")) return "gone";
+    if (got.rfind("err NAME:", 0) == 0) return "name";
+    return "node";
+}
 static bool frs_run_lives() { return g_fr.asking || g_fr.state == "showing" || g_fr.state == "joining"; }
 static bool frs_watched() {
     std::vector<std::shared_ptr<Client>> cs = g_clients;
@@ -149,7 +177,7 @@ static void frs_event(const J& e) {
     if (st == "showing") {
         g_fr.tries_left = e.num("tries_left", g_fr.tries_left);
         if (g_fr.state == "showing") frs_notify(true);
-    } else if (st == "looking" || st == "pairing" || st == "signing") {
+    } else if (st == "looking" || st == "found" || st == "pairing" || st == "signing") {   // P142: `found` is the real node's (the code was confirmed); no approval is asked in a friend's run
         if (g_fr.side == "new" && g_fr.state != "joining") frs_run_set("joining");
     } else if (st == "done") {
         string key = e.str("friend");
@@ -157,16 +185,11 @@ static void frs_event(const J& e) {
         g_frs_want = true;
         frs_run_set("done");
     } else if (st == "failed") {
-        string w = e.str("why"), why = "other";
-        if (w == "cancelled") { g_fr = FrRun(); LOG.line("FRIENDS", "the friend's code: cancelled"); frs_notify(true); return; }
-        if (w == "timeout" || w == "expired") why = "timeout";
-        else if (w == "tries" || w == "too many tries") why = "tries";
-        else if (w == "your own code" || w == "own") why = "own";
-        else if (w == "clocks apart" || w == "clock") why = "clock";
-        else if (w == "no answer" || w == "no_answer" || w == "bad offer") why = "no_answer";
-        else if (w == "too many friends" || w == "full") why = "full";
-        else if (w == "wrong code" || w == "code") why = "code";
-        frs_run_set("failed", why);
+        string w = e.str("why");
+        // P142: a cancel is always this engine's own line, and the op that sent it has ended the run already; its event
+        // may come after the next run began (the node writes it before its answer), so it ends nothing here
+        if (w == "cancelled") { LOG.line("FRIENDS", "the friend's code: the node says cancelled"); return; }
+        frs_run_set("failed", frs_why(w));
     }
 }
 
@@ -187,7 +210,12 @@ static void frs_look() {
     if (n->proc.pid() != g_frs_pid) { g_frs_pid = n->proc.pid(); g_frs_want = true; g_frs_said_bad = false; g_frs_known = false; }
     if (g_frs_ask.valid() && g_frs_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_frs_ask.get();
-        if (frs_take(got)) { friends_write(); frs_notify(); }
+        // P142: the real node answers `ok 0` while it has no owner yet; the friends' list is believed once the node has
+        // named this computer in its list of computers (devices.inc), so the file never loses a friend's key to it (FRD-I5)
+        string bare = got;
+        while (!bare.empty() && (bare.back() == '\n' || bare.back() == '\r' || bare.back() == ' ')) bare.pop_back();
+        if (!g_devs_known && bare == "ok 0") { /* not believed yet: asked again when the computers' list comes (devices.inc) */ }
+        else if (frs_take(got)) { friends_write(); frs_notify(); }
         else if (!g_frs_said_bad) { g_frs_said_bad = true; LOG.line("FRIENDS", "the node's list of friends was not read (an older node, or a cut answer): the last one stays"); }
         if (!got.empty()) dnos::wipe(&got[0], got.size());
     }
@@ -217,7 +245,7 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
     if (op == "friend.invite.cancel") {
         if (frs_run_lives() && pair_node_up()) {
             string got = pair_talk(g, "pake cancel friend");
-            if (got != "ok") LOG.line("FRIENDS", "the node's answer to pake cancel friend: " + (got.empty() ? string("none") : pair_masked(got)));
+            if (got != "ok" && got != "err no pairing runs") LOG.line("FRIENDS", "the node's answer to pake cancel friend: " + (got.empty() ? string("none") : pair_masked(got)));   // (`err no pairing runs`: the run had ended by itself)
         }
         pair_wipe(g_fr.code);
         g_fr = FrRun();
@@ -265,8 +293,15 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         g_fr.node_pid = n ? n->proc.pid() : 0;
         string line = home ? "pake show " + g_fr.local + " friend sign" : "pake enter " + code + " - - " + g_fr.local + " friend sign";
         pair_wipe(code);
+        const FrRun mine = g_fr;
         string got = pair_talk(g, line);
+        if (got.rfind("busy", 0) == 0) {   // P142, `busy friend`: the node's slot holds a run this engine has none of (a run whose end it missed): ended, then the line once more
+            string cg = pair_talk(g, "pake cancel friend");
+            LOG.line("FRIENDS", string("the node held a friend's code of no run of ours: cancelled (") + (cg == "ok" ? "ok" : "not taken") + "), the line sent once more");
+            got = pair_talk(g, line);
+        }
         pair_wipe(line);
+        if (g_fr.local != mine.local) g_fr = mine;   // (an event of another run changed it while the node was asked)
         g_fr.asking = false;
         if (home) {
             unsigned long long life = 0; char digits[16] = {0};
@@ -290,11 +325,14 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             return true;
         }
         LOG.line("FRIENDS", string("the node refused the friend's pake ") + (home ? "show" : "enter") + ": " + (got.empty() ? string("no answer") : pair_masked(got)));
-        bool busy = got.rfind("busy", 0) == 0;
+        const string no = frs_refusal(got);   // P142: the real node's refusals
         pair_wipe(got);
         g_fr = FrRun();
         frs_notify(true);
-        if (busy) refuse("busy", "err.busy", "inviting"); else refuse("not_ready", "err.f01", "node");
+        if (no == "busy") refuse("busy", "err.busy", "inviting");
+        else if (no == "not_home") refuse("not_available", "err.not_available", "not_home");
+        else if (no == "code") refuse("bad_request", "err.bad_request", "code");
+        else refuse("not_ready", "err.f01", "node");
         return true;
     }
     // rename and remove
@@ -309,8 +347,13 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
     if (!pair_node_up()) { refuse("not_ready", "err.f01", nullptr); return true; }
     string got = pair_talk(g, op == "friend.rename" ? "dir friend name " + key + " " + pair_pct(name) : "dir friend end " + key);
     if (got != "ok") {
-        LOG.line("FRIENDS", string("the node refused ") + (op == "friend.rename" ? "the name" : "the ending") + ": " + (got.empty() ? string("no answer") : got.substr(0, got.find(' '))));
-        refuse("not_ready", "err.f01", nullptr);
+        const string no = got.empty() ? "node" : frs_line_refusal(got);   // P142: `err not the home`, `err no such friend`, `err NAME: ...`
+        LOG.line("FRIENDS", string("the node refused ") + (op == "friend.rename" ? "the name" : "the ending") + " (" + (got.empty() ? "no answer" : no) + ")");
+        g_frs_want = true;
+        if (no == "not_home") refuse("not_available", "err.not_available", "not_home");
+        else if (no == "gone") refuse("not_found", "err.not_found", nullptr);
+        else if (no == "name") refuse("bad_request", "err.bad_request", "name");
+        else refuse("not_ready", "err.f01", nullptr);
         return true;
     }
     for (auto& f : g_frs) if (f.key == key) {

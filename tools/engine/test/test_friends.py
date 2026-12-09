@@ -418,7 +418,93 @@ def fd13():
         e.close()
 
 
-TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13}
+def fd14():
+    """P142: the real node's words for a run that failed, each as the engine's own; `found` is a step of joining"""
+    out = []
+    for word, want in (("expired", "timeout"), ("5 wrong tries", "tries"), ("your own code", "own"), ("old owner", "own"), ("clocks apart", "clock"), ("too many friends", "full"),
+                       ("wrong code", "code"), ("not found", "code"), ("no answer", "no_answer"), ("bad offer", "no_answer"), ("no link pairing", "no_answer"),
+                       ("not approved", "other"), ("peers file", "other"), ("a word of a later node", "other")):
+        enter = {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}], [0.2, {"state": "found"}], [0.3, {"state": "pairing"}], [0.4, {"state": "failed", "why": word}]]}
+        e, c, ok_up = home([], pake={"enter": enter})
+        try:
+            known(c, 0)
+            r = c.call("friend.accept", {"code": CODE, "name": A_NAME})
+            mid = wait_for(lambda: (invite(c) or {}).get("state") == "joining", 3)
+            end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+            i = invite(c) or {}
+            raw = word in json.dumps(i) and word != want
+            out.append((word, ok_up and r.get("ok") and bool(mid) and bool(end) and i.get("why") == want and not raw, f"{i.get('why')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD14", not bad, f"{len(out)} of the node's words for a failed run, each said as the engine's own and never as the node's: {bad or 'all as wanted'}")
+
+
+def fd15():
+    """P142: `busy friend` from a run the engine has none of (cancelled, then the line once more); the node's refusals"""
+    out = []
+    e, c, ok_up = home([], orphan=True)
+    try:
+        known(c, 0)
+        f = c.call("friend.invite", {"name": A_NAME})
+        lines = [x.split(" ")[1] for x in taken(e, "frpake")]
+        i = invite(c) or {}
+        out.append(("a run the engine had none of", ok_up and f.get("ok") and (f.get("r") or {}).get("code") == CODE and lines == ["show", "cancel", "show"] and i.get("state") == "showing",
+                    f"the invite {f.get('ok')}, the node's lines {lines}, the run {i.get('state')}"))
+        c.call("friend.invite.cancel")
+        q0 = c.call("friend.invite.cancel")                 # nothing runs: quiet, the node not asked a second cancel that it would refuse loudly
+        said = "the node's answer to pake cancel friend" in e.log()
+        out.append(("a cancel with nothing to cancel", not said, f"the second cancel {q0.get('ok')}, a line in the log about the node's answer {said}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([fr(FA, ndev=1, name=A_NAME), fdev(FA, A1)], home=False)
+    try:
+        known(c, 1)
+        inv = err(c.call("friend.invite", {"name": B_NAME}))
+        acc = err(c.call("friend.accept", {"code": CODE, "name": B_NAME}))
+        nm = err(c.call("friend.rename", {"id": FA[:16], "name": "z"}))
+        en = err(c.call("friend.remove", {"id": FA[:16]}))
+        none = invite(c)
+        out.append(("a node that is not the home", ok_up and inv == acc == nm == en == ("not_available", "not_home") and none is None, f"invite {inv}, accept {acc}, rename {nm}, end {en}; no run left {none is None}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([fr(FA, ndev=1, name=A_NAME), fdev(FA, A1)])
+    try:
+        known(c, 1)
+        frscript(e, lines=[])                               # the node no longer holds him
+        nm = (c.call("friend.rename", {"id": FA[:16], "name": "z"}).get("err") or {}).get("code")
+        again = wait_for(lambda: lst(c).get("friends") == [], 8)
+        out.append(("no such friend", ok_up and nm == "not_found" and bool(again), f"rename {nm}; the list asked again and now empty {bool(again)}"))
+        c.close()
+    finally:
+        e.close()
+    report("FD15", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+def fd16():
+    """P142: an ended friend the node keeps for 30 days (state=ended) is in no list and counted nowhere; his computers leave the friends file"""
+    e, c, ok_up = home([fr(FA, ndev=1, up_=1, seen=0, name=A_NAME), fdev(FA, A1), fr(FB, ndev=1, name=B_NAME), fdev(FB, B1)])
+    try:
+        known(c, 2)
+        both = wait_for(lambda: A1 in friends(e) and B1 in friends(e), 8)
+        r = c.call("friend.remove", {"id": FA[:16]})
+        one = known(c, 1)
+        node = [x for x in (json.load(open(os.path.join(e.marks, "friends.json"), encoding="utf-8")).get("lines") or []) if x.startswith("FRIEND " + FA)]
+        kept = len(node) == 1 and " state=ended " in node[0] and " ndev=0 " in node[0]
+        out_file = wait_for(lambda: A1 not in friends(e) and B1 in friends(e), 8)
+        again = (c.call("friend.rename", {"id": FA[:16], "name": "z"}).get("err") or {}).get("code")
+        ok = ok_up and bool(both) and r.get("ok") and [f.get("id") for f in one.get("friends", [])] == [FB[:16]] and kept and bool(out_file) and again == "not_found"
+        report("FD16", ok, f"ended {r.get('ok')}; the node still holds him as ended with no computer {kept}; the engine's list the other alone {[f.get('id') for f in one.get('friends', [])] == [FB[:16]]}; "
+               f"his computer left the friends file and the other's stayed {bool(out_file)}; a rename of him after {again}")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13, "FD14": fd14, "FD15": fd15, "FD16": fd16}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

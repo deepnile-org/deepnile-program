@@ -161,6 +161,9 @@ static bool cr_is_op(const string& op) { for (auto o : CR_OPS) if (op == o) retu
 static void cr_start(const Path& file) { auto f = std::make_unique<CrFile>(); f->file = file; g_cr = std::move(f); }
 
 // the draft (138.4): one use, dies after its life, only the last one lives (CRD-I10)
+// a draft's life (138.4): 300 s since P142 (60 before): a person compares forty characters with what he was sent, and a
+// screen reader reads them out, before the press
+static const int CR_DRAFT_LIFE_S = 300;
 struct CrDraft { string name, to; double credits = 0; uint64_t until = 0; bool live = false; };
 static CrDraft g_cr_draft;
 static CrBal g_cr_last;                      // the last reading of this run, for a source that cannot be reached
@@ -361,11 +364,11 @@ static bool cr_op(const std::shared_ptr<Client>& c, const J& id, const string& o
     if (!random_bytes(rnd, sizeof rnd)) { refuse("not_available", "no random source"); return true; }
     cr_draft_end();   // only the last draft lives
     g_cr_draft.name = hex(rnd, sizeof rnd); g_cr_draft.to = tj->s; g_cr_draft.credits = nj->n;
-    g_cr_draft.until = mono_ms() + scaled(60); g_cr_draft.live = true;
+    g_cr_draft.until = mono_ms() + scaled(CR_DRAFT_LIFE_S); g_cr_draft.live = true;
     LOG.line("CREDITS", "a draft was made");
     J rr = J::obj();
     rr.set("draft", g_cr_draft.name); rr.set("to", g_cr_draft.to); rr.set("credits", g_cr_draft.credits);
-    rr.set("left", b.confirmed - nj->n); rr.set("life_s", (double)scaled(60) / 1000.0);
+    rr.set("left", b.confirmed - nj->n); rr.set("life_s", (double)scaled(CR_DRAFT_LIFE_S) / 1000.0);
     c->reply(id, rr);
     return true;
 }

@@ -38,9 +38,10 @@
     if (!S.flow) {
       var ok = o.recovery === "confirmed";
       var state = ok ? '<span class="m-state"><i class="m-dot"></i><span>' + esc(t("se.wok")) + "</span></span>" : '<span class="m-state is-bad"><i class="m-dot"></i><span>' + esc(t("se.wskip")) + "</span></span>";
-      var ch = o.change && o.change.state === "waiting" ? o.change : null;   /* section 135: new words that wait their two days */
+      var ch = o.change && (o.change.state === "waiting" || o.change.state === "checking") ? o.change : null;   /* section 135: new words that wait their two days; P142: or whose two days have passed while the other computers are heard */
       h += row("se.words", state, ch ? "" : ok ? btn("w-new", "se.wnew") : btn("w-now", "se.wnow", "dn-main"));
-      if (ch) h += '<div class="dn-warn" id="w-wait"><p>' + esc(t(ch.mine ? "se.wait" : "se.waito")).replace("{when}", bdi(changeDay(ch))) + '</p><div class="dn-actions">' + btn("w-stop", "rn.stop", "dn-second") + "</div></div>";
+      if (ch) h += '<div class="dn-warn" id="w-wait"><p>' + (ch.state === "checking" ? esc(t("rn.check")) : esc(t(ch.mine ? "se.wait" : "se.waito")).replace("{when}", bdi(changeDay(ch)))) + "</p>" +
+        (ok ? '<p class="dn-hint" id="w-foundh">' + esc(t("se.wfounds")) + "</p>" : "") + '<div class="dn-actions">' + btn("w-stop", "rn.stop", "dn-second") + (ok ? btn("w-found", "se.wfound") : "") + "</div></div>";   /* P142: with the current words, new ones at once; the waiting change is stopped first */
       if (S.later) h += '<p class="m-okline"><i class="m-dot"></i>' + esc(t("se.laterok")) + "</p>";
       if (S.fail) h += '<p class="m-bad" role="alert">' + esc(t(S.fail)) + "</p>";
       if (S.done) h += '<p class="m-okline"><i class="m-dot"></i>' + esc(t("se.done")) + "</p>";
@@ -48,6 +49,7 @@
       var e;
       if ((e = $("w-new"))) e.onclick = function () { S.done = false; S.fail = null; S.flow = "type"; S.bad = false; identity(); var f = $("w-in"); if (f) f.focus(); };
       if ((e = $("w-now"))) e.onclick = function () { S.done = false; renew(null); };
+      if ((e = $("w-found"))) e.onclick = function () { S.done = false; S.fail = null; S.later = false; S.flow = "type"; S.bad = false; identity(); var f = $("w-in"); if (f) f.focus(); };
       var sb = $("w-stop");
       if (sb) sb.onclick = function () { sb.disabled = true; DNE.call("id.recovery.stop").then(function () { S.later = false; endWords(); }); };
       return;
@@ -56,13 +58,13 @@
       h += '<h4 class="dn-h3">' + esc(t("se.nt")) + '</h4><p class="dn-lead">' + esc(t("se.ns")) + "</p>" +
         '<input class="dn-field" id="w-in" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="' + esc(t("se.nph")) + '">' +
         '<p class="dn-hint" id="w-count"></p>' + (S.bad ? '<p class="dn-lead m-bad">' + esc(t("se.nbad")) + "</p>" : "") +
-        '<div class="dn-actions"><button type="button" class="dn-btn dn-main" id="w-go" disabled>' + esc(t("se.ngo")) + "</button>" + btn("w-cancel", "se.ncancel") + btn("w-lost", "se.nlost") + "</div>";
+        '<div class="dn-actions"><button type="button" class="dn-btn dn-main" id="w-go" disabled>' + esc(t("se.ngo")) + "</button>" + btn("w-cancel", "se.ncancel") + (o.change ? "" : btn("w-lost", "se.nlost")) + "</div>";   /* P142: while a change waits, only the current words make another */
       c.innerHTML = h;
       var inp = $("w-in"), count = function () { var n = inp.value.trim().split(/\s+/).filter(Boolean).length; $("w-count").innerHTML = esc(t("se.ncount")).replace("{n}", bdi(n)); $("w-go").disabled = n !== 24; };
       count(); inp.oninput = count;
       $("w-go").onclick = function () { var v = inp.value; inp.value = ""; renew(v); };
       $("w-cancel").onclick = function () { S.flow = null; identity(); };
-      $("w-lost").onclick = function () { S.flow = "lost"; identity(); };
+      if ($("w-lost")) $("w-lost").onclick = function () { S.flow = "lost"; identity(); };
       return;
     }
     if (S.flow === "lost") {
@@ -95,7 +97,11 @@
       $("w-check").onclick = function () {
         DNE.call("id.recovery.check", { at: S.pos, words: [$("w-a").value, $("w-b").value] }).then(function (m) {
           if (m.ok && m.r.ok) { S.done = m.r.when !== "later"; S.later = m.r.when === "later"; endWords(); return; }
-          if (!m.ok && m.err && m.err.code === "not_available") { S.fail = m.err.d && m.err.d.why === "node" ? "se.lnode" : "se.lfail"; DNE.call("id.recovery.cancel").then(endWords); return; }   /* 135.4: its node is older, or refused */
+          if (!m.ok && m.err && (m.err.code === "not_available" || m.err.code === "busy")) {   /* 135.4: its node is older, or refused; P142: the real node's reasons, each with its words */
+            var why = m.err.code === "busy" ? "busy" : m.err.d && m.err.d.why;
+            S.fail = { node: "se.lnode", clock: "se.lclock", replaced: "se.lreplaced", busy: "se.lbusy" }[why] || "se.lfail";
+            DNE.call("id.recovery.cancel").then(endWords); return;
+          }
           S.bad = true; identity();
         });
       };

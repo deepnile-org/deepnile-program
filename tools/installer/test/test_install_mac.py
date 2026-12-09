@@ -1043,7 +1043,37 @@ def im10():
         shutil.rmtree(w, ignore_errors=True)
 
 
-TESTS = {"IM1": im1, "IM2": im2, "IM3": im3, "IM4": im4, "IM5": im5, "IM6": im6, "IM7": im7, "IM8": im8, "IM9": im9, "IM10": im10, "IM13": im13, "SS1": ss1}
+# ---------------------------------------------------------------- 137.4 (round P142; the bundle's of P139): the invite link's scheme
+
+def im14():
+    """IM14 (program-spec 137.4): each bundle names the scheme of an invite link, so LaunchServices gives a pressed
+    `deepnile://friend/<the code>` to DeepNile: Info.plist's CFBundleURLTypes holds one type, its CFBundleURLSchemes
+    exactly `deepnile` (the one scheme, in small letters; the suite's own `deepnile-test` is Windows' alone), with a name
+    under the bundle's own identifier and the role Viewer; the template the bundle is made from says the same. What
+    the program does with an address is the frame's suite's (test_shell_mac.py), not this file's"""
+    out = {}
+    for v in VERS:
+        try:
+            with open(os.path.join(APP[v], "Contents", "Info.plist"), "rb") as f:
+                p = plistlib.load(f)
+        except Exception as e:
+            p = {"unread": str(e)}
+        types = p.get("CFBundleURLTypes")
+        one = types[0] if isinstance(types, list) and len(types) == 1 and isinstance(types[0], dict) else {}
+        out[v] = {"types": len(types) if isinstance(types, list) else None, "schemes": one.get("CFBundleURLSchemes"),
+                  "name": one.get("CFBundleURLName"), "role": one.get("CFBundleTypeRole"), "id": p.get("CFBundleIdentifier")}
+    try:   # the template itself, as the repository holds it (its version's mark is a plain string to plistlib)
+        with open(os.path.join(ROOT, "tools", "installer", "mac", "Info.plist.in"), "rb") as f:
+            t = plistlib.load(f).get("CFBundleURLTypes")
+        tmpl = [x.get("CFBundleURLSchemes") for x in t] if isinstance(t, list) else None
+    except Exception as e:
+        tmpl = "unread: %s" % e
+    ok = tmpl == [["deepnile"]] and all(o["types"] == 1 and o["schemes"] == ["deepnile"] and o["role"] == "Viewer" and bool(o["id"])
+                                        and isinstance(o["name"], str) and o["name"].startswith(o["id"] + ".") for o in out.values())
+    report("IM14", ok, "the bundles: %s; the template's schemes %s" % (out, tmpl))
+
+
+TESTS = {"IM1": im1, "IM2": im2, "IM3": im3, "IM4": im4, "IM5": im5, "IM6": im6, "IM7": im7, "IM8": im8, "IM9": im9, "IM10": im10, "IM13": im13, "IM14": im14, "SS1": ss1}
 AS_USER = {"IM11": im11, "IM12": im12}   # only when named (118.2)
 
 if __name__ == "__main__":
