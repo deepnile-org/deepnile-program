@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.96";
-static const char* ROUND = "P139";
+static const char* VERSION = "0.1.97";
+static const char* ROUND = "P140";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1838,6 +1838,7 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 #include "link.h"       // the friend's invite link, its one reader (section 137, P139)
 #include "friends.inc"  // Friends: the list, the invite, an ending (section 133, P135)
 #include "recnew.inc"   // new recovery words with other computers, the two days (section 135, P137)
+#include "credits.inc"  // Credits: the four ops against a stand-in source that only a test has (section 138, P140)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
 
@@ -1898,6 +1899,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
         r.set("engine_version", VERSION); r.set("release", VERSION); r.set("major", MAJOR); r.set("minor", MINOR);
         J ops = J::arr(); for (auto o : OPS) if (string(o) != "hello") ops.push(o);
         if (g_test) ops.push("test.noise");
+        if (cr_on()) for (auto o : CR_OPS) ops.push(o);   // section 138: listed only while a source exists (never on an install, CRD-I8)
         r.set("ops", ops); r.set("stage", "A");
         c->reply(id, r);
         return;
@@ -1907,7 +1909,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     static const std::set<string> before_agree = {"hello", "state.get", "state.watch", "unwatch", "prefs.get", "prefs.set", "legal.get", "legal.agree", "engine.quit", "log.tail",
                                                   "diag.make", "diag.save", "diag.drop", "reports.get", "report.note", "reports.kick",
                                                   "update.get", "update.check", "update.yes", "update.apply", "help.check"};
-    bool known = std::find_if(std::begin(OPS), std::end(OPS), [&](const char* o) { return op == o; }) != std::end(OPS) || (g_test && (op == "test.noise" || op == "reports.kick"));
+    bool known = std::find_if(std::begin(OPS), std::end(OPS), [&](const char* o) { return op == o; }) != std::end(OPS) || (g_test && (op == "test.noise" || op == "reports.kick")) || (cr_on() && cr_is_op(op));
     if (!known) { J d = J::obj(); d.set("op", op); c->error(id, "unknown_op", "err.unknown_op", d); return; }
     if (!legal_agreed() && !before_agree.count(op)) { J d = J::obj(); d.set("for", "legal.agree"); c->error(id, "not_ready", "err.not_ready", d); return; }
 
@@ -2225,6 +2227,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (devs_op(c, id, op, a, g)) return;              // section 132 (P134)
     if (rc_op(c, id, op, a, g)) return;                // section 135 (P137)
     if (frs_op(c, id, op, a, g)) return;               // section 133 (P135)
+    if (cr_op(c, id, op, a)) return;                   // section 138 (P140)
     if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
         if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
         unsigned char os[32];
@@ -2533,6 +2536,10 @@ static int selftest() {
         const char* lw = dnlink::selftest_fail();
         check(!lw, lw ? (string("137: the friend's link: ") + lw).c_str() : "137: a friend's link gives its nine digits; every other form refused by its word; the pages' own address dropped");
     }
+    {   // section 138 (P140): the owner's public id and an amount's rule
+        const char* cw = cr_selftest_fail();
+        check(!cw, cw ? (string("138: credits: ") + cw).c_str() : "138: an owner's id made from a key checks; a changed, swapped or capital character and another length do not; an amount is a whole number of thousandths above zero");
+    }
     {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
         const string w = mtid::tpm_form_selftest();
         check(w.empty(), w.empty() ? "102: a 'T' key file's parts read; five damaged ones refused as damaged, no TPM asked; off Linux a whole one cannot be read here" : ("102: the 'T' form: " + w).c_str());
@@ -2656,6 +2663,11 @@ int main(int argc, char** argv) {
         g_bin = !bd.empty() ? dnos::full_path(W(bd)) : dnos::parent(dnos::self_path());
     }
     if (!g_help_fake.empty() && !g_test) { fprintf(stderr, "--help-fake is for --test only\n"); return 2; }
+    {   // section 138.1: the credits' stand-in source, a file a test scripts; nothing an install can switch on
+        string cs = arg_after(av, "--credits-source");
+        if (!cs.empty() && !g_test) { fprintf(stderr, "--credits-source is for --test only\n"); return 2; }
+        if (!cs.empty()) cr_start(W(cs));
+    }
     {   // problems-spec 4 and PR-I8: only a test may send elsewhere, and only to this computer over plain HTTP
         string ru = arg_after(av, "--report-url"), ru2 = arg_after(av, "--report-url2");
         for (const string* u : {&ru, &ru2})
@@ -2815,6 +2827,7 @@ int main(int argc, char** argv) {
             devs_look();      // section 132 (P134): the owner's computers, as the node knows them
             frs_look();       // section 133 (P135): his friends, and the friend's code
             rc_look();        // section 135 (P137): a change of recovery words the node holds
+            cr_look();        // section 138 (P140): a draft past its life; the source's mark while a page watches
             g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
         }
         devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers

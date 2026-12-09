@@ -238,7 +238,8 @@ Arguments are `a`, results `r`. A `*.watch` op answers at once and then pushes i
 | `api.token.revoke` | `{"id"}` | `{}` |
 
 **Reserved, answered `waits` or absent until their stage:** `credits.get`, `credits.history`, `credits.send`,
-`credits.watch` (stage B; section 11); `agent.*` (stage C); `wallet.*` (stage D).
+`credits.watch` (stage B; section 11; built against a test's stand-in source in section 138, absent on an install);
+`agent.*` (stage C); `wallet.*` (stage D).
 
 ## 5. The engine (stage A)
 ### 5.1 Its states
@@ -692,6 +693,9 @@ shows (the receiver's id, its first and last characters large) and the user sign
 credits (decision 179). Every figure comes from the payee's proven leaf (economy-protocol-spec 1.4, PAYA) or is
 marked "not yet confirmed" (P-I30). Nothing about money appears anywhere (decision 176; P-I29). No count or time of exams is
 shown (P-I31). Before this section is built the interface has no credits screen and `hello`'s `ops` lists none.
+Every credits figure on the channel is a whole number of thousandths of a credit (section 138.2). Section 138 (round
+P140) builds the place and the four ops against a stand-in source that only a test has; on an install the line above
+still stands.
 
 ## 12. Updates (stage A)
 ### 12.1 One path
@@ -12917,3 +12921,572 @@ test_shell_linux; the Mac's `build-mac.sh`, its `--selftest`, test_shell_mac; th
 hand on each system, a real link pressed in a browser and in a chat program, with DeepNile running, hidden and not
 running.
 
+## 138. Credits: the place in the window, and the engine's four ops against a stand-in source (round P140; section 11's shape; plan 10.9's Balances; decisions 176, 178, 179; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec before its code)
+
+### 138.1 The frank frame
+The network's ledger of credits (docs/economy-protocol-spec.md; open item G.30) is **not built**. No program of the
+network keeps a balance, proves one or moves credits between owners today. This round builds two things that do not
+need it to exist: the window's place, and the engine's four ops of section 11, written against a **ledger source**:
+the few questions the ops ask of a ledger (138.3). The source has **one implementation, a file a test scripts**. It is
+a named stand-in. It is not the design of the ledger's client: how the engine reaches the ledger, proves a leaf, signs
+a transfer and learns of a change are all G.30's, and when they are built they replace the file behind the same
+questions.
+
+On an install there is no source. `hello`'s `ops` lists no credits op, each of the four answers `unknown_op`, and the
+window shows no Credits place, no menu row and no command for it (section 11's last line stands; CRD-I8). Nothing an
+install can set turns the source on: the one switch is `--credits-source FILE`, refused without `--test` (exit 2, as
+`--help-fake`).
+
+Labels: the invariants here are **CRD-I1...**, the engine's cases **CRD1...** (CR-I1 to CR-I4 are section 134's, and
+CR1 to CR5 section 97's).
+
+### 138.2 Figures and the owner's id
+- **A figure on the channel is a whole number of thousandths of a credit.** 54,000 is 54 credits; 1 is the smallest
+  amount there is. No fraction and no text ever stands for a figure. (The ledger's own unit is smaller,
+  economy-protocol-spec's; its client rounds a balance down and never up. Named: the stand-in's file is in thousandths
+  already.)
+- **The page shows** whole credits with the language's digit grouping; under 10 credits, one decimal; every figure
+  rounded down, never up. A figure that is not zero and under a tenth of a credit shows its thousandths, so nothing a
+  person has reads as nothing. An amount the person is about to send, the credits left after it, and a sent or
+  received row show every thousandth they have: a person signs an exact amount.
+- **The page does no arithmetic on balances** (CRD-I9). Every figure it shows the engine gave: the sum being
+  confirmed (`confirming_total`), the credits left after a send (`left`), the most that can be sent (`confirmed`). The
+  page turns a typed amount into thousandths and a figure into text, and nothing else.
+- **The owner's public id** is 40 lower-case hexadecimal characters: the first 18 bytes of SHA-256 over the 19 bytes
+  `DeepNile owner id 1` and the owner's 32-byte public key, then 2 check bytes, the first two of SHA-256 over the 23
+  bytes `DeepNile owner id check` and those 18. It is not the key and the key cannot be read from it (P-I28). One
+  wrong or swapped character fails the check, 65,535 times in 65,536. It is shown in groups of four, left to right in
+  both languages. **Chosen here, the ledger's to fix:** `id.get` shows no owner id today (devices and friends are
+  named by a key's first 16 characters, which is neither checkable nor safe to send credits to), so this round had to
+  choose a form. G.30 decides the real one; `cr_id_make` and `cr_id_ok` in credits.inc are the only code that knows it.
+
+### 138.3 The ledger source
+What the ops ask, and all they ask (`struct CrLedger`, credits.inc):
+
+| question | answer |
+|---|---|
+| `balance` | confirmed, the credits being confirmed (each with the time it can be sent), held as a guarantee, proven or not, the proof's age; or "not reachable" |
+| `history(before, limit)` | rows newest first, whether more are older, the mark to ask on from; or "not reachable" |
+| `knows(id)` | yes, no, or "not reachable" |
+| `send(to, credits)` | the row made; or why not: `ledger` (not reachable), `over` (more than the confirmed credits), `to` (no such owner) |
+| `mark` | a short text that changes whenever anything of this owner's changed |
+
+**The test's implementation (`CrFile`).** The file `--credits-source` names is JSON, read whole at each question (1 MiB
+at most), written by the test in one move:
+`{"reachable":bool,"confirmed":n,"confirming":[{"credits":n,"until":t}],"staked":n,"proven":bool,"proof_age_s":n,
+"history":[row...],"unknown":[id...],"send":"ok"|"ledger"|"over"}`. A missing or unreadable file, or `reachable`
+false, is "not reachable". `unknown` lists the ids this ledger does not know. `send` forces the second step's answer.
+A send it takes is kept in the engine's memory for the run (the confirmed figure falls by it, its row leads the
+history) and written as one line `{"to","credits"}` to `FILE.sent`, the stand-in ledger's own record of what it was
+asked: how a case sees what reached the source and that a refused send reached nothing. `mark` is the SHA-256 of the
+file's bytes and the count of sends taken.
+
+**Named, of the stand-in:** it is read under the engine's lock (a file's read; the real client must never wait on a
+network there); a transfer is not signed (the real one is signed by the owner key, which is why only the home sends);
+the last balance is kept in memory alone, so an engine started while the ledger cannot be reached has no figure to
+show.
+
+### 138.4 The ops (the engine 0.1.97)
+Listed in `hello` and answered only while a source exists. Before the terms are agreed: `not_ready` (4.5). With no
+owner on this computer (neither the home nor a joined one): `not_ready` `{"for":"id.owner.new"}`.
+
+- **`credits.get {}`** -> `{"confirmed","confirming":[{"credits","until"}],"confirming_total","staked","proven",
+  "proof_age_s","id","home","as_of","stale"}`.
+  - `confirmed`: what can be spent or sent. `confirming`: earned credits inside their confirmation period (decision
+    179), the earliest `until` first, 64 entries at most; `confirming_total` their sum, made by the engine. `staked`:
+    held as the guarantee of this owner's sharing computers.
+  - `proven`: the figures come from the owner's proven leaf; `proof_age_s` the proof's age, or null when not proven
+    (P-I30).
+  - `id`: this owner's public id (138.2). `home`: this computer holds the owner key.
+  - `as_of`: when the engine last read the figures from the source (unix seconds). `stale`: the source cannot be
+    reached now and the figures are that last reading's; `proof_age_s` goes on growing. With no reading in this run:
+    `confirmed`, `confirming_total`, `staked`, `proof_age_s` and `as_of` are null, `confirming` is empty, `proven`
+    false, `stale` true; `id` and `home` are still given.
+- **`credits.history {"before"?, "limit"?}`** -> `{"items":[row...],"more":bool,"next"}`. `limit` 1 to 50 (default
+  20; a larger one is taken as 50); `before` is an earlier answer's `next` and nothing else (the page never makes
+  one). A row: `{"t","kind","credits","state","until"?,"peer"?,"peak"?}`.
+  - `kind`: `earned`, `spent`, `sent`, `received`, `welcome`, `held`, `returned`. `state`: `confirmed` or `confirming`
+    (then `until` says when it can be sent). `peer`: the other owner's public id, on `sent` and `received` alone.
+    `peak`: true on an `earned` row whose day held pay for busy hours.
+  - **An `earned` or `spent` row is a day's total.** The engine sets its `t` to the day's start (UTC) and adds
+    together rows of one day, kind and state that stand side by side in an answer, whatever the source gave: a page
+    never gets a time or a count of pieces of work (P-I31, CRD-I3).
+  - **Only these fields pass.** The engine builds each row again from the seven names; any other field of the
+    source's row is dropped, a row of another kind or with a figure that is not a whole number above zero is skipped
+    (counted once in the log, by number alone). A `peer` that does not check is left out of its row.
+  - The source not reachable: `not_available` `{"why":"ledger"}`. `limit` or `before` of another form: `bad_request`.
+- **`credits.send {"to","credits"}`** (the home only) -> the draft `{"draft","to","credits","left","life_s"}`.
+  Nothing is sent. `draft` is 16 random hexadecimal characters; `left` is the confirmed credits less this send, made
+  by the engine; `life_s` is 60. **A draft is one use, dies after its life, and only the last one lives:** a new draft
+  ends the one before it.
+- **`credits.send {"draft"}`** (the home only) -> `{"sent":true,"item":row}`. The draft is spent by this call whatever
+  the source then answers. Every watcher gets the `credits` event.
+- **`credits.watch {}`** -> `{}`, then the event `credits` with `{"what":"changed"}` and nothing else, at each change
+  of the source's mark (looked at once a second while a page watches) and after each send. The page asks again; no
+  figure ever rides an event.
+
+**The refusals of `credits.send`,** in the order they are looked for:
+
+| case | answer | the words (138.6) |
+|---|---|---|
+| this computer is not the home | `not_available` `{"why":"not_home"}` | the line naming the computer that sends |
+| `to` is not 40 hexadecimal characters that check | `bad_request` `{"why":"id"}` | "That id isn't right…" |
+| `to` is this owner's own id | `bad_request` `{"why":"own"}` | "That is your own id." |
+| `credits` is not a whole number of thousandths, or is zero or less | `bad_request` `{"why":"amount"}` | "Type an amount in digits…" |
+| the source cannot be reached | `not_available` `{"why":"ledger"}` | "The network can't be reached right now…" |
+| more than the confirmed credits | `no_credits` `{"why":"over","confirmed":n}` | "You can send up to {n} credits…" |
+| the ledger does not know the id | `not_found` `{"why":"to"}` | "The network doesn't know this id…" |
+| the draft is spent, replaced, or past its life; or no draft of that name | `not_found` `{"why":"draft"}` | "That took too long…" |
+| at the second step the source refuses (`ledger`, `over`, `to`) | the same answers as above | the same words; the fields come back |
+
+Credits being confirmed are never counted toward a send: they pay for the owner's own questions (decision 179).
+
+### 138.5 The place in the window
+"Credits" («الرصيد»), the menu's third row and the command menu's third place, after "My friends" (the kit's icon
+`credits`: two arrows, one each way; no coin is drawn). The frame keeps `hello`, so the page learns the same fact by
+asking: at each start of the engine it sends `credits.get` once, and the row, the command and the place exist only
+when the answer is anything but `unknown_op`. Three of the kit's cards.
+
+**(a) Your credits.** The confirmed figure large with the word small beside it (design spec 9: the figure, then
+«رصيد»); when not proven, the tag "not yet confirmed" beside it (P-I30). Under it one lead, what the person gets and
+then what it costs (136.2): "Credits pay for your questions on the public network. You get them when your computers
+work for others." and "Credits never expire." Then, each only when its figure is not zero:
+- being confirmed: "{n} more are being confirmed. They pay for your own questions now and can be sent from {day}.";
+  with more than one entry: "…now. The first {m} can be sent from {day}." (the earliest entry);
+- the guarantee: "{n} held as a guarantee while your computers share." (the plan's `staked`; one name for it
+  everywhere: guarantee, «ضمان»);
+- the proof: "Confirmed by the network {ago}." ("a moment ago" under a minute; then the language's own form of
+  minutes, hours, days ago).
+Stale: the last figures stay, with "The network can't be reached right now. These figures are as they were {ago}.
+Sending is off until it's back." in the proof line's place. No reading at all: no figure, "Your credits can't be read
+right now. DeepNile keeps trying."
+
+**(b) Send credits.** On the home, three states of one card:
+- **fields:** "Their id" (a field, left to right; spaces and dashes dropped, capitals lowered, Arabic-Indic and
+  Persian digits turned, 40 characters at most) with "Ask them for it: it is under “Your id” on their Credits page.";
+  "How many credits" with "You can send up to {n}." (the engine's figure; with none: "You have no credits to send
+  yet." and Review off); "Review". The amount is digits with at most one decimal point and three decimals; anything
+  else is refused under its field before the engine is asked, in the same words as the engine's refusal. Each refusal
+  shows under the field it is about (the id's, the amount's) or under the two for the network's, in words.
+- **the draft** (the kit's warning box): "Send {n} credits to" and the id, its first four and last four characters
+  large and the middle small; "You will have {left} left."; "Sent credits cannot be taken back."; "Send within {t}."
+  counting down; "Cancel", then "Send". **The focus lands on the draft's text,** not on a button: a screen reader
+  says what is about to be sent before any control, and the key that pressed Review, still held or pressed twice,
+  can press nothing. Cancel comes before Send in the tab order, as "Keep it" before "End it" (133.3). Escape is
+  Cancel. Send is never the default of anything.
+- **after it:** the fields empty, the quiet line "Sent.", and the history read again from its top, the new row first.
+- A draft whose time ran out, on the page's clock or by the engine's word: the fields come back holding what was
+  typed, with "That took too long, so nothing was sent. Review it again."
+- Stale: the fields stay and Review is off; the balance card says why.
+On a joined computer: no fields; one line, "To send credits, use the computer that approves new computers."
+Under either: "Your id", the id in groups of four with its first and last four large, "Copy" (the 40 characters, no
+spaces), and "Give it to someone who wants to send you credits."
+
+**(c) History.** Newest first, 20 rows, "Show more" while the engine says more. A row: what it was, its day, its
+figure with a sign the kind gives (plus for earned, received, welcome, returned; minus for spent, sent, held).
+- "Earned by your computers" and "Spent on your questions": one row a day (the day is the ledger's, UTC);
+  "Includes extra for busy hours" as a tag on an earned day that had it;
+- "Sent to {id}" and "Received from {id}" with the id's first and last four characters ("Sent", "Received" alone
+  when the row has no id); "Welcome credits"; "Held as a guarantee"; "Guarantee returned";
+- a row still being confirmed adds "Being confirmed. Can be sent from {day}."
+Empty (nothing confirmed, being confirmed or held, and no row; plan 10.9's NP5): "No credits yet." "Your computers
+earn credits when they work for others." and the button "Open Sharing". The history not readable: "The history can't
+be read right now." in its place, the rows already shown kept.
+
+Before DeepNile is set up: "Credits appear here once DeepNile is set up." alone. Arabic right to left; an id, a
+figure and a day are each isolated (`bdi`; an id and the countdown `dir="ltr"`). In Arabic «رصيد» is not counted: a
+sentence says «{n} من رصيدك», never a number before the word (design spec 9's open point; the owner's to change). So
+the counted texts keep one more form, for exactly one credit in English (`cr.unit1`, `cr.b.ing1`, `cr.b.ings1`,
+`cr.d.send1`, `cr.d.left1`, `cr.f.over1`), through `DNCountKey`. The words as built are words.js's `cr.*`.
+
+### 138.6 Failure cases
+| case | what the engine does | what the person sees |
+|---|---|---|
+| no source (every install) | no op listed, `unknown_op` | no Credits place anywhere |
+| the engine is down or starting | - | F01's card; the row comes back with the engine |
+| the terms not agreed, or no owner yet | `not_ready` | "Credits appear here once DeepNile is set up." |
+| the source cannot be reached, a reading held | the last figures, `stale` | the figures, their age, sending off |
+| the source cannot be reached, no reading | nulls, `stale` | "Your credits can't be read right now…" |
+| the figures are not proven | `proven` false | the tag "not yet confirmed" |
+| the id typed does not check | `bad_request` id | "That id isn't right. Check it with the person who gave it to you." |
+| the id is one's own | `bad_request` own | "That is your own id." |
+| the amount is not digits, has more than three decimals, is zero | refused by the page; `bad_request` amount | "Type an amount in digits, like 12 or 12.5. The smallest is 0.001." |
+| more than the confirmed credits | `no_credits` over | "You can send up to {n} credits. Credits still being confirmed can't be sent yet." |
+| the ledger does not know the id | `not_found` to | "The network doesn't know this id. Check it with the person who gave it to you." |
+| the network goes between Review and Send | `not_available` ledger; the draft spent | "The network can't be reached right now, so nothing was sent. Try again in a moment." and the fields |
+| the balance fell between Review and Send | `no_credits` over; the draft spent | the words for over, with the new figure, and the fields |
+| the draft's minute passes | the draft dies | "That took too long, so nothing was sent. Review it again." |
+| Send pressed twice | the second finds the draft spent | the button is off after the first press; nothing more is sent |
+| a second window makes a draft | the first window's draft dies | the first, at its Send: "That took too long…" |
+| a joined computer | `not_available` not_home | the line naming the computer that sends |
+| the engine stops with a draft alive | the draft is gone with it | at the next start, the fields |
+| a row of a form the engine does not know | skipped, counted in the log | the other rows |
+| the history cannot be read | `not_available` ledger | "The history can't be read right now." |
+| the copy of the id is refused by the system | - | the id stays on the screen to be read |
+
+### 138.7 Invariants
+- **CRD-I1** Nothing about money, a price in any currency, worth, buying or selling appears in the place, its words,
+  its events or its log lines, and nothing but credits is ever named (decision 176; P-I29).
+- **CRD-I2** A credits figure is proven, or is marked "not yet confirmed"; a figure that is not fresh says its age
+  (P-I30).
+- **CRD-I3** No count and no time of exams, of pieces of work or of questions reaches a page; no member and no
+  conversation is named: an earned or spent row is a day's total (P-I31).
+- **CRD-I4** No credits are sent without the draft shown with its receiver and amount, and a press on Send after it.
+- **CRD-I5** A computer that is not the home never drafts and never sends.
+- **CRD-I6** A typed id goes to the source and nowhere else: not to a log, a report, the diagnostics file, an event
+  or another op.
+- **CRD-I7** No id and no amount is in a log line, a report or the diagnostics file.
+- **CRD-I8** The place and the four ops are absent together when there is no source.
+- **CRD-I9** The page computes no balance: every figure it shows the engine gave.
+- **CRD-I10** A draft is spent by one use, dies after its life, and only the last one lives.
+- **CRD-I11** Credits being confirmed are never sent (decision 179).
+- **CRD-I12** An event carries `{"what":"changed"}` and no figure, id or row.
+
+### 138.8 Tests (written in this round, not run; 138.10 lists what is owed)
+- The engine's `--selftest`, one line, "138: …": an id made from a key checks; a changed character, a capital, 39
+  and 41 characters do not; an amount is a whole number above zero or is refused.
+- The engine's suite `tools/engine/test/test_credits.py`, against the scripted file: **CRD1** absent without a
+  source (`hello` lists none, each op `unknown_op`), present with one, and `--credits-source` refused without
+  `--test`; **CRD2** `credits.get`: each figure, the entries earliest first, their sum, the id's form and check, `home`;
+  **CRD3** not proven; **CRD4** stale with a reading held, and with none; **CRD5** `credits.history`: the order, a row
+  rebuilt from its seven names (fields of an exam's count, a time of day, a member, a conversation dropped), a day's
+  rows added together and set to the day's start, a `peer` on sent and received alone and only one that checks, a row
+  of another kind skipped; **CRD6** `limit` and `before`: 20 by default, 50 at most, the pages meet with no row twice
+  or lost, `more` false at the end, a `before` of another form refused; **CRD7** the draft and its send: the draft's
+  fields, nothing at the source yet; sent: `item`, the source's one line, the confirmed figure fell, the history's
+  first row, the watch's event; **CRD8** one use, and only the last lives; **CRD9** the draft's life; **CRD10** each
+  refusal of 138.4's table, the source asked nothing by any of them; **CRD11** the source refusing at the second step
+  (`ledger`, `over`): the draft spent, nothing sent; **CRD12** a joined computer: `credits.get` with `home` false and
+  the owner's id, both steps of a send refused; **CRD13** `credits.watch`: a change of the file gives the event with
+  `what` alone, none after `unwatch`; **CRD14** before the terms and with no owner: `not_ready`; **CRD15** after the
+  cases above, the log and the diagnostics file hold no id and no amount (CRD-I7).
+- The window's suite `tools/app/test/test_credits_ui.py`: **MW46** no source: no row in the menu, no command, the
+  place cannot be gone to; **MW47** with a source: the menu's third row, the place, the balance's rows as 138.5
+  writes them; **MW48** not proven: the tag; **MW49** stale: the figures, their age, Review off; no reading: the one
+  line; **MW50** Review: the draft's words, the id's four and four large, the focus on the draft's text, Cancel before
+  Send, the countdown moving; Cancel gives the fields back as typed; **MW51** Send: "Sent.", the fields empty, the
+  history's new row, the source's one line; **MW52** each refusal under its field, the page's own for an amount of
+  another form, the engine asked nothing by that one; **MW53** a draft that ran out: the words, the fields as typed;
+  **MW54** a joined computer: the line, no field, the id and its Copy; **MW55** the history: each kind's words and
+  sign, a row being confirmed, the busy hours' tag, Show more, then no button; **MW56** the empty state and its
+  button to Sharing; **MW57** Arabic: right to left, each id, figure and day isolated, the id and the countdown left
+  to right, the texts as words.js has them; **MW58** the place's whole text in both languages holds none of the words
+  CRD-I1 forbids.
+- `test_words.py`'s counted list gains the six texts of 138.5.
+
+### 138.9 Named
+- The ledger, its client, the proof and the signed transfer are G.30's; nothing here is evidence that they work.
+- The id's form is this round's choice (138.2).
+- Two different things are both called "confirmed" in English: credits past their confirmation period, and figures
+  the network's proof covers. Section 11 and P-I30 fixed both words before this round; the place keeps them and puts
+  them in different sentences. To be read again with the owner.
+- The day of an earned or spent row is the ledger's (UTC), not the person's own midnight.
+- A day's rows are added together inside one answer; two halves of one day split across two answers by a source that
+  gave more than one row a day would show as two rows.
+- A person who sends to a wrong but valid id of another real owner cannot be helped by a check: the draft's large
+  characters are what stands between. No address book and no name for an id is built.
+- The page's place has no chart of earnings over time (plan 10.9 lists one; it waits for real figures).
+- Testnet labels (plan 10.9's NP3) are not built: there is no testnet's ledger to label.
+- The kit gained one icon, `credits`.
+
+### 138.10 Owed to the end's trials
+The engine built on Linux and the Mac; `test_credits.py` CRD1-CRD15 on dn-engine-p140; the engine's other lists on
+0.1.97 once (test_friends, test_devices, test_pair, test_recnew, test_identity, test_channel for `hello`'s list);
+`test_credits_ui.py` MW46-MW58; test_main MW1 and MW14 (the menu and the command menu, with and without a source);
+test_kit (the new icon); the place seen on a real screen in both languages and both looks, at the window's smallest
+width, with a screen reader over the draft.
+
+## 139. The Mac's icon in the menu bar and its flyout (round P141; plan 10b's M3b, its first part; section 77's named item; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec 10:22 by the PC's clock, before its code)
+
+Windows has its icon beside the clock and its flyout (sections 35 and 39), Linux its item, its flyout and its short menu
+(80.2 to 80.4, 106, 113, 122). The Mac's frame had neither: closed to the background it left nothing on the screen, and
+the tray page's Pause, its "Open DeepNile" and its line under Quit had no place there (137.8). This section gives the
+Mac the same thing in the Mac's own terms: an item in the menu bar (`NSStatusItem`), the tray page in a flyout under
+it, and a short menu. The behaviour is 39's and 122's; only the calls are the Mac's.
+
+**Code only.** The Mac's frame is compiled on a Mac, and nothing reaches the Mac in this round. Every line of
+Objective-C++ here is written and not compiled; the pure rules are in `shell_pure.h` with their `--selftest` cases.
+What its first build and run must check is 139.16.
+
+**Decided here** (the owner's delegation of 28 Nov; each can be turned back by one line of code), with the reasons:
+- **Our own flyout window, not AppKit's popover.** Plan 10b's table said "a popover". A popover draws its arrow and its
+  edge in the system's own material, which cannot wear the page's ground without moving AppKit's own views (section
+  77 rules that out), and where it goes is AppKit's. A borderless panel of our own is what Windows and Linux have; its
+  place is one pure rule that `--selftest` checks, and its look is the page's alone.
+- **A short menu at the secondary press.** Design spec 9e says a click and a right-click both open the flyout and no
+  system menu exists (F-I1). On a Mac every item of the menu bar answers the secondary press (the right button, two
+  fingers, or Control with a press) with a menu, and VoiceOver reads a menu's items by name. So the Mac's item does
+  what Linux's does for the panels that need one (106, 122): the primary press opens our flyout; the secondary press
+  opens the same short menu, with the same words. F-I1 is amended for the Mac as 106 amended it for Linux.
+- **The item only while the frame runs in the background** (`--background`: the start at sign-in), as on Windows and
+  Linux (LX-I8). A frame started by hand ends with its window (77) and never has an item.
+- **The app menu's Quit and ⌘Q are not changed** (77 left that question for this round). They still end the frame
+  alone and the engine goes on, while the item's and the flyout's "Quit DeepNile" stop the engine too (39). Since
+  137.8 both say the same words in Arabic and in English, so one name now does two things on the Mac. It is named
+  for the owner (139.15), not decided here.
+- **Two looks, not three.** The mark, and the mark dimmed with a dot while the owner has paused sharing (design spec
+  9e). No third look for a notice (an update that waits, a question from another computer): no frame has one, the
+  flyout says the update and the window opens by itself for the question (95.5).
+
+### 139.1 The item
+- **Made** once, after the window and its view, before the run loop, in a frame started with `--background`:
+  `[[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength]`. Its button carries the image
+  (139.2), the tooltip "DeepNile" and the accessibility label "DeepNile". Its `autosaveName` is `org.deepnile.status`:
+  macOS keeps where the owner dragged it (⌘ and a drag) under that name.
+- **Its presses** come to the frame as the button's action, sent on the left button's release and on the right
+  button's (`sendActionOn:`). The item has no menu of its own set, so AppKit opens nothing by itself.
+- **Taken away** when the frame ends (`removeStatusItem:`), in the frame's one end (77's `finish`).
+- **Where it sits** in the bar, and whether it is drawn at all, is macOS's: the owner can move it, a screen's notch
+  can leave no room for it, and System Settings can hide a program's items. The frame never moves it.
+- **Under `--test`** the item is made the same way and is seen in the menu bar while the case runs: the Mac's suite
+  works on the Mac's own screen (77), and the flyout's place is checked against the real item's.
+- **The page is not told** whether the item is drawn. Linux tells its page `{"shell":"tray","icon":false}` and
+  Settings then says words about a desktop with no icons (80.2); those words are Linux's. The Mac's frame sends no
+  `tray` word (named, 139.15).
+
+### 139.2 Its two looks
+- **A template image.** The image is black with an alpha only, marked a template, so macOS colours it: dark on a light
+  menu bar, light on a dark one or over a dark wallpaper, and in the pressed state. The frame never chooses a colour
+  and never reads the bar's.
+- **Its drawing** is the approved mark alone (never redrawn): `brand/png/deepnile-mark-512.png`'s alpha, averaged
+  down by whole squares of pixels to 16 points inside an 18 point canvas, at one pixel a point and at two (18 and 36
+  pixels), as two representations of one `NSImage` of 18 by 18 points. `make_status_icons.py` writes the PNG bytes
+  into `status_icons.h`, which the frame compiles in (as Linux's `icons.h`); its `--check` makes them again and
+  compares. Python's own modules only: no browser, the same bytes on every computer.
+- **Plain:** the mark. Shown while this computer shares, and while the frame does not know (the engine down, the terms
+  not yet agreed, no answer yet).
+- **Paused:** the mark at 45% with a full dot at its lower corner and a clear ring round the dot. Shown while the
+  owner has paused sharing, and only then (the share state `paused` of 139.5). It turns back to plain within a second
+  of sharing again (the watch's next `share.now`).
+- The tooltip stays "DeepNile" in both.
+
+### 139.3 What a press does
+- **The primary press** (the left button, or VoiceOver's press): the flyout opens under the item (139.6, 139.7); while
+  it is shown, the press closes it. A press within 300 ms of the flyout closing because the focus left it opens
+  nothing: that press is the one that took the focus (Linux's rule, 80.3).
+- **The secondary press** (the right button, or Control held with the left): the flyout closes if it is shown, and
+  the short menu opens under the item (139.4), drawn and placed by macOS.
+- Nothing else: no drag onto it, no scroll, no double press with a meaning of its own.
+
+### 139.4 The short menu
+106's and 122's menu, with their numbers and their words, built again at each opening:
+
+| The share state (139.5) | The items, in order |
+|---|---|
+| not known | 1 "Open DeepNile", 2 "Sharing…", a separator, 4 "Quit DeepNile" |
+| sharing | 1, 2, 5 "Pause sharing for an hour", a separator, 4 |
+| paused | 1, 2, 6 "Share again", a separator, 4 |
+
+- **The words:** 1 "Open DeepNile" / «افتح DeepNile»; 2 "Sharing…" / «المشاركة…»; 5 "Pause sharing for an hour" /
+  «أوقف المشاركة لمدة ساعة»; 6 "Share again" / «شارك من جديد»; 4 "Quit DeepNile" / «اخرج من DeepNile» (136.6's one
+  name). No key equivalents.
+- **The language** is the menu bar's (137.8): the page's language while the program runs, the language macOS gave the
+  program at its start before a page has said one. In Arabic the menu is laid out right to left. Each item keeps its
+  English title as its represented object, as the menu bar's items do, so the test hook finds it by either.
+- **1** closes the flyout and shows the window as a second start does (77's `show_window`).
+- **2** opens the flyout under the item (the place of the press that opened the menu), for the two other pauses and
+  the state.
+- **5** while the state is `sharing`: `share.pause` with `{"for_s":3600}` on the frame's own id (139.5). **6** while
+  it is `paused`: `share.resume`. A click that no longer matches the state (the menu was opened before the state
+  changed), or with the channel down: nothing is sent, logged STATUS "the menu's NAME came after the state changed:
+  nothing done" (PM-I2).
+- **4** is "Quit DeepNile" (139.9).
+- The menu never says what the frame does not know (TM-I1): no pause line in the first row.
+
+### 139.5 The frame's own watch of the share state
+122.1's, on the Mac, as a pure rule (`dnmac::ShareWatch`):
+- **Its ids** (95.5's range, refused to both pages): 999999993 for its `share.watch`, 999999992 for its `share.pause`
+  and `share.resume`.
+- **Asked** after each hello answered, beside the pairing's get, in a frame that has the item; so again on every new
+  channel.
+- **Refused** (`not_ready` before the terms are agreed, or anything else): the state is `not known`; asked again every
+  30 s, and at once when the page's own `legal.agree` is answered ok while the pairing's get stands refused too (the
+  one moment both wait for). Each refusal's code is logged once: SHARE "the frame's watch of the share state was
+  refused (CODE); asked again every 30 s, and at once when the terms are agreed"; the answer after a refusal once:
+  SHARE "the frame's watch of the share state set, after a refusal".
+- **The state:** `not known` at the start, when the channel ends and while the watch is refused; `paused` when a
+  `share.now` says the reason `"OWNER"`; `sharing` when it says any other reason or none. Each change is logged once
+  (122.1's three lines) and the item's look follows it (139.2).
+- **Their lines are the frame's alone:** an answer or an event with one of these ids reaches neither page.
+
+### 139.6 The flyout
+- **A second window of the frame:** a borderless panel that does not bring the program forward when it takes the
+  keys (`NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel`), above other windows
+  (`NSPopUpMenuWindowLevel`), with the system's shadow, corners of 24 points (the kit's panel radius: the page's
+  state box sits 16 px inside with 8, design spec 4), never in the Window menu, the Dock or Mission Control's row, on
+  the space that is active and over a full-screen program's space.
+- **340 points wide**, its height the page's (`fly_size`, held between 160 and 800).
+- **Its page:** a second web view showing `deepnile://app/tray/index.html`, made as the main one: the same scheme
+  handler, the same content rules (none compiled yet: the flyout waits for them; no page of the frame's ever loads
+  without them, P-I4), the same refusals (no navigation away, no new window, no download, no camera or microphone, no
+  open panel), nothing kept on disk, WebRTC out, no context menu of the browser's.
+- **Made at the first press**, not at the start; kept until the frame ends. Its page's process lost: logged WEBVIEW,
+  noted `frame.webview`, the page loaded again.
+- **Its ground** is the window's (77's `set_ground`): the system's look, or the page's own chosen look.
+- **One channel for two pages** (39; F-I2): the flyout's requests go to the engine with their ids moved by
+  1,000,000,000, and its `unwatch` names its own watch the same way (LX-I9); an engine line whose `re` or `sub` is
+  1,000,000,000 or more goes back to the flyout with the id moved back, every other line to the main page. A request
+  with an id below 1 or of 999,999,990 and above, with no `op`, or `hello`, is refused `bad_request` by the frame;
+  with the engine not up, `not_ready` with `err.f01`. The frame's word of the engine's state goes to both pages.
+- **Its own messages** (39's, unchanged): `fly_size`; `fly_close`; `fly_open_main` (with `"place":"settings"`: the
+  main page is told `{"shell":"go","place":"settings"}`); `fly_quit`; `start_engine`; `update_now` (93.4's "Restart to
+  update"); `hello_state`, answered with the engine's state and `{"shell":"fly_version","version":V,"update":W}`. `W`
+  is 124's word for this copy (`"self"`, `"owner"` or `"place"`): the tray page does not read it yet (139.15).
+- **At each opening** the page is told `{"shell":"fly_open"}`, so it reads the state again and folds its pause list.
+- The pause and the share again keep it open to show the new state; Open, Settings, "Restart to update" and Quit
+  close it (39, as built).
+
+### 139.7 Where the flyout opens
+One pure rule (`dnmac::fly_place`), in AppKit's screen points (the origin at the main screen's lower left, y upward):
+- **What it is given:** each screen's frame, its visible frame (without the Dock and a shown menu bar) and its menu
+  bar's height (the largest of the status bar's thickness, the screen's top safe inset, and the gap between the two
+  frames' tops: a notch makes the bar taller, a hidden bar leaves no gap); the item's rectangle on the screen (its
+  button's window's frame) when it has one; the pointer's place at the press when a press opened it; the session's
+  direction.
+- **Which screen and which anchor:**
+  1. the item's own rectangle, on the screen that holds its middle, when the press was on that screen, or was not in
+     any screen's menu bar, or there was no press (the menu's "Sharing…" from the keyboard, the test hook);
+  2. else the press's point, when it is in a screen's menu bar: a rectangle of the item's width round the pointer, in
+     that screen's bar. This is the case of several displays that each show the menu bar, where the item is pressed
+     on a display other than the one its window reports;
+  3. else the corner: the main screen's (the first of `NSScreen.screens`), under its menu bar at the end side. This
+     is 39's "the icon's place not known".
+- **The place:** its top 6 points under the lower of the anchor's bottom and the menu bar's bottom; its end edge on the
+  anchor's end edge (left to right: the right edges together; a right-to-left session, where the items sit at the
+  bar's left: the left edges together); then held inside that screen's visible frame with 10 points to spare at the
+  sides and at the bottom. Whole points.
+- **The notch:** macOS draws an item beside the notch or not at all; the rule follows the item's rectangle, and the
+  taller bar is counted in the bar's height.
+- **A hidden menu bar** (the owner's setting, or a full-screen program): the item is pressed while the bar is slid in;
+  the flyout takes its place from the item as it is then and stays there when the bar slides away.
+- Placed again when the page says a new height while it is shown.
+
+### 139.8 How the flyout closes
+Each way logs FLYOUT "closed (WHY)", and the hook says the last why:
+- a press on the item while it is shown ("a press on the icon");
+- the keys leave it: another window of the program or another program takes them ("the focus left it");
+- a press in another program, on the desktop or in the menu bar, seen by the frame's own watch of presses outside the
+  program while the flyout is shown ("a press outside it"). That watch sees only that a mouse button went down
+  somewhere else; it needs no permission and reads no key;
+- Escape: the page's own `fly_close`, or the panel's cancel when the page does not hold the keys ("Escape");
+- its actions: "Open DeepNile", "Settings", "Restart to update", "Quit DeepNile";
+- the secondary press ("the icon's menu");
+- the active space changes, or the screens change (one unplugged, a resolution changed) ("the space changed", "the
+  screens changed").
+
+### 139.9 Quit DeepNile
+The flyout's button and the menu's item 4 (39's, as Linux's `quit_all`): the engine is asked to stop (`engine.quit` on
+the frame's id 999999999, when the channel is up), QUIT "DeepNile quit by its owner: the engine asked to stop, the
+frame ends" is logged, the flyout closes, and the frame ends by its one end: the item is taken away, CLOSED "DeepNile
+quit by its owner; the engine asked to stop", exit 0. The tray page's line under the button ("Sharing stops until you
+open DeepNile again.", `ty.quits`) now has its place on the Mac too.
+
+### 139.10 The window closed while the frame lives
+- In the background the red light hides the window, the program becomes an accessory (no Dock icon) and the frame and
+  the engine go on (77; W-I6). Until this round nothing of DeepNile was then on the screen. Now the item is: it is
+  there from the frame's start to its end, whether the window is shown, hidden, minimized or full screen.
+- The window comes back by the flyout's "Open DeepNile", by the menu's item 1, or as before by opening DeepNile again
+  (the Finder, Launchpad, Spotlight: 77's reopen).
+- A frame started by hand has no item and ends with its window, as before.
+
+### 139.11 The test hook (`--test` only)
+- `{"id":N,"js":BODY,"view":"fly"}`: BODY run in the flyout's page (no view named: the main page, as before).
+- `{"id":N,"do":"status"}`: the item (made, the system says it is visible, its window is on the screen, its rectangle,
+  its look, whether its image is a template and its representations' pixels, its tooltip), the share state, the menu
+  as it would open now (each item's title, English title and number), the flyout (made, ready, shown, its
+  rectangle, how it was anchored and on which screen, the opens, the closes and the last why, the lines routed to it,
+  whether it holds the keys), the screens as the rule was given them, and the session's direction.
+- `{"id":N,"do":"status_press","button":"left"|"right"}`: the item's press, by the frame's own code and with no
+  pointer. The right one builds the menu and counts it; it does not open it on the screen (an open menu holds the
+  program's run loop until it is closed, and the suite could not close it).
+- `{"id":N,"do":"status_menu","item":TITLE}`: one item's action sent, as its click would (by either title).
+- `{"id":N,"do":"snapshot","path":P,"view":"fly"}`: the flyout's page as a PNG.
+
+### 139.12 Failure cases
+| What happens | What the frame does |
+|---|---|
+| The status bar gives no item, or no button | STATUS "no icon: the menu bar gave none"; the frame goes on without one; the window opens by opening DeepNile again |
+| The image cannot be made of its bytes | the item shows the text "DeepNile" instead (a title), logged once |
+| The item is not drawn (the notch, the owner's setting) | nothing the frame can mend; no press can come; opening DeepNile again shows the window |
+| The item's rectangle is not known at a press | the press's point, else the corner (139.7) |
+| The content rules are not compiled yet at the first press | the flyout is made when they are, then opens |
+| The flyout's web view cannot be made, or its page does not load | FLYOUT "...: the press shows the main window", and the window is shown (39) |
+| The flyout's page's process ends | logged, noted, loaded again; shown again at the next press |
+| The engine down | the flyout's page says "DeepNile isn't running" with "Start it" (F01) and Quit; the menu has no pause line; the look is plain |
+| The engine restarts | the state is `not known` until the new channel's watch answers |
+| A pause made elsewhere, or one that ends by itself | the watch's next `share.now` changes the look and the menu's line |
+| The pause or the resume is refused | SHARE "the menu's request was refused (CODE)"; the menu stays as the state says |
+| A screen is unplugged while the flyout is shown | it closes ("the screens changed") |
+| A press arrives while the frame ends | nothing: the frame is ending |
+
+### 139.13 Invariants
+- **SI-I1** The item is in the menu bar from the start of a frame run in the background to that frame's end, and
+  never in a frame started by hand.
+- **SI-I2** The item's image is a template in both looks: the frame sets no colour for a light or a dark bar.
+- **SI-I3** The paused look is shown exactly while the share state is `paused`; a state the frame does not know shows
+  the plain mark and offers no pause (TM-I1).
+- **SI-I4** A pause or a resume from the menu is sent only when the click matches the state at that moment (PM-I2).
+- **SI-I5** An answer reaches the page that asked (F-I2); a line of the frame's own ids reaches no page (PM-I3).
+- **SI-I6** The flyout's page is loaded only after the content rules are compiled, and it reaches no address but the
+  program's own (P-I4).
+- **SI-I7** The whole flyout is inside one screen's visible frame, whatever the item's place, the screens and the
+  direction.
+- **SI-I8** The window's close never removes the item and never stops sharing (W-I6); only "Quit DeepNile", the
+  session's end, or a signal ends the frame.
+- **SI-I9** The primary press never opens a system menu, and the secondary press opens only the short menu of 139.4.
+
+### 139.14 The tests
+- **`--selftest`** (the pure cases; no window): the flyout's request (the id moved, an `unwatch`'s `sub` moved, the
+  refusals), an engine line's way back (the flyout's `re` and `sub`, the page's, the frame's own ids untouched); the
+  press (open, close, the 300 ms); the place (the item at the right on one screen; a right-to-left session; an item
+  near the screen's edge held inside; a notch's taller bar; a hidden bar; two displays with the press on the second;
+  a display to the left with negative coordinates; no item and no press: the corner; a rectangle off every screen;
+  the height's bounds); the share watch (each state, a refusal and its 30 s, the agreement, the channel's end, an
+  event that is not `share.now`, the pause's answer); the menu's three layouts, its words in both languages, and the
+  click that no longer matches.
+- **`tools/app/test/test_shell_mac.py`** (code written in this round, not run):
+  - **SH17** the item is in the bar of a background frame with a template image of 18 and 36 pixels and the tooltip;
+    a frame started by hand has none; the press opens the flyout, its page's state is the engine's and its version
+    the frame's; its rectangle is the rule's for the item's (recomputed by the suite from the hook's own figures),
+    inside the screen; a second press closes it.
+  - **SH18** the flyout's three pauses reach the engine (`offer.why` OWNER, with its until), "Share again" resumes
+    each time; no answer of the flyout's reaches the main page.
+  - **SH19** "Open DeepNile" shows the window and closes the flyout; Settings opens the window on Settings; the keys
+    given to the main window close it ("the focus left it"); Escape closes it; "Quit DeepNile" ends the frame (exit 0,
+    QUIT logged) and the engine.
+  - **SHM9** the short menu: in English and in Arabic (the page's language changed while the frame runs), the three
+    layouts by the state, the pause for an hour from the menu (the engine says OWNER with an until about an hour on,
+    the look turns to paused), "Share again" (the look plain again), "Sharing…" opens the flyout, "Open DeepNile"
+    shows a hidden window, and the menu's "Quit DeepNile" ends the frame and the engine.
+  - **SHM10** the window's close in the background leaves the item (SI-I8) and the press still opens the flyout; with
+    the engine stopped the menu has no pause line, the look is plain and the flyout says it is not running.
+- **By hand on the Mac** (no suite can see them): the icon on a light and on a dark menu bar and pressed; on a screen
+  with a notch and many items; on two displays, pressed on each; in a right-to-left session; with the menu bar
+  hidden; over a full-screen program; the real secondary press and its menu in both languages; a real press outside
+  the flyout; VoiceOver over the item and the menu; the paused look's legibility at one pixel a point.
+
+### 139.15 Named
+1. Nothing of this round was compiled or run. The first build on the Mac is expected to find mistakes in
+   `status.inc`.
+2. The app menu's Quit and ⌘Q end the frame alone while the item's Quit stops the engine too, under one name: the
+   owner's choice (make ⌘Q the same as the item's Quit, or word the two apart).
+3. The Mac's page is not told when the item is not drawn: Settings' words for it are Linux's. A Mac wording in the
+   shared page is the pages' work.
+4. The tray page does not read the `update` word yet, so on a copy that cannot install an update its "Restart to
+   update" button is shown and does nothing but log (124's rule for Settings is not yet the flyout's).
+5. Whether macOS reports the item's window on the display where it was pressed is not known; the rule takes the
+   press's point when the two differ (139.7), so either answer places it right. To be seen on two displays.
+6. Whether the panel loses the keys when its own item is pressed is not known; the 300 ms rule covers both answers.
+7. The tray page's CSS comment says its corners are Windows' own; on the Mac they are the frame's 24 points. A look
+   question for the first pictures, with the gap of 6 points and the paused look.
+8. A test's frame shows its item in the real menu bar while it runs, and macOS may keep the item's place for the bare
+   program's own name in its defaults (the suite writes nothing itself).
+9. The rest of M3b is still not built on the Mac: the recovery words' copy, the sheet's print and PDF, save-as,
+   Help's links, the window's place (77's list).
+
+### 139.16 Owed to the end's trials, on the Mac
+`build-mac.sh` (it now links QuartzCore too) with no warning in the frame's files; the frame's `--selftest`;
+`make_status_icons.py --check`; `test_shell_mac.py` whole, with SH17, SH18, SH19, SHM9 and SHM10; SHM2 again (the app
+menu's Quit unchanged); SH14, SH16, SH26 and SH27 again (the background frames, which now carry the item; the hook's
+count of windows now holds the item's own window and, once made, the flyout's); and by hand, every line of 139.14's
+last item.

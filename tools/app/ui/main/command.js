@@ -51,6 +51,7 @@
     if (pr) L.push({ g: "cm.do", icon: "computer", k: pr, run: function () { DNPair.open(); } });
     L.push({ g: "cm.go", icon: "computer", k: "dv.t", on: s.place === "computers", run: function () { M.go("computers"); } });   /* section 132 */
     L.push({ g: "cm.go", icon: "friends", k: "fr.t", on: s.place === "friends", run: function () { M.go("friends"); } });   /* section 133 */
+    if (s.credits) L.push({ g: "cm.go", icon: "credits", k: "cr.t", on: s.place === "credits", run: function () { M.go("credits"); } });   /* section 138: only while the engine answers it */
     L.push({ g: "cm.go", icon: "links", k: "mn.sharing", on: s.place === "share" && s.tab === "give", run: function () { M.go("share", "give"); } });
     if (s.agreed) L.push({ g: "cm.go", icon: "speed", k: "sv.open", on: s.place === "share" && s.tab === "now", run: function () { M.go("share", "now"); } });
     L.push({ g: "cm.go", icon: "layers", k: "mo.t", on: s.place === "models", run: function () { M.go("models"); } });

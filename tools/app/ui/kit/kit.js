@@ -39,6 +39,7 @@
     keys: '<rect x="3" y="5.5" width="14" height="9" rx="2"/><path d="M6.5 8.5h1M9.5 8.5h1M12.5 8.5h1M7 11.5h6"/>',
     computer: '<rect x="3" y="4" width="14" height="9.5" rx="2"/><path d="M7.5 16.5h5M10 13.5v3"/>',
     friends: '<circle cx="7.5" cy="7.5" r="2.5"/><path d="M3 16c0-2.5 2-4.5 4.5-4.5S12 13.5 12 16"/><circle cx="14" cy="8" r="2"/><path d="M14 11.5c1.9.2 3 1.9 3 4.2"/>',
+    credits: '<path d="M4 7.5h11M12 4.5l3 3-3 3"/><path d="M16 12.5H5M8 9.5l-3 3 3 3"/>',   /* the place Credits (docs/program-spec.md 138): given and received; no coin is drawn */
     layers: '<path d="M10 3.5l7 3.5-7 3.5L3 7zM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5"/>',
     links: '<rect x="2.5" y="6.5" width="9" height="7" rx="3.5"/><rect x="8.5" y="6.5" width="9" height="7" rx="3.5"/>',
     sliders: '<path d="M4 6.5h2M10 6.5h6M4 13.5h6M14 13.5h2"/><circle cx="8" cy="6.5" r="2"/><circle cx="12" cy="13.5" r="2"/>',

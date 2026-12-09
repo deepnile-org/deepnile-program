@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""The place Credits (docs/program-spec.md 138.5 and 138.8, round P140): MW46-MW58, in the Windows frame through its
+test port, on the real engine with test_profile's profile and the ledger's stand-in source (the JSON file test_credits
+scripts, named by --credits-source). The network's ledger is not built (138.1): these cases are about the window and
+the engine's ops, not about a ledger. Every key, id and figure is the suite's own.
+
+    python tools/app/test/test_credits_ui.py [MW46 ...]
+
+DN_ENGINE (default dn-engine-p140.exe) and DN_SHELL (default dn-shell-p139.exe) choose the programs.
+"""
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p140.exe"))
+os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p139.exe"))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools", "engine", "test"))
+from engtest import report, run, wait_for  # noqa: E402
+import test_devices as TD  # noqa: E402
+from test_devices import NEWK, SELF, dev  # noqa: E402
+import test_credits as TC  # noqa: E402
+from test_credits import D0, DAY, HISTORY, JOINED_ID, NOBODY, PEER, PEER2, asked, id_ok, script, source  # noqa: E402
+from test_pair import home_keys, new_keys  # noqa: E402
+from test_pair_ui import Win, waitj  # noqa: E402
+
+GO = "DNMain.go('credits')"
+BAL = """() => { const g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  fig: (document.querySelector('#cr-fig b') || {}).textContent || null, unit: (document.querySelector('#cr-fig small') || {}).textContent || null,
+  tag: tx('cr-unproven'), lead: [...document.querySelectorAll('#cr-bal > p')].map(p => p.textContent),
+  ing: tx('cr-ing'), held: tx('cr-held'), proof: tx('cr-proof'), stale: tx('cr-stale') }; }"""
+SEND = """() => { const s = document.getElementById('cr-send'), g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  fields: !!g('cr-to') && !!g('cr-amt'), to: g('cr-to') ? g('cr-to').value : null, amt: g('cr-amt') ? g('cr-amt').value : null,
+  review: s.querySelector('[data-f=review]') ? !s.querySelector('[data-f=review]').disabled : null, hint: tx('cr-amth'),
+  tof: tx('cr-tof'), amtf: tx('cr-amtf'), bothf: tx('cr-bothf'), sent: tx('cr-sent'), nothome: tx('cr-nothome'),
+  draft: !!g('cr-draft'), say: g('cr-say') ? g('cr-say').querySelector('p').textContent : null, left: tx('cr-left'),
+  big: [...s.querySelectorAll('#cr-draft-to b')].map(b => b.textContent), mid: (s.querySelector('#cr-draft-to span') || {}).textContent || '',
+  time: (s.querySelector('[data-crtime]') || {}).textContent || null, btns: [...s.querySelectorAll('#cr-draft button')].map(b => [b.getAttribute('data-c'), b.textContent.trim(), b.className.includes('dn-main')]),
+  myid: g('cr-myid') ? g('cr-myid').textContent.replace(/\\s/g, '') : null, mybig: [...s.querySelectorAll('#cr-myid b')].map(b => b.textContent),
+  copy: (s.querySelector('[data-c=copy] span') || {}).textContent || null }; }"""
+ROWS = """() => [...document.querySelectorAll('#cr-hist .cr-item')].map(r => ({ kind: r.getAttribute('data-kind'), what: r.querySelector('.cr-what b').textContent,
+  tag: (r.querySelector('.dn-tag') || {}).textContent || '', when: r.querySelector('.cr-what small').textContent, amt: r.querySelector('.cr-amt').textContent,
+  label: r.getAttribute('aria-label') || '' }))"""
+FOCUS = "(() => { const e = document.activeElement; return e ? (e.getAttribute('data-f') || e.id || e.tagName) : null; })()"
+
+
+def home_win(with_source=True, **change):
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0)])
+        if with_source:
+            script(e, **change)
+            e.extra += ["--credits-source", source(e)]
+    return Win("home", pre=pre)
+
+
+def joined_win(**change):
+    def pre(e):
+        new_keys(e)
+        TD.script(e, lines=[dev(SELF, "Home PC", "Windows 11", home=1, up_=1, seen=0), dev(NEWK, "This laptop", "Windows 11", self_=1, up_=1, seen=0)])
+        script(e, **change)
+        e.extra += ["--credits-source", source(e)]
+    return Win("joined", pre=pre)
+
+
+def place(w, ms=12000):
+    """the place open with the engine's figures in"""
+    waitj(w.p, "DNMain.state().credits === true", ms)
+    w.p.evaluate(GO)
+    return bool(waitj(w.p, "!document.getElementById('place-credits').hidden && !!document.getElementById('cr-bal') && !document.getElementById('cr-bal').hidden "
+                           "&& document.getElementById('cr-bal').children.length > 1", ms))
+
+
+def click(w, sel):
+    w.p.evaluate(f"document.querySelector({sel!r}).click()")
+
+
+def typed(w, sel, text):
+    """a field filled as a person's typing would leave it (the page listens to input)"""
+    w.p.evaluate(f"(() => {{ const e = document.querySelector({sel!r}); e.focus(); e.value = {text!r}; e.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+
+
+def pday(w, t, ar=False, utc=False):
+    """a day as the page's own Intl writes it"""
+    tz = ", timeZone: 'UTC'" if utc else ""
+    return w.p.evaluate(f"new Intl.DateTimeFormat({'ar-EG-u-nu-latn' if ar else 'en-GB'!r}, {{ day: 'numeric', month: 'long', year: 'numeric'{tz} }}).format(new Date({t} * 1000))")
+
+
+def pago(w, unit, n, ar=False):
+    return w.p.evaluate(f"new Intl.RelativeTimeFormat({'ar-u-nu-latn' if ar else 'en'!r}, {{ numeric: 'always' }}).format(-{n}, {unit!r})")
+
+
+def review(w, to, amt, wait="draft"):
+    typed(w, "#cr-to", to)
+    typed(w, "#cr-amt", amt)
+    click(w, "#cr-send [data-f=review]")
+    if wait == "draft":
+        return bool(waitj(w.p, "!!document.getElementById('cr-draft')", 6000))
+    return bool(waitj(w.p, "!!document.querySelector('#cr-send .m-bad')", 6000))
+
+
+def mw46():
+    """no source (every install): no row in the menu, no command, the place cannot be gone to"""
+    w = home_win(with_source=False)
+    try:
+        p = w.p
+        time.sleep(1.0)
+        p.evaluate("DNMain.go('talk')")
+        p.evaluate("document.getElementById('menu-btn').click()")
+        rows = p.evaluate("[...document.querySelectorAll('#menu [data-place]')].filter(b => !b.hidden).map(b => b.getAttribute('data-place'))")
+        p.evaluate("document.getElementById('menu-btn').click()")
+        p.evaluate("DNCommand.open()")
+        cmds = p.evaluate("[...document.querySelectorAll('#cm-list .cm-row b')].map(e => e.textContent)")
+        p.evaluate("DNCommand.close()")
+        p.evaluate(GO)
+        time.sleep(0.5)
+        st = p.evaluate("DNMain.state()")
+        hidden = p.evaluate("document.getElementById('place-credits').hidden")
+        ok = w.node_ok and "credits" not in rows and rows[:3] == ["computers", "friends", "share"] and w.w("cr.t") not in cmds and st.get("credits") is False and st.get("place") != "credits" and hidden
+        report("MW46", ok, f"the menu's rows {rows}; the command menu has no Credits {w.w('cr.t') not in cmds}; DNMain says credits {st.get('credits')}; gone to by name: the place is {st.get('place')!r}, "
+               f"Credits hidden {hidden} (138.1, CRD-I8)")
+    finally:
+        w.close()
+
+
+def mw47():
+    """with a source: the menu's third row, the place, the balance's rows"""
+    w = home_win()
+    try:
+        p = w.p
+        waitj(p, "DNMain.state().credits === true", 12000)
+        p.evaluate("DNMain.go('talk')")
+        p.evaluate("document.getElementById('menu-btn').click()")
+        rows = p.evaluate("[...document.querySelectorAll('#menu [data-place]')].filter(b => !b.hidden).map(b => b.getAttribute('data-place'))")
+        third = p.evaluate("(() => { const b = document.querySelector('#menu [data-place=credits]'); return [b.querySelector('b').textContent, b.querySelector('dn-icon').getAttribute('name'), b.querySelector('small').textContent]; })()")
+        click(w, "#menu [data-place=credits]")
+        shown = waitj(p, "!document.getElementById('place-credits').hidden && document.getElementById('menu').hidden && !!document.getElementById('cr-fig')", 12000)
+        b = p.evaluate(BAL)
+        p.evaluate("DNCommand.open()")
+        cmds = p.evaluate("[...document.querySelectorAll('#cm-list .cm-row b')].map(e => e.textContent)")
+        p.evaluate("DNCommand.close()")
+        ing = w.w("cr.b.ings").replace("{n}", "19").replace("{m}", "12").replace("{day}", pday(w, D0 + 6 * DAY))
+        held = w.w("cr.b.held").replace("{n}", "5.0")
+        proof = w.w("cr.b.proof").replace("{ago}", pago(w, "hour", 1))
+        ok = (w.node_ok and rows[:4] == ["computers", "friends", "credits", "share"] and third == [w.w("cr.t"), "credits", w.w("cr.line")] and bool(shown) and w.q("#title") == w.w("cr.t")
+              and b["fig"] == "54" and b["unit"] == w.w("cr.unit") and b["tag"] is None and b["lead"][:2] == [w.w("cr.b.lead"), w.w("cr.b.never")]
+              and b["ing"] == ing and b["held"] == held and b["proof"] == proof and b["stale"] is None
+              and cmds.index(w.w("cr.t")) == cmds.index(w.w("fr.t")) + 1)
+        report("MW47", ok, f"the menu's first four {rows[:4]}; the third row {third}; the place under {w.q('#title')!r}; the figure {b['fig']!r} {b['unit']!r}, rounded down from 54.321, no tag {b['tag'] is None}; "
+               f"the lead's two sentences {b['lead'][:2] == [w.w('cr.b.lead'), w.w('cr.b.never')]}; being confirmed {b['ing'] == ing} ({b['ing']!r}); the guarantee {b['held'] == held}; "
+               f"the proof {b['proof'] == proof} ({b['proof']!r}); the command after My friends' {cmds.index(w.w('cr.t')) == cmds.index(w.w('fr.t')) + 1 if w.w('cr.t') in cmds else False}")
+    finally:
+        w.close()
+
+
+def mw48():
+    """not proven: the figure marked; one entry being confirmed; nothing held"""
+    w = home_win(proven=False, staked=0, confirmed=9950, confirming=[{"credits": 1000, "until": D0 + 3 * DAY}])
+    try:
+        got = place(w)
+        b = w.p.evaluate(BAL)
+        ing = w.w("cr.b.ing1").replace("{n}", "1.0").replace("{day}", pday(w, D0 + 3 * DAY))
+        ok = w.node_ok and got and b["tag"] == w.w("cr.b.unproven") and b["proof"] is None and b["fig"] == "9.9" and b["ing"] == ing and b["held"] is None
+        report("MW48", ok, f"the tag {b['tag']!r}; no proof's line {b['proof'] is None}; 9.950 shows {b['fig']!r} (one decimal, down); exactly one credit being confirmed reads {b['ing']!r}; no guarantee row {b['held'] is None} (P-I30)")
+    finally:
+        w.close()
+
+
+def mw49():
+    """stale: the figures, their age, Review off; never read: one line"""
+    w = home_win()
+    try:
+        got = place(w)
+        typed(w, "#cr-to", PEER)
+        typed(w, "#cr-amt", "5")
+        could = w.p.evaluate(SEND)["review"]
+        script(w.e, reachable=False)
+        stale = waitj(w.p, "!!document.getElementById('cr-stale')", 8000)
+        b, s = w.p.evaluate(BAL), w.p.evaluate(SEND)
+        want = w.w("cr.b.stale").replace("{ago}", w.w("cr.ago.now"))
+        kept = s["to"] == PEER and s["amt"] == "5"
+        first = w.node_ok and got and could is True and bool(stale) and b["fig"] == "54" and b["stale"] == want and b["proof"] is None and s["review"] is False and kept
+    finally:
+        w.close()
+    w = home_win(reachable=False)
+    try:
+        waitj(w.p, "DNMain.state().credits === true", 12000)
+        w.p.evaluate(GO)
+        none = waitj(w.p, "!!document.querySelector('#cr-bal .cr-off')", 8000)
+        line = w.q("#cr-bal .cr-off")
+        s2 = w.p.evaluate(SEND)
+        ok = first and bool(none) and line == w.w("cr.b.none") and w.q("#cr-fig") is None and s2["review"] is False and id_ok(s2["myid"] or "")
+        report("MW49", ok, f"the source gone while the place shows: the figure stays {b['fig']!r}, \"{b['stale']}\" {b['stale'] == want}, Review off {s['review'] is False} with what was typed kept {kept}; "
+               f"never read: \"{line}\", no figure {w.q('#cr-fig') is None}, Review off {s2['review'] is False}, the id still shown {id_ok(s2['myid'] or '')} (CRD-I2)")
+    finally:
+        w.close()
+
+
+def mw50():
+    """Review: the draft's words, the id's four and four, the focus, the order, the countdown; Cancel"""
+    w = home_win()
+    try:
+        p = w.p
+        got = place(w)
+        spaced = " ".join(PEER[i:i + 4] for i in range(0, 40, 4)).upper()
+        drafted = review(w, spaced, "12.345")
+        f = p.evaluate(FOCUS)
+        d = p.evaluate(SEND)
+        t1 = d["time"]
+        time.sleep(1.3)
+        t2 = p.evaluate(SEND)["time"]
+        say = w.w("cr.d.send").replace("{n}", "12.345")
+        left = w.w("cr.d.left").replace("{n}", "41.976")
+        final = p.evaluate("(document.querySelector('#cr-draft .cr-final') || {}).textContent")
+        order = [x[0] for x in d["btns"]]
+        nothing = not asked(w.e)
+        p.keyboard.press("Enter")
+        time.sleep(0.4)
+        still = p.evaluate(SEND)["draft"] and not asked(w.e)
+        click(w, "#cr-draft [data-c=cancel]")
+        back = waitj(p, "!document.getElementById('cr-draft') && !!document.getElementById('cr-to')", 4000)
+        s = p.evaluate(SEND)
+        ok = (w.node_ok and got and drafted and f == "say" and d["say"] == say and d["big"] == [PEER[:4], PEER[-4:]] and d["mid"].replace(" ", "") == PEER[4:-4] and d["left"] == left
+              and final == w.w("cr.d.final") and order == ["cancel", "send"] and d["btns"][1][1] == w.w("cr.d.go") and d["btns"][1][2] and re.match(r"^0:0[0-3]$", t1 or "") and t1 != t2
+              and nothing and still and bool(back) and s["to"] == spaced and s["amt"] == "12.345" and not asked(w.e))
+        report("MW50", ok, f"an id typed in capitals and groups is taken; the draft: \"{d['say']}\" {d['say'] == say}, the id's first and last four large {d['big']}, the middle small {d['mid'].replace(' ', '') == PEER[4:-4]}, "
+               f"\"{d['left']}\" {d['left'] == left}, \"{final}\"; the focus on the draft's text {f!r}; Cancel before Send {order}; the time {t1} then {t2}; Enter on the text sends nothing {bool(still)}; "
+               f"Cancel: the fields as typed {s['to'] == spaced and s['amt'] == '12.345'}; the source asked nothing {not asked(w.e)} (CRD-I4)")
+    finally:
+        w.close()
+
+
+def mw51():
+    """Send: the quiet line, the fields empty, the history's new row, the source's one line"""
+    w = home_win(history=HISTORY[:1])
+    try:
+        p = w.p
+        got = place(w)
+        n0 = len(p.evaluate(ROWS))
+        drafted = review(w, PEER2, "12.5")
+        click(w, "#cr-draft [data-c=send]")
+        sent = waitj(p, "!!document.getElementById('cr-sent')", 6000)
+        s = p.evaluate(SEND)
+        f = p.evaluate(FOCUS)
+        rows = wait_for(lambda: len(p.evaluate(ROWS)) == n0 + 1 and p.evaluate(ROWS), 6) or []
+        fig = waitj(p, "(document.querySelector('#cr-fig b') || {}).textContent === '41'", 6000)
+        first = rows[0] if rows else {}
+        what = w.w("cr.h.sent").replace("{id}", PEER2[:4] + "…" + PEER2[-4:])
+        ok = (w.node_ok and got and n0 == 1 and drafted and bool(sent) and s["sent"] == w.w("cr.s.sent") and s["to"] == "" and s["amt"] == "" and not s["draft"] and f == "sent"
+              and first.get("kind") == "sent" and first.get("what") == what and first.get("amt") == "−12.5" and bool(fig) and asked(w.e) == [{"to": PEER2, "credits": 12500}])
+        report("MW51", ok, f"\"{s['sent']}\" with the focus on it {f!r}; the fields empty {s['to'] == '' and s['amt'] == ''}; the history's new first row {first.get('what')!r} {first.get('amt')!r}; "
+               f"the figure now 41 {bool(fig)}; the source's one line {asked(w.e)}")
+    finally:
+        w.close()
+
+
+def mw52():
+    """each refusal in words under its field; an amount of another form refused by the page, the engine not asked"""
+    w = home_win()
+    try:
+        p = w.p
+        got = place(w)
+        mine = p.evaluate(SEND)["myid"]
+        wrong = PEER[:-1] + ("0" if PEER[-1] != "0" else "1")
+        out = []
+        for name, to, amt, at, want in (("an id that does not check", wrong, "5", "tof", w.w("cr.f.id")), ("one's own id", mine, "5", "tof", w.w("cr.f.own")),
+                                        ("an id the ledger does not know", NOBODY, "5", "tof", w.w("cr.f.to")),
+                                        ("more than the confirmed credits", PEER, "60", "amtf", w.w("cr.f.over").replace("{n}", "54.321")),
+                                        ("a grouped amount", PEER, "1,000", "amtf", w.w("cr.f.amt")), ("four decimals", PEER, "1.0001", "amtf", w.w("cr.f.amt")),
+                                        ("zero", PEER, "0", "amtf", w.w("cr.f.amt")), ("letters", PEER, "ten", "amtf", w.w("cr.f.amt"))):
+            review(w, to, amt, wait="bad")
+            s = p.evaluate(SEND)
+            others = [k for k in ("tof", "amtf", "bothf") if k != at and s[k]]
+            out.append((name, s[at] == want and not others and not s["draft"], s[at]))
+        log = w.e.log()
+        forms = log.count("a send was refused: the amount's form")
+        typed(w, "#cr-amt", "١٢٫٥")   # 12.5 in Arabic-Indic digits with Arabic's decimal mark
+        typed(w, "#cr-to", PEER)
+        gone = p.evaluate(SEND)
+        click(w, "#cr-send [data-f=review]")
+        ar_ok = waitj(p, "!!document.getElementById('cr-draft')", 6000) and p.evaluate(SEND)["say"] == w.w("cr.d.send").replace("{n}", "12.5")
+        script(w.e, reachable=False)
+        click(w, "#cr-draft [data-c=send]")
+        net = waitj(p, "!!document.getElementById('cr-bothf')", 6000)
+        s = p.evaluate(SEND)
+        bad = [f"{n}: {t!r}" for n, good, t in out if not good]
+        ok = (w.node_ok and got and not bad and forms == 0 and gone["amtf"] is None and bool(ar_ok) and bool(net) and s["bothf"] == w.w("cr.f.net") and s["to"] == PEER and not asked(w.e))
+        report("MW52", ok, f"{len(out)} refusals, each under its own field and no other {bad or 'all'}; the four amounts of another form never reached the engine (its log's refusals for an amount: {forms}); "
+               f"a refusal leaves when its field changes {gone['amtf'] is None}; Arabic digits are read {bool(ar_ok)}; the network gone at Send: \"{s['bothf']}\" with the fields back {s['to'] == PEER}; "
+               f"nothing sent {not asked(w.e)}")
+    finally:
+        w.close()
+
+
+def mw53():
+    """a draft that ran out: the words, the fields as typed"""
+    w = home_win()
+    try:
+        p = w.p
+        got = place(w)
+        drafted = review(w, PEER, "7")
+        back = waitj(p, "!document.getElementById('cr-draft') && !!document.getElementById('cr-bothf')", 9000)
+        s = p.evaluate(SEND)
+        ok = w.node_ok and got and drafted and bool(back) and s["bothf"] == w.w("cr.d.dead") and s["to"] == PEER and s["amt"] == "7" and s["review"] is True and not asked(w.e)
+        report("MW53", ok, f"the draft left alone past its life: the fields come back {bool(back)} with \"{s['bothf']}\", holding what was typed {s['to'] == PEER and s['amt'] == '7'}, Review ready {s['review']}; nothing sent {not asked(w.e)} (CRD-I10)")
+    finally:
+        w.close()
+
+
+def mw54():
+    """a joined computer: the line, no field, the id and its Copy"""
+    w = joined_win()
+    try:
+        p = w.p
+        got = place(w)
+        p.evaluate("window.__copied = null; try { navigator.clipboard.writeText = function (s) { window.__copied = s; return Promise.resolve(); }; } catch (x) { Object.defineProperty(navigator, 'clipboard', { value: { writeText: function (s) { window.__copied = s; return Promise.resolve(); } } }); }")
+        s = p.evaluate(SEND)
+        click(w, "#cr-send [data-c=copy]")
+        copied = waitj(p, "window.__copied !== null", 3000)
+        clip = p.evaluate("window.__copied")
+        s2 = p.evaluate(SEND)
+        hint = p.evaluate("(document.querySelector('#cr-send .cr-mine .pr-hint') || {}).textContent")
+        ok = (w.node_ok and got and s["nothome"] == w.w("cr.s.nothome") and not s["fields"] and s["review"] is None and s["myid"] == JOINED_ID and s["mybig"] == [JOINED_ID[:4], JOINED_ID[-4:]]
+              and bool(copied) and clip == JOINED_ID and s2["copy"] == w.w("hp.copied") and hint == w.w("cr.id.h") and w.p.evaluate(BAL)["fig"] == "54")
+        report("MW54", ok, f"\"{s['nothome']}\"; no field and no Review {not s['fields'] and s['review'] is None}; the figures still shown; the owner's id in groups, its ends large {s['mybig']}; "
+               f"Copy gives the 40 characters with no space {clip == JOINED_ID} and says {s2['copy']!r}; \"{hint}\" (CRD-I5)")
+    finally:
+        w.close()
+
+
+def mw55():
+    """the history: each kind's words and sign, a row being confirmed, the busy hours' tag, Show more"""
+    more = [{"t": D0 - (10 + i) * DAY - 9, "kind": "sent", "credits": 1000 + i, "state": "confirmed", "peer": PEER} for i in range(30)]
+    w = home_win(history=HISTORY + more)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length >= 7", 8000)
+        r = p.evaluate(ROWS)
+        short = PEER[:4] + "…" + PEER[-4:]
+        want = [("sent", w.w("cr.h.sent").replace("{id}", short), "−2.5"), ("earned", w.w("cr.h.earned"), "+5.0"), ("spent", w.w("cr.h.spent"), "−1.2"),
+                ("received", w.w("cr.h.received0"), "+0.001"), ("held", w.w("cr.h.held"), "−5"), ("returned", w.w("cr.h.returned"), "+5"), ("welcome", w.w("cr.h.welcome"), "+180")]
+        seven = [(x["kind"], x["what"], x["amt"]) for x in r[:7]]
+        earned = r[1] if len(r) > 1 else {}
+        ing = w.w("cr.h.ing").replace("{day}", pday(w, D0 + 7 * DAY))
+        day_ok = earned.get("when", "").startswith(pday(w, D0, utc=True)) and ing in earned.get("when", "") and earned.get("tag") == w.w("cr.h.peak")
+        n1 = len(r)
+        btn = p.evaluate("!!document.querySelector('#cr-hist [data-c=more]')")
+        click(w, "#cr-hist [data-c=more]")
+        grown = waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length === 37", 8000)
+        gone = not p.evaluate("!!document.querySelector('#cr-hist [data-c=more]')")
+        text = p.evaluate("document.getElementById('cr-hist').textContent + [...document.querySelectorAll('#cr-hist .cr-item')].map(x => x.getAttribute('aria-label')).join(' ')")
+        said = [x for x in ("37", "14:05", "m-1", "c-9") if x in text.replace(pday(w, D0, utc=True), "")]
+        ok = w.node_ok and got and seven == want and day_ok and n1 == 20 and btn and bool(grown) and gone and not said and all(x["label"] for x in r)
+        report("MW55", ok, f"the first seven rows, each kind's words and sign {seven == want} ({seven}); the earned day: its day, \"{ing}\" and the busy hours' tag {day_ok}; 20 rows then Show more {n1, btn}; "
+               f"after it 37 and no button {bool(grown), gone}; nothing of the source's extra fields on the page {said or 'nothing'}; each row one sentence for a screen reader (CRD-I3)")
+    finally:
+        w.close()
+
+
+def mw56():
+    """the empty state and its button to Sharing"""
+    w = home_win(confirmed=0, staked=0, confirming=[], history=[])
+    try:
+        p = w.p
+        got = place(w)
+        none = waitj(p, "!!document.getElementById('cr-none')", 8000)
+        b, s = p.evaluate(BAL), p.evaluate(SEND)
+        words = p.evaluate("[document.querySelector('#cr-none b').textContent, document.querySelector('#cr-hist .dn-lead').textContent, document.querySelector('#cr-hist [data-c=share]').textContent]")
+        click(w, "#cr-hist [data-c=share]")
+        went = waitj(p, "!document.getElementById('place-share').hidden && document.getElementById('place-credits').hidden", 4000)
+        ok = (w.node_ok and got and bool(none) and b["fig"] == "0" and b["ing"] is None and b["held"] is None and s["hint"] == w.w("cr.f.zero") and s["review"] is False
+              and words == [w.w("cr.h.none"), w.w("cr.h.nones"), w.w("cr.h.share")] and bool(went))
+        report("MW56", ok, f"a new owner: the figure {b['fig']!r} with no row under it; the send card says \"{s['hint']}\" and Review is off {s['review'] is False}; the history's place: {words}; "
+               f"the button opens Sharing {bool(went)} (plan 10.9's NP5)")
+    finally:
+        w.close()
+
+
+def mw57():
+    """Arabic: right to left; each id, figure and day isolated; the id and the countdown left to right; the texts"""
+    w = home_win(history=HISTORY)
+    try:
+        p = w.p
+        got = place(w)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 7", 8000)
+        b = p.evaluate(BAL)
+        ing = w.w("cr.b.ings", True).replace("{n}", "19").replace("{m}", "12").replace("{day}", pday(w, D0 + 6 * DAY, ar=True))
+        iso = p.evaluate("""() => { const q = s => [...document.querySelectorAll(s)]; return {
+          figs: q('#cr-bal b').every(x => x.querySelector('bdi') || x.closest('bdi')), amts: q('#cr-hist .cr-amt bdi').every(x => x.dir === 'ltr'),
+          days: q('#cr-hist .cr-what small').every(x => x.querySelector('bdi')), peers: q('#cr-hist .cr-peer').every(x => x.tagName === 'BDI' && x.dir === 'ltr'),
+          myid: document.getElementById('cr-myid').tagName === 'BDI' && document.getElementById('cr-myid').dir === 'ltr', field: document.getElementById('cr-to').dir === 'ltr' }; }""")
+        drafted = review(w, PEER, "12.5")
+        d = p.evaluate(SEND)
+        dr = p.evaluate("({ to: document.getElementById('cr-draft-to').dir, time: document.querySelector('[data-crtime]').dir, tag: document.querySelector('[data-crtime]').tagName })")
+        rows = p.evaluate(ROWS)
+        ok = (w.node_ok and got and p.evaluate("document.documentElement.dir") == "rtl" and w.q("#title") == w.w("cr.t", True) and b["unit"] == w.w("cr.unit", True) and b["fig"] == "54"
+              and b["lead"][:2] == [w.w("cr.b.lead", True), w.w("cr.b.never", True)] and b["ing"] == ing and all(iso.values())
+              and drafted and d["say"] == w.w("cr.d.send", True).replace("{n}", "12.5") and d["left"] == w.w("cr.d.left", True).replace("{n}", "41.821")
+              and dr == {"to": "ltr", "time": "ltr", "tag": "BDI"} and d["btns"][0][1] == w.w("dv.cancel", True) and d["btns"][1][1] == w.w("cr.d.go", True)
+              and rows[1]["what"] == w.w("cr.h.earned", True) and rows[1]["tag"] == w.w("cr.h.peak", True))
+        report("MW57", ok, f"right to left under {w.q('#title')!r}; the figure in Latin digits {b['fig']!r} beside {b['unit']!r}; the lead and the being-confirmed row as words.js has them {b['ing'] == ing}; "
+               f"isolated: {iso}; the draft in Arabic {d['say']!r}, its id and its time left to right {dr}; the history's words {rows[1]['what']!r}")
+    finally:
+        w.close()
+
+
+BANNED_EN = [r"\bmoney\b", r"\bprice", r"\bcurrenc", r"\bworth\b", r"\bvalue", r"\bbuy", r"\bsell", r"\bsold\b", r"\bpurchas", r"\bcash\b", r"\bcoin", r"\bdollar", r"\$", r"\btoken", r"\bwallet"]
+BANNED_AR = ["مال", "نقود", "سعر", "عملة", "عملات", "قيمة", "شراء", "بيع", "ثمن", "دولار", "محفظة", "نقدي"]
+
+
+def mw58():
+    """nothing about money, in the place's whole text and in every word of the place, in both languages"""
+    w = home_win(history=HISTORY)
+    try:
+        p = w.p
+        got = place(w)
+        keys = p.evaluate("Object.keys(DN_WORDS).filter(k => k.indexOf('cr.') === 0)")
+        texts = {"en": " ".join(w.w(k) for k in keys), "ar": " ".join(w.w(k, True) for k in keys)}
+        review(w, PEER, "3")
+        texts["en"] += " " + p.evaluate("document.getElementById('place-credits').textContent")
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        texts["ar"] += " " + p.evaluate("document.getElementById('place-credits').textContent")
+        hits = [f"en {x}" for x in BANNED_EN if re.search(x, texts["en"], re.I)]
+        hits += [f"ar {x}" for x in BANNED_AR if re.search(r"(?<![؀-ۿ])(ال|ب|لل|و|ك)?" + x + r"(?![؀-ۿ])", texts["ar"])]
+        log = "\n".join(x for x in w.e.log().splitlines() if "CREDITS" in x)
+        hits += [f"log {x}" for x in BANNED_EN if re.search(x, log, re.I)]
+        ok = w.node_ok and got and len(keys) >= 50 and not hits
+        report("MW58", ok, f"{len(keys)} words of the place and the place's own text with a draft open, in both languages, and the engine's CREDITS lines: {hits or 'no word of money, no coin'} (decision 176, P-I29, CRD-I1)")
+    finally:
+        w.close()
+
+
+TESTS = {"MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
+         "MW56": mw56, "MW57": mw57, "MW58": mw58}
+
+if __name__ == "__main__":
+    sys.exit(run(TESTS, sys.argv))

@@ -19,7 +19,8 @@ UI = os.path.abspath(os.path.join(HERE, "..", "ui"))
 FILES = ["main/words.js", "firstrun/firstrun.js", "install/install.js", "tray/tray.js"]
 PAT = re.compile(r'"([A-Za-z0-9_.\-]+)":\s*\[("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*")\]')
 COUNTED = {"ad.row": "12m", "tk.done": "12m", "hp.v.ahead": "12m", "hp.v.behind": "12m", "hp.badn": "2m", "mo.holdn": "2m", "mo.big": "2m",
-           "fr.on": "2m", "ty.serving": "12m"}   # the forms each counted text keeps beside its own (one, two, Arabic's 11 and more)
+           "fr.on": "2m", "ty.serving": "12m",
+           "cr.unit": "1", "cr.b.ing": "1", "cr.b.ings": "1", "cr.d.send": "1", "cr.d.left": "1", "cr.f.over": "1"}   # the forms each counted text keeps beside its own (one, two, Arabic's 11 and more)
 # one name for one thing: a word the round replaced does not come back (136.2)
 BANNED_EN = [r"\bpiece\b", r"\bthe first run\b", r"\bin this build\b", r"\bupload line\b", r"\bcarry traffic\b", r"\ba relay\b", r"\bcompute it\b"]
 BANNED_AR = ["غيغابايت", "ميغابايت", "حاول مجددًا", "افحص مجددًا", "كلمات الاسترداد", "مسؤول الجهاز", "الـMac", "الماك", "أول تشغيل", "التشغيل الأول", "قطعة"]

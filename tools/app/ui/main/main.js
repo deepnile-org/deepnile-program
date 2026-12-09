@@ -4,7 +4,7 @@
   "use strict";
   var W = window.DN_WORDS, root = document.documentElement;
   var lang = "en", theme = "system";
-  var st = { engine: "down", agreed: false, offer: null, unavailable: [], why: null, now: null, place: "talk", tab: "give", built: false, known: false };   /* known: state.get answered in this run of the engine (137.3: a link waits for it) */   /* section 53: the conversation first */
+  var st = { engine: "down", agreed: false, offer: null, unavailable: [], why: null, now: null, place: "talk", tab: "give", built: false, known: false, credits: false };   /* credits: the engine answers credits.get (section 138: never on an install yet) */   /* known: state.get answered in this run of the engine (137.3: a link waits for it) */   /* section 53: the conversation first */
   /* the limits' steps: the prototype's (LIM in window-v4): 0 first, then "at most" */
   var LIM = {
     card_mb: { label: "gv.l1", zero: "gv.free", steps: [[4096, "4 GB"], [6144, "6 GB"]] },
@@ -39,6 +39,7 @@
     if (window.DNModels && !$("place-models").hidden) DNModels.render();
     if (window.DNComputers && !$("place-computers").hidden) DNComputers.render();   /* section 132 */
     if (window.DNFriends && !$("place-friends").hidden) DNFriends.render();   /* section 133 */
+    if (window.DNCredits && !$("place-credits").hidden) DNCredits.render();   /* section 138 */
     if (window.DNGauge && !$("give").hidden) DNGauge.render();
     if (window.DNTalk) DNTalk.render();   /* section 53 */
     if (window.DNFrame) { DNFrame.sync(); DNFrame.barColour(); }
@@ -193,6 +194,7 @@
   function setChecked(id, on, disabled) { var i = $(id); if (!i) return; i.checked = !!on; i.disabled = !!disabled; }
   function render() {
     var up = st.engine === "up";
+    if (st.place === "credits" && !st.credits) st.place = "talk";   /* section 138: no source, no place (CRD-I8) */
     $("down").hidden = st.engine !== "down" || st.place === "help";   /* in Help its first row says it, with the same button (44) */ $("update").hidden = st.engine !== "update";
     $("eng-chip").querySelector(".dn-dot").className = "dn-dot" + (up ? "" : " dn-not");
     $("eng-word").textContent = t("chip." + st.engine);
@@ -209,6 +211,9 @@
     var frWas = $("place-friends").hidden;   /* section 133: its watch lives while the place shows */
     $("place-friends").hidden = !up || st.place !== "friends";
     if (window.DNFriends) { if (frWas && !$("place-friends").hidden) DNFriends.show(); else if (!frWas && $("place-friends").hidden) DNFriends.hide(); }
+    var crWas = $("place-credits").hidden;   /* section 138: its watch lives while the place shows */
+    $("place-credits").hidden = !up || st.place !== "credits";
+    if (window.DNCredits) { if (crWas && !$("place-credits").hidden) DNCredits.show(); else if (!crWas && $("place-credits").hidden) DNCredits.hide(); }
     var modelsWas = $("place-models").hidden;   /* section 49 */
     $("place-models").hidden = !up || st.place !== "models";
     if (modelsWas && !$("place-models").hidden && window.DNModels) DNModels.show();
@@ -220,10 +225,10 @@
     var helpWas = $("place-help").hidden;
     $("place-help").hidden = st.place !== "help";
     if (helpWas && !$("place-help").hidden && window.DNHelp) DNHelp.show();
-    $("menu").querySelectorAll("[data-place]").forEach(function (b) { b.hidden = !up && b.getAttribute("data-place") !== "help"; });
+    $("menu").querySelectorAll("[data-place]").forEach(function (b) { var pl = b.getAttribute("data-place"); b.hidden = (!up && pl !== "help") || (pl === "credits" && !st.credits); });
     $("share-card").hidden = !up;
     $("title").textContent = st.place === "help" ? t("hp.t") : !up ? "" : st.place === "talk" ? (window.DNTalk ? DNTalk.title() : "") :
-      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : st.place === "computers" ? "dv.t" : st.place === "friends" ? "fr.t" : "mn.settings");
+      t(st.place === "share" ? "mn.sharing" : st.place === "models" ? "mo.t" : st.place === "computers" ? "dv.t" : st.place === "friends" ? "fr.t" : st.place === "credits" ? "cr.t" : "mn.settings");
     var reason = st.why && st.why.reason, paused = reason === "OWNER", working = !!(st.now && st.now.working);
     /* the sharing card at the list's foot */
     var dot = $("sc-dot"), btn = $("sc-toggle");
@@ -377,7 +382,7 @@
     up: function () { return st.engine === "up"; },
     state: function () {
       var paused = !!(st.why && st.why.reason === "OWNER");
-      return { agreed: st.agreed, known: st.known, paused: paused, sharing: !!(st.offer && st.offer.on) && !paused, place: st.place, tab: st.tab, lang: lang, theme: theme };
+      return { agreed: st.agreed, known: st.known, credits: st.credits, paused: paused, sharing: !!(st.offer && st.offer.on) && !paused, place: st.place, tab: st.tab, lang: lang, theme: theme };
     },
     go: function (place, tab) { st.place = place; if (tab) st.tab = tab; closeMenus(); render(); $("main").scrollTop = 0; },
     pause: function (s) { return DNE.call("share.pause", { for_s: s }).then(function () { return DNE.call("offer.why"); }).then(function (m) { if (m.ok) st.why = m.r; render(); }); },
@@ -389,6 +394,7 @@
       applyLook();
     },
     closeMenus: function () { closeMenus(); },
+    credits: function (on) { on = !!on; if (st.credits === on) return; st.credits = on; render(); },   /* section 138: credits.js asked the engine */
     title: function () { if (st.place === "talk") render(); }   /* section 53: the conversation's title in the bar */
   };
   words();
@@ -401,6 +407,7 @@
     if (window.DNModels) DNModels.engine(s);
     if (window.DNComputers) DNComputers.engine(s);
     if (window.DNFriends) DNFriends.engine(s);
+    if (window.DNCredits) DNCredits.engine(s);   /* section 138 */
     if (window.DNGauge) DNGauge.engine(s);
     if (window.DNTalk) DNTalk.engine(s);   /* section 53 */
   });

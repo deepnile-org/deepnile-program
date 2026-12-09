@@ -31,6 +31,7 @@
 <div class="dn-menu m-pop" id="menu" role="menu" hidden>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="computers"><dn-icon name="computer"></dn-icon><b data-t="dv.t">My computers</b><small data-t="dv.line">Yours, and which are on</small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="friends"><dn-icon name="friends"></dn-icon><b data-t="fr.t">Friends</b><small data-t="fr.line">Free both ways</small></button>
+  <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="credits" hidden><dn-icon name="credits"></dn-icon><b data-t="cr.t">Credits</b><small data-t="cr.line">What you have, and sending</small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="share"><dn-icon name="links"></dn-icon><b data-t="mn.sharing">Sharing</b><small id="mn-share-line"></small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="models"><dn-icon name="layers"></dn-icon><b data-t="mo.t">Models</b><small data-t="mo.line">What this computer holds</small></button>
   <button type="button" class="dn-menu-row dn-with-icon" role="menuitem" data-place="settings"><dn-icon name="sliders"></dn-icon><b data-t="mn.settings">Settings</b><small data-t="mn.settings-line">Language and look</small></button>
@@ -153,6 +154,13 @@
       <div class="m-cards" id="fr-cards"></div>
     </section>
 
+    <!-- Credits (docs/program-spec.md 138): there only while the engine answers credits.get; never on an install yet -->
+    <section class="m-place" id="place-credits" hidden>
+      <div class="m-head"><h2 class="dn-h2" data-t="cr.t">Credits</h2></div>
+      <div class="dn-fits" id="cr-note" hidden></div>
+      <div class="m-cards" id="cr-cards"></div>
+    </section>
+
     <!-- Models (docs/program-spec.md 49; design spec 9e) -->
     <section class="m-place" id="place-models" hidden>
       <div class="m-head"><h2 class="dn-h2" data-t="mo.t">Models</h2><p class="dn-lead" data-t="mo.lead"></p></div>
@@ -210,6 +218,7 @@
 <script src="models.js"></script>
 <script src="computers.js"></script>
 <script src="friends.js"></script>
+<script src="credits.js"></script>
 <script src="gauge.js"></script>
 <script src="md.js"></script>
 <script src="talk.js"></script>
