@@ -29,6 +29,7 @@ static const uint8_t F_LINE = 16;      // plan 03.8 (directory-spec 4a; built by
 static const uint8_t F_COMMIT = 19;    // plan 05.2 (member-offer-spec 13): the member's commitment, 8 bytes: places (u8) | state (u8: 0 OFFERED, 1 COMMITTED, 2 LOWERING) | notice s (u16) | since (u32, unix s); 19 because 18 is the door port (v9.5a)
 static const uint8_t F_PORT = 18;      // 03.2 (directory-spec 10.2): the door port a dialer names in `dial CARD PORT` (u16; mt-node's published card)
 static const uint8_t F_DISK = 20;      // the audit's finding 10 (member-offer-spec 17; directory-spec 15.1): parts on disk, n x (field 6's identity (24) | load seconds u16), n 1-8
+static const uint8_t F_STORE = 21;     // round 974 (link-spec 15b; directory-spec 4a): the store door, the port a dialer names in `dial CARD store` (u16, never 0; mt-node's published card while its program holds a `store-port`). A reader before round 974 keeps it as a type it does not know (parse() below takes every type in rising order)
 static const size_t CARD_MAX = 1200;      // one packet
 static const uint32_t TTL_MAX = 3600;     // seconds (plan 03.7, directory-spec 5b, M4: liveness is SWIM's, content the card's: an hour, re-issued every 30 min; was 300)
 static const uint64_t SKEW_S = 120;       // a card issued this far ahead of our clock is still taken
@@ -523,6 +524,8 @@ inline std::vector<SRelay> srelays_read(const Card & c) {
 }
 inline std::string srelay_entry4(const uint8_t ip[4], uint16_t port, const uint8_t key[32]) { std::string s(1, '\x04'); s.append((const char *) ip, 4); put(s, port, 2); s.append((const char *) key, 32); return s; }
 inline std::string f_time(uint64_t issued, uint32_t ttl) { std::string s; put(s, issued, 8); put(s, ttl, 4); return s; }
+// round 974 (link-spec 15b, SP-I7): field 21's port, or 0: no field, a field that is not two bytes, or port 0 (the card itself is not refused for it)
+inline uint16_t store_door(const Card & c) { const std::string & v = fld(c, F_STORE); return v.size() == 2 ? (uint16_t) get(v, 0, 2) : (uint16_t) 0; }
 inline std::string f_u(uint64_t v, int n) { std::string s; put(s, v, n); return s; }
 inline std::string f_f32(float x) { std::string s(4, '\0'); memcpy(&s[0], &x, 4); return s; }
 
