@@ -209,6 +209,11 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .cr-say { display: grid; gap: var(--sp-2); justify-items: start; outline: none; }
 .cr-say p, .cr-final { font-weight: 600; }
 .cr-mine { display: grid; gap: var(--sp-2); justify-items: start; width: 100%; padding-block-start: var(--sp-4); border-block-start: 1px solid var(--rule); }
+/* sections 163, 164 (P150): the key a person hands to a friend, under the card's form as the address stands under Send; the pasted key's field; the count of work above the history's list */
+.fr-mine { display: grid; gap: var(--sp-2); justify-items: start; width: 100%; margin-block-start: var(--sp-4); padding-block-start: var(--sp-4); border-block-start: 1px solid var(--rule); }
+.fr-card .dn-field.fr-keyin { font-family: var(--f-latin); font-variant-numeric: tabular-nums lining-nums; letter-spacing: .03em; }
+.cr-work { display: grid; gap: var(--sp-2); margin-block-end: var(--sp-4); padding-block-end: var(--sp-4); border-block-end: 1px solid var(--rule); }
+.cr-wlist { display: grid; gap: var(--sp-2); width: 100%; }   /* its rows are not the history's: no amount stands in them (WK-I4) */
 .cr-list { display: grid; width: 100%; }
 .cr-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; padding: 12px 2px; border-block-end: 1px solid var(--rule); outline: none; }
 .cr-item:first-child { padding-block-start: 0; }

@@ -184,5 +184,41 @@ def wd8():
 TESTS.update({"WD8": wd8})
 
 
+# sections 163 to 165 (round P150): an invite made for one person, the work counted, the ledger's newer answers
+P150_KEYS = ["fr.b.for", "fr.b.forh", "fr.b.badkey", "fr.b.ownkey", "fr.b.old", "fr.b.send", "fr.b.nocode", "fr.b.mine", "fr.b.mineh", "fr.b.show", "fr.b.copykey", "fr.b.nokey",
+             "fr.b.f.taken", "fr.b.f.made", "cr.w.t", "cr.w.open", "cr.w.way", "cr.w.done", "cr.w.left", "cr.w.late", "cr.w.kinds", "cr.w.h", "cr.b.debt", "cr.b.denied",
+             "cr.h.refund", "cr.h.refundfor", "cr.h.helped", "cr.h.helpedfor", "cr.h.madeup", "cr.h.madeupfor"]
+P150_HOLES = {"fr.b.send": ["{name}"], "cr.w.open": ["{n}"], "cr.w.way": ["{n}"], "cr.w.done": ["{n}"], "cr.w.left": ["{n}"], "cr.w.late": ["{n}"],
+              "cr.w.kinds": ["{a}", "{p}", "{f}", "{d}"], "cr.b.debt": ["{n}"]}
+# the protocol's words, never the person's; and the money words CRD-I1 keeps out
+P150_EN = ["debt", "ticket", "pool", "decoy", "exam", "evidence", "epoch", "channel", "denied", "ledger", "owner key", "bound", "node", "token", "coin", "money", "pay"]
+P150_AR = ["دَين", "مديون", "تذكرة", "عملة", "مال", "نقود"]
+
+
+def wd9():
+    """the thirty lines of sections 163 to 165 exist in both languages, hold no word of the protocol and none of money,
+    keep their name and figures, and the count of work says it is not credits"""
+    allk = {}
+    for d in texts().values():
+        allk.update(d)
+    miss = [k for k in P150_KEYS if k not in allk or len(allk[k]) != 2 or not allk[k][0] or not allk[k][1]]
+    hits, holes = [], []
+    for k in P150_KEYS:
+        if k not in allk:
+            continue
+        en, ar = allk[k]
+        hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)] + [f"{k}: {x}" for x in PV_AR if x in ar]
+        hits += [f"{k}: {x}" for x in P150_EN if re.search(r"\b" + x + r"s?\b", en, re.I)] + [f"{k}: {x}" for x in P150_AR if re.search(r"(^|\s)" + x + r"(\s|[.,:؛،]|$)", ar)]
+        holes += [f"{k}: {h}" for h in P150_HOLES.get(k, []) for t in (en, ar) if h not in t]
+    free = [k for k in P150_KEYS if k in allk and re.search(r"\bfree\b", allk[k][0], re.I)]
+    notc = "cr.w.h" in allk and "not credits" in allk["cr.w.h"][0] and "لا للرصيد" in allk["cr.w.h"][1]
+    report("WD9", not miss and not hits and not holes and not free and notc,
+           f"{len(P150_KEYS)} lines of sections 163 to 165; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; "
+           f"a line that lost its name or figure: {holes or 'none'}; \"free\" in one: {free or 'none'}; the count of work says it is not credits {notc}")
+
+
+TESTS.update({"WD9": wd9})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

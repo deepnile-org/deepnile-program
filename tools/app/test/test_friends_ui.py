@@ -272,9 +272,16 @@ HAVE = """() => { const c = document.getElementById('fr-card'), s = document.get
            menu: !!c.querySelector('[data-c=new]'), hidden: c.hidden }; }"""
 
 
+LINK_N = [0]   # section 159: this suite's count of the links it gave, as a frame counts the links it holds
+
+
 def frame_says(w, m):
-    """a message as the frame's own (137.4): given to the page's bridge the way WebView2 gives one"""
+    """a message as the frame's own (137.4): given to the page's bridge the way WebView2 gives one. Section 159 (P150,
+    166.3): a link's message carries its number after `kind`, as a frame's does: 1 for the first, one more at each"""
     import json
+    if m.get("shell") == "link" and "n" not in m:
+        LINK_N[0] += 1
+        m = dict([("shell", "link"), ("kind", m.get("kind")), ("n", LINK_N[0])] + [(k, v) for k, v in m.items() if k not in ("shell", "kind")])
     w.p.evaluate(f"window.chrome.webview.dispatchEvent(new MessageEvent('message', {{ data: {json.dumps(m)} }}))")
 
 
@@ -820,6 +827,176 @@ def mw67():
 
 TESTS = {"MW33": mw33, "MW34": mw34, "MW35": mw35, "MW36": mw36, "MW37": mw37, "MW38": mw38, "MW42": mw42, "MW43": mw43, "MW44": mw44, "MW45": mw45, "MW59": mw59, "MW60": mw60,
          "MW61": mw61, "MW62": mw62, "MW63": mw63, "MW64": mw64, "MW65": mw65, "MW66": mw66, "MW67": mw67}
+
+
+# ---- section 163 (round P150): an invite made for one person, in the window. Written, not run
+BCARD = """() => { const c = document.getElementById('fr-card'), x = (s) => { const e = c.querySelector(s); return e ? e.textContent.trim() : null; };
+  const k = c.querySelector('[data-f=ikey]');
+  return { forl: x('label[for=fr-for]'), forh: x('#fr-forh'), key: k ? k.value : null, keydir: k ? k.getAttribute('dir') : null, bad: x('.m-bad'), send: x('#fr-ksend'), link: x('#fr-link'),
+           nocode: x('#fr-nocode'), code: x('.dn-code'), codeh: x('#fr-codeh2'), found: x('#fr-found'), doneh: x('#fr-doneh'), okline: x('.m-okline span'),
+           mine: x('#fr-mineh'), show: x('[data-c=showkey]'), mykey: x('#fr-mykey'), copykey: x('[data-c=copykey] span'), nokey: x('#fr-nokey'), menu: !!c.querySelector('[data-c=new]') }; }"""
+HEX64 = "(() => /[0-9a-f]{64}/.test(document.documentElement.outerHTML.replace(/\\s/g, '')))()"
+
+
+def own_key(w):
+    return w.p.evaluate("DNE.call('friend.key').then(m => (m.r || {}).key || '')")
+
+
+def bound_by(w, name_, key_):
+    click(w, "#fr-card [data-c=new]")
+    typed(w, "#fr-card [data-f=iname]", name_)
+    typed(w, "#fr-card [data-f=ikey]", key_)
+    click(w, "#fr-card [data-f=go]")
+
+
+def mw101():
+    """163.2: the form's second field and its line; a key pasted in groups makes a bound invite: the link, who it works
+    for, no code and its line; one line to the node with the key and no code asked; in Arabic"""
+    w = home_win([], pake={"show": TF.SHOW}, invite=TF.bound_script())
+    try:
+        p = w.p
+        got = place(w, 0)
+        click(w, "#fr-card [data-c=new]")
+        f = p.evaluate(BCARD)
+        click(w, "#fr-card [data-c=back]")
+        bound_by(w, C_NAME, " ".join(FA[i:i + 4] for i in range(0, 64, 4)).upper())
+        shown = waitj(p, f"(document.getElementById('fr-link') || {{}}).textContent === {LINK + INV!r}", 8000)
+        k = p.evaluate(BCARD)
+        lines = [x for x in taken(w.e) if x.startswith("dir friend invite-new ")]
+        pakes = [x for x in taken(w.e, "frpake") if x.startswith("pake show")]
+        p.evaluate("DNMain.look('ar')")
+        waitj(p, "document.documentElement.dir === 'rtl' && !!document.getElementById('fr-link')", 8000)
+        a = p.evaluate(BCARD)
+        ar = a["send"] == w.w("fr.b.send", True).replace("{name}", C_NAME) and a["nocode"] == w.w("fr.b.nocode", True)
+        ok = (w.node_ok and got and f["forl"] == w.w("fr.b.for") and f["forh"] == w.w("fr.b.forh") and f["key"] == "" and f["keydir"] == "ltr" and shown
+              and k["send"] == w.w("fr.b.send").replace("{name}", C_NAME) and k["nocode"] == w.w("fr.b.nocode") and k["code"] is None and k["codeh"] is None
+              and len(lines) == 1 and lines[0].endswith(" for " + FA) and not pakes and ar)
+        report("MW101", ok, f"the field \"{f['forl']}\" and its line {f['forh'] == w.w('fr.b.forh')}; after the name, the key and the press: \"{k['send']}\"; \"{k['nocode']}\"; no code on the card {k['code'] is None}; "
+               f"one line to the node with the key {len(lines) == 1 and lines[0].endswith(' for ' + FA)}, no code asked {not pakes}; in Arabic {ar} (163.2, BI-I1)")
+    finally:
+        w.close()
+
+
+def mw102():
+    """163.2, 163.4: a text that is not a key is refused by the page before the engine is asked; one's own key and a
+    program that cannot make such an invite each in words, under the form; the words leave when the field changes; with
+    the key cleared an ordinary invite is made"""
+    w = home_win([], pake={"show": TF.SHOW}, invite=TF.bound_script(bound=False))
+    try:
+        p = w.p
+        got = place(w, 0)
+        me = own_key(w)
+        bound_by(w, C_NAME, FA[:-2])
+        b1 = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.badkey')!r}", 4000)
+        n1 = len([x for x in taken(w.e) if "invite-new" in x])
+        f1 = w.focus()
+        typed(w, "#fr-card [data-f=ikey]", me)
+        gone = waitj(p, "!document.querySelector('#fr-card .m-bad')", 3000)
+        click(w, "#fr-card [data-f=go]")
+        b2 = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.ownkey')!r}", 6000)
+        n2 = len([x for x in taken(w.e) if "invite-new" in x])
+        typed(w, "#fr-card [data-f=ikey]", FA)
+        click(w, "#fr-card [data-f=go]")
+        b3 = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.old')!r}", 6000)
+        none = p.evaluate("!document.getElementById('fr-link') && !document.querySelector('#fr-card .dn-code')")
+        kept = p.evaluate(BCARD)
+        typed(w, "#fr-card [data-f=ikey]", "")
+        click(w, "#fr-card [data-f=go]")
+        plain_ = waitj(p, f"(document.getElementById('fr-link') || {{}}).textContent === {LINK + INV!r} && !!document.querySelector('#fr-card .dn-code')", 8000)
+        ok = w.node_ok and got and len(me) == 64 and b1 and n1 == 0 and f1 == "ikey" and gone and b2 and n2 == 0 and b3 and none and kept["key"] == FA and bool(plain_)
+        report("MW102", ok, f"not a key: \"{w.w('fr.b.badkey')}\" {bool(b1)}, the node not asked {n1 == 0}, the focus in the key's field {f1}; the words leave at the next key {bool(gone)}; "
+               f"one's own key: \"{w.w('fr.b.ownkey')}\" {bool(b2)}, the node not asked {n2 == 0}; a program with no such invite: \"{w.w('fr.b.old')}\" {bool(b3)}, no invite of any kind {none}, the key still in its field {kept['key'] == FA}; "
+               f"with the key cleared an ordinary invite, with its code {bool(plain_)} (163.2, 163.4, BI-I2)")
+    finally:
+        w.close()
+
+
+def mw103():
+    """163.2 (BI-I4): the card that enters a code holds the way to one's own key: nothing of the key in the page before
+    the press; after it the key in groups of four, left to right, and Copy gives it whole; Back takes it away"""
+    w = home_win([], pake={"show": TF.SHOW}, invite={})
+    try:
+        p = w.p
+        got = place(w, 0)
+        p.evaluate(CLIP)
+        click(w, "#fr-card [data-c=have]")
+        waitj(p, "!!document.getElementById('fr-mine')", 4000)
+        a = p.evaluate(BCARD)
+        before = p.evaluate(HEX64)
+        click(w, "#fr-card [data-c=showkey]")
+        shown = waitj(p, "!!document.getElementById('fr-mykey')", 6000)
+        b = p.evaluate(BCARD)
+        me = own_key(w)
+        way = w.q("#fr-mykey", "dir")
+        click(w, "#fr-card [data-c=copykey]")
+        copied = waitj(p, f"window.__copied === {me!r} && document.querySelector('#fr-card [data-c=copykey] span').textContent === {w.w('fr.inv.copied')!r}", 4000)
+        click(w, "#fr-card [data-c=back]")
+        back = waitj(p, "!!document.querySelector('#fr-card [data-c=new]') && !document.getElementById('fr-mykey')", 4000)
+        click(w, "#fr-card [data-c=have]")
+        again = p.evaluate(BCARD)
+        ok = (w.node_ok and got and a["mine"] == w.w("fr.b.mine") + " " + w.w("fr.b.mineh") and a["show"] == w.w("fr.b.show") and a["mykey"] is None and not before and shown and len(me) == 64
+              and (b["mykey"] or "").replace(" ", "") == me and len((b["mykey"] or "").split(" ")) == 16 and way == "ltr" and b["copykey"] == w.w("fr.b.copykey") and bool(copied) and bool(back)
+              and again["mykey"] is None and again["show"] == w.w("fr.b.show"))
+        report("MW103", ok, f"under the code's form: \"{a['mine']}\" and \"{a['show']}\"; no key in the page before the press {not before}; after it the key in 16 groups {len((b['mykey'] or '').split(' ')) == 16}, {way}; "
+               f"\"{b['copykey']}\" gives it whole {bool(copied)}; Back takes it away {bool(back)} and the card asks again {again['mykey'] is None} (163.2, BI-I4)")
+    finally:
+        w.close()
+
+
+def mw104():
+    """163.2: the ending when another key tried a bound invite, in each side's words and both languages; a bound invite
+    that ends well shows no line about a link "already used"; a bound invite the node kept shows as a found one"""
+    out = []
+    ev = {"state": "failed", "why": "not the invited owner"}
+    w = home_win([], pake={"show": TF.SHOW}, invite=TF.bound_script(new={"events": [[0.1, {"state": "waiting"}], [1.0, ev]]}))
+    try:
+        p = w.p
+        place(w, 0)
+        bound_by(w, C_NAME, FA)
+        said = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.f.made')!r}", 10000)
+        p.evaluate("DNMain.look('ar')")
+        ar = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.f.made', True)!r}", 6000)
+        raw = "invited owner" in p.evaluate("document.getElementById('place-friends').textContent")
+        out.append(("the making side", w.node_ok and bool(said) and bool(ar) and not raw))
+    finally:
+        w.close()
+    take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.6, dict(ev, said="other")]]}
+    w = home_win([], invite={"take": take})
+    try:
+        p = w.p
+        place(w, 0)
+        invite_in(w, TF.inv_live())
+        waitj(p, "!!document.getElementById('fr-ready')", 8000)
+        typed(w, "#fr-card [data-f=iname]", C_NAME)
+        click(w, "#fr-card [data-f=go]")
+        said = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w('fr.b.f.taken')!r}", 10000)
+        out.append(("the taking side", w.node_ok and bool(said)))
+    finally:
+        w.close()
+    new = {"events": [[0.1, {"state": "waiting"}], [0.8, {"state": "signing"}], [0.6, {"state": "done", "friend": FC, "_lines": TF.new_friend(FC, C1)}]]}
+    w = home_win([], pake={"show": TF.SHOW}, invite=TF.bound_script(new=new))
+    try:
+        p = w.p
+        place(w, 0)
+        bound_by(w, C_NAME, FC)
+        done = waitj(p, "!!document.querySelector('#fr-card .m-okline')", 10000)
+        k = p.evaluate(BCARD)
+        out.append(("used by its owner: no line about a link already used", w.node_ok and bool(done) and k["doneh"] is None and C_NAME in (k["okline"] or "")))
+    finally:
+        w.close()
+    w = home_win([], pake={"show": TF.SHOW}, invite={"kept": 3000, "kept_bound": True})
+    try:
+        p = w.p
+        place(w, 0)
+        found = waitj(p, "!!document.getElementById('fr-found')", 10000)
+        k = p.evaluate(BCARD)
+        out.append(("a bound invite the node kept", w.node_ok and bool(found) and k["link"] is None and k["code"] is None))
+    finally:
+        w.close()
+    report("MW104", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT as said'}" for n, ok in out) + " (163.2)")
+
+
+TESTS.update({"MW101": mw101, "MW102": mw102, "MW103": mw103, "MW104": mw104})
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

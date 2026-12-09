@@ -16125,3 +16125,178 @@ of sections 154 to 161: its outcome is in the round's entry. The Mac's bodies st
   firewall's question. `Info.plist.in` has no text for the local network's question (macOS 15): words for the owner.
 - The Linux frame: a real printer, Plasma 6's X11 session, Fedora's store, XFCE and Budgie need those machines; the
   hidden page's suspension and KDE's mark on Wayland have no call in WebKitGTK or GDK; a Flatpak is a design round.
+
+## 163. An invite made for one person (round P150; directory-spec 3b.12a, mt-node v9.8y; engine 0.1.106)
+Section 140's invite is used by whoever opens its link first. The node of v9.8y can make one that only one owner
+can use: the invited person's owner key is given when the invite is made, and the home that made it turns away
+every other key before it says anything else. This section is the program's half: where the invited person finds
+his key, where the inviting person pastes it, and every word for what can go wrong. Nothing of section 140 changes
+for an invite made without a key: the lines sent and the card are 140's, byte for byte.
+
+*Built; the Windows engine and the Linux engine compiled, the engine's selftest alone ran. Every trial is owed to the end.*
+
+### 163.1 The ops
+- **`friend.key`** (new; the computer that approves alone): answers `{key}`, this owner's public key as 64 lowercase
+  hex characters, read from the owner's record this computer already holds. It is asked by a press of the person
+  and by nothing else. Refusals: `not_available` with why `not_home`, or why `no_key` when the record cannot be read.
+- **`friend.invite`** gains an optional `for`: the invited person's key as text. Spaces around it are dropped and
+  capitals lowered; an empty text is no key (an ordinary invite). With a key:
+  1. the engine refuses, before the node is asked anything: `bad_request` why `key` (not 64 hex characters), why
+     `ownkey` (this owner's own key), and the refusals of an ordinary invite (`name`, no node, `busy`, `full`);
+  2. no friend's code is asked for (no `pake show`): the one line is `dir friend invite-new fi-XXXXXXXX for KEY`;
+  3. the answer `invite TEXT life N` starts the run: `showing`, keyed, bound, with the link and no code. The op
+     answers `{code: null, link, life_s, keyed: true, bound: true, ends}`;
+  4. the node's refusals, each as the engine's own word: `err the owner key: ...` gives `bad_request` why `key`;
+     `err your own owner key` gives `bad_request` why `ownkey`; a usage line (`err dir friend ...`: a node before
+     v9.8y, which has no such form) gives `not_available` why `old_bound`; `busy invite` is 140's (the node's invite
+     of no run of ours is ended and the line sent once more); the computer that does not approve gives `not_home`;
+     anything else `not_ready` why `node`.
+- **`friend.list`**'s invite object gains `bound: true` for a bound run. An invite found at a node's start (140.2)
+  is bound when the node's status line for the made side carries the word `bound=1`.
+- **The run's ending** `not the invited owner` (the `invite` event's why) is the engine's word `not_invited`, on
+  either side.
+
+### 163.2 What the person sees (additions inside the approved Friends card)
+- **The form that makes an invite** has a second, optional field under the name: "Their key (optional)" with its
+  line of what it is for. Left empty, everything is as before.
+- **The card that enters a code or a link** has a quiet block under its form: "Want an invite only you can use?",
+  one line, and a button "Show my key". A press asks `friend.key` and shows the key in groups of four with "Copy
+  the key". The key is shown only after that press and leaves with the card.
+- **A bound invite showing**: the link, its line (who it works for), until when, and in the code's place one line:
+  this invite has no code. One Cancel.
+- **Endings and refusals**, each in words: a text that is not a key; one's own key; a program that cannot make
+  such an invite yet; and `not_invited` in two wordings, by the side: the taking side is told the invite was made
+  for another key and what to do, the making side that someone else tried it and was turned away.
+- The hint of 140.2 under "is now your friend" (what "already used" means) is not shown for a bound invite: no one
+  else could have used it.
+
+### 163.3 Invariants
+- **BI-I1** A bound invite is never shown beside a friend's code, and no code is made for it: the engine sends no
+  `pake show` in a run that carries a key (3b.12a's rule that a bound invite and an unbound code never stand together).
+- **BI-I2** A node that has no bound form is never asked for an ordinary invite in a bound one's place: the person
+  asked for an invite one key can use, and gets that or a refusal in words.
+- **BI-I3** The invited person's key is in no log line, report or diagnostics file (FRD-I4): the request that
+  carries it is wiped as 143.9 wipes an invite's text, the line to the node is wiped once sent, and a refusal is
+  logged by its kind.
+- **BI-I4** `friend.key` answers this owner's own public key, on the computer that approves, to a press. It is the
+  one place a page is given a whole key (FRD-I4 named it "never"): it is the person's own, public, and its use is
+  to be handed to a friend. It is wiped in the writer's queue once written.
+- **BI-I5** With no key, `friend.invite` sends what section 140 sends and answers what it answers.
+- **BI-I6** An event of the friend's code (`pake`, kind friend) never moves a bound run: it has no code.
+
+### 163.4 Failure cases
+| what happens | what the engine does | what the person sees |
+|---|---|---|
+| the text is not 64 hex characters | `bad_request` `key`; the node is not asked | "That isn't a key..." under the field |
+| the key is this owner's own | `bad_request` `ownkey`; the node is not asked | "That is your own key..." |
+| the node refuses the key's form or says it is the owner's own | the same two words | the same two lines |
+| the node is before v9.8y | `not_available` `old_bound`; no invite of any kind is made | "...can't make an invite for one person yet. Clear the key to make an ordinary invite." |
+| the node holds an invite of no run of ours | cancelled, the line sent once more (140.4) | nothing |
+| Cancel while the node is asked | 143.5: what the node made is ended, no run stands | the card's menu |
+| the node goes while the invite shows | 140.2: the run waits for the new node's word; `bound=1` keeps the run bound | the invite without its link if the engine restarted too |
+| another key tries the link | the node's word `not the invited owner` | by the side, 163.2 |
+| the owner's record cannot be read (`friend.key`) | `not_available` `no_key` | "Your key can't be read right now..." |
+
+### 163.5 Tests (written, not run)
+The engine's selftest line 163 (pure: the key's form, the node's three refusals, the status line's `bound=1` with
+and without it and behind a later word, the ending's word). `test_friends.py` FD28 to FD33; `test_friends_ui.py`
+MW101 to MW104; the stand-in node learns the six-word line (a script's `"bound": false` makes it a node before v9.8y).
+
+### 163.6 Named
+- Whether the making side's run ends when another key tries the link, or goes on waiting for the right one, is the
+  node's: the page has words for the ending and shows nothing when none comes.
+- The key travels by whatever the two people use to talk; the program does not carry it. A key link
+  (`deepnile://key/...`) is not designed.
+- v9.8y's own usage line begins as an older node's does; the engine never sends a line that draws it, so it is
+  read as an older node's.
+
+## 164. Work counted that is not in the history yet (round P150; directory-spec 3b.13 and 3b.13a, mt-node v9.8y; engine 0.1.106)
+158.2 left the earning half without a reader. This section reads the node's own count of the work this computer
+did, per day, and shows it in the Credits place as a count of pieces of work, never as credits. The profile gives
+the node no `--pay-work` today (153.3): on every install of today the node answers `err pay work: not on`, the
+question is not asked again of that node, and nothing is shown.
+
+### 164.1 What the engine reads
+In the same reading as the PAY line (138.11), of a node whose PAY line was read and that is not removed:
+- `dir pay counts`: `COUNTS epoch=E channels=N wu=M accepted=N refused=N waiting=N from=UNIX state=WORD` lines and
+  `ok`. `err pay work: not on`, or a usage line (an older node): this node is asked no more work questions until it
+  starts again. A cut answer, or a line of another form: not known for this reading (the block is absent).
+- `dir pay counts EPOCH` for the three newest days that have work: `CH epoch= channel= kind= seq= amount= wu=
+  state=` lines and `ok N` or `ok N more=M`. Of a line the engine keeps the kind (1 to 4) and the state and
+  nothing else (CRD-I3: the channel, the seq, the amount and the work figure are dropped at the reader). With
+  `more=` the kinds are not known for that day (the list is not whole).
+- `dir pay work`: of the WORK line only `denied-own=` (165.2), when it is there.
+The node's event `pay` with what `work`, `tickets` or `denied` asks a reading.
+
+### 164.2 What `credits.get` says
+`work`: null when not known; else at most five rows, the newest day first, of days with at least one piece:
+`{t, state, pieces, accepted, refused, waiting, kinds}`. `t` is the day's start as the node said it. `state`:
+`open` (today), `way` (the node's waiting, sending and no-intake: counted and not in the history yet), `done`,
+`late`; a word of a later node leaves that row out. `kinds`: `{answers, passing, files, finding}` or null.
+
+### 164.3 What the person sees
+Inside the history's card, above the list, only when there is a row: the title "Work not in your history yet", a
+line a day in the words of its state, the four kinds when known, and one line that this is a count of work, not
+credits. The page's word for a counted piece of work is "job" (`cr.w.*`). No figure of credits stands in it (CRD-I9: the page adds nothing).
+
+### 164.4 Invariants
+- **WK-I1** No channel, seq, ticket or work figure of a CH line reaches memory past the reader, a log or a page.
+- **WK-I2** A node that said work is not on is not asked again until it starts again; an older node the same.
+- **WK-I3** The block is this reading's or absent: a failed reading shows no older count as today's.
+- **WK-I4** Nothing in the block is a credit figure and nothing in it changes the balance card.
+
+### 164.5 Failure cases
+`not on` or an older node: no block, no further question. No answer or a cut one: no block this reading, asked at
+the next. `no such epoch` for a day's list: that day without kinds. More than 1000 pieces a day (`more=`): without
+kinds. A removed computer (section 151): nothing asked.
+
+### 164.6 Tests (written, not run)
+The selftest's line 164 (pure). `test_credits.py` CRD42 to CRD45; `test_credits_ui.py` MW105, MW106.
+
+## 165. The ledger's newer answers (round P150; mt-node v9.8y to v9.8za as it stands in the tree; engine 0.1.106)
+### 165.1 Built against lines that exist
+- **The PAY line's `debt=`** (read since P144, shown nowhere): `credits.get` gains `debt`, thousandths, null with
+  no reading. The balance card says it in one line when it is above zero: the balance is that much below zero and
+  what the computers earn fills it first. No word of the protocol stands in it.
+- **The WORK line's `denied-own=`** (the node's later form; read only when the word is there): `credits.get` gains
+  `denied`, a count or null. Above zero, and with a debt, the card adds that questions on the public network may
+  be turned down until then. With no such word (an older node, or work not on) the line is not shown.
+- **The node's events** `params`, `evidence`: read past, nothing follows. `denied`: a reading is asked.
+
+### 165.2 Behind the answer's presence: the history's five newer kinds
+The node says the history's kinds 10 to 14 as numbers today; a number stays an unknown kind and has no row (as 6
+to 9 had none before v9.8x). The engine reads them by these words, so that the day the node says them nothing else
+changes; an older node changes nothing:
+| the node's word (proposed) | the page's kind | the row |
+|---|---|---|
+| `pool-back` | `refund` | a day's total, plus: "Returned to you by the network" |
+| `pool-work` | `helped` | a day's total, plus, with its day of confirmation: "Earned for helping the network" |
+| `repaid` | `madeup` | an entry, minus: "Went to bring your balance back up" |
+| `pool-out`, `pool-in` | none | no row: they are at the network's own account, never an owner's |
+`refund` and `helped` are added per day as earned and spent are (150.1): a row names no piece of work. The page's
+own three words are no word of a node. The stand-in file accepts the three kinds.
+
+### 165.3 Not shown, and why
+"Evidence seen" has no row and no line: nothing follows from it at the ledger, and the person is told nothing of a
+check that changed nothing. `dir pay evidence` has no reader. A denied question is told where it is refused (the
+asking path's own words), not here.
+
+### 165.4 The node lines the program still needs
+1. `pay_kind_word` saying kinds 10 to 14 by words (165.2's, or the node lane's own: one line of the engine follows).
+2. The node's word on whether a `pool-back` entry may be shown to its owner (it says that part of a day's cost
+   came back, and nothing of why).
+3. `--pay-work` in the profile, which is the release lane's row.
+
+### 165.5 Tests (written, not run)
+The selftest's line 165 (pure). `test_credits.py` CRD46 to CRD49; `test_credits_ui.py` MW107, MW108; `test_words.py` WD9.
+
+## 166. Round P150's small items
+### 166.1 A data folder whose path holds a space
+161.3 named it. The node of v9.8y has no form of `dial` or of its answer for such a path (read): nothing is added.
+### 166.2 Cases written for 160 and 161
+`test_talk.py` MW99, MW100: the greyed row of a model not available and the box's line (160.3). `test_models.py`
+MD45: a node that is down when a holder is to be dialed (161.6).
+### 166.3 The stand-in link messages carry `n`
+`test_credits_ui.py` and `test_friends_ui.py` send their stand-in link messages with 159's number, as a frame does.
+### 166.4 The Mac signing script's comment
+`tools/installer/mac/sign-app.sh` named a company and a person in its comment; reworded, its lines untouched.

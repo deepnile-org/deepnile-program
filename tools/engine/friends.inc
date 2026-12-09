@@ -34,6 +34,7 @@ struct FrRun {
     double ends = 0;                     // when the invite ends, seconds since 1970 by this computer's clock
     bool recheck = false;                // the node went while a keyed invite showed: the node's own word is waited for (140.2)
     bool found = false;                  // an invite found at the engine's start: no link, no name (140.2)
+    bool bound = false;                  // section 163 (P150): the invite was made for one owner key: it has no code (BI-I1)
 };
 static FrRun g_fr;
 static std::future<string> g_inv_ask;    // 140.2: `dir friend invite-status`, asked at a node's start
@@ -99,7 +100,48 @@ static string frs_inv_why(const string& w) {
     if (w == "clocks apart") return "clock";
     if (w == "too many friends") return "full";
     if (w == "no answer" || w == "bad offer" || w == "no link pairing") return "no_answer";
+    if (w == "not the invited owner") return "not_invited";                            // section 163 (P150; 3b.12a, mt-node v9.8y): a bound invite and another owner's key
     return "other";   // "peers file", "no random source", a word of a later node
+}
+// ---- section 163 (P150): the invite made for one owner key (directory-spec 3b.12a, mt-node v9.8y), pure pieces.
+// The key as a person pasted it: the spaces around it dropped, capitals lowered; false: not 64 hex characters
+static bool frs_bound_key(const string& typed, string& key) {
+    size_t a = 0, b = typed.size();
+    while (a < b && (typed[a] == ' ' || typed[a] == '\t' || typed[a] == '\r' || typed[a] == '\n')) a++;
+    while (b > a && (typed[b - 1] == ' ' || typed[b - 1] == '\t' || typed[b - 1] == '\r' || typed[b - 1] == '\n')) b--;
+    key = typed.substr(a, b - a);
+    for (char& ch : key) if (ch >= 'A' && ch <= 'F') ch = (char)(ch - 'A' + 'a');
+    return frs_hex64(key);
+}
+// the node's answer to `dir friend invite-new NAME for KEY` when it is not the invite: the two refusals of the key,
+// a node before v9.8y (its usage line: it has no such form; BI-I2), else 140's words
+static const char* frs_inv_refusal(const string& got);
+static const char* frs_bound_refusal(const string& got) {
+    if (got.find("the owner key:") != string::npos) return "key";
+    if (got.find("your own owner key") != string::npos) return "ownkey";
+    const char* r = frs_inv_refusal(got);
+    return string(r) == "old" ? "old_bound" : r;
+}
+// `dir friend invite-status`: the made side's line carries the word `bound=1` (a bound invite alone says it)
+static bool frs_inv_bound(const string& got) {
+    size_t i = 0;
+    while (i < got.size()) {
+        size_t e = got.find('\n', i); if (e == string::npos) e = got.size();
+        string l = got.substr(i, e - i); i = e + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.rfind("INVITE side=made ", 0) != 0) continue;
+        l += ' ';
+        return l.find(" bound=1 ") != string::npos;
+    }
+    return false;
+}
+// this owner's public key as 64 lowercase hex characters, from the owner's record the home holds; "" when it cannot be read
+static string frs_own_key() {
+    string hexs;
+    if (!owner_exists() || !read_file(keyp(DN_T("owner.key.ownrec")), hexs, 4096) || hexs.size() < (5 + 32) * 2) return "";
+    string k = hexs.substr(10, 64);
+    for (char& ch : k) if (ch >= 'A' && ch <= 'F') ch = (char)(ch - 'A' + 'a');
+    return frs_hex64(k) ? k : string();
 }
 // the node's answer to `dir friend invite-new|invite-take` when it is not the invite or `ok`; never the answer itself
 static const char* frs_inv_refusal(const string& got) {
@@ -172,6 +214,24 @@ static const char* frs_inv_selftest_fail() {
     dnlink::wipe(T); dnlink::wipe(t);
     return nullptr;
 }
+static const char* frs_bound_selftest_fail() {
+    const string K(64, 'a'), KU = string(32, 'A') + string(32, '7');
+    string k;
+    if (!frs_bound_key("  " + K + " \n", k) || k != K || !frs_bound_key(KU, k) || k != string(32, 'a') + string(32, '7')) return "a key as pasted: the spaces around it, capitals";
+    if (frs_bound_key(K.substr(1), k) || frs_bound_key(K + "a", k) || frs_bound_key(string(63, 'a') + "g", k) || frs_bound_key("", k) || frs_bound_key(string(32, 'a') + " " + string(32, 'a'), k)) return "a text that is not a key";
+    if (string(frs_bound_refusal("err the owner key: 64 hex characters")) != "key" || string(frs_bound_refusal("err your own owner key")) != "ownkey"
+        || string(frs_bound_refusal("err dir friend invite-new NAME | dir friend invite-take TEXT NAME | dir friend invite-cancel made|taken | dir friend invite-status")) != "old_bound"
+        || string(frs_bound_refusal("err dir friend list | name KEYHEX NAME | end KEYHEX | look | status")) != "old_bound" || string(frs_bound_refusal("bad: dir friend")) != "old_bound"
+        || string(frs_bound_refusal("busy invite")) != "busy" || string(frs_bound_refusal("err invite needs --owner-key (the owner's home device)")) != "not_home"
+        || string(frs_bound_refusal("err peers file")) != "node" || string(frs_bound_refusal("")) != "none") return "the node's refusal of a bound invite's line";
+    const string made = "INVITE side=made state=waiting why=- left=80123 fstep=0 f_out=0 f_in=0 f_bad=0 f_early=0 q_in=0 used_out=0";
+    string st; double left = 0;
+    if (!frs_inv_made(made + " bound=1\nINVITE side=taken state=none\n", st, left) || st != "waiting" || left != 80123) return "invite-status with the word bound=1: the state and the time left are read as before";
+    if (!frs_inv_bound(made + " bound=1\nINVITE side=taken state=none\n") || !frs_inv_bound(made + " bound=1 later=x\n") || frs_inv_bound(made + "\nINVITE side=taken state=none\n")
+        || frs_inv_bound(made + " bound=0\n") || frs_inv_bound(made + " bound=11\n") || frs_inv_bound("INVITE side=made state=none\nINVITE side=taken state=looking bound=1\n") || frs_inv_bound("")) return "invite-status: which invite is bound";
+    if (frs_inv_why("not the invited owner") != "not_invited" || frs_said(frs_inv_why("not the invited owner"), "not the invited owner", "other") != "not_invited") return "the ending of a bound invite another key tried";
+    return nullptr;
+}
 // pair_talk for a line that holds an invite's text: the bytes sent are wiped once they are gone (LK-I12)
 static string frs_talk_wiped(std::unique_lock<std::mutex>& g, const string& line) {
     Child* n = node_child();
@@ -219,6 +279,7 @@ static J frs_obj() {
     else {
         J i = J::obj(); i.set("state", g_fr.state); i.set("name", g_fr.name);
         i.set("side", g_fr.side); i.set("keyed", g_fr.keyed);   // 140.4
+        if (g_fr.bound) i.set("bound", true);                   // 163.1
         if (g_fr.keyed && g_fr.ends > 0 && (g_fr.state == "showing" || g_fr.state == "joining")) i.set("ends", std::floor(g_fr.ends));
         if (g_fr.keyed && g_fr.state == "joining") i.set("step", g_fr.step.empty() ? string("looking") : g_fr.step);
         if (g_fr.state == "showing") {
@@ -313,7 +374,7 @@ static void frs_event(const J& e) {
     string st = e.str("state");
     // 140.4: a keyed run with no code of its own (an invite being taken; an invite whose code the engine ended, or
     // lost with the node) holds no friend's code: such an event is of no run of ours
-    bool no_code = g_fr.keyed && (g_fr.side == "new" || (g_fr.code.empty() && !g_fr.asking));
+    bool no_code = g_fr.bound || (g_fr.keyed && (g_fr.side == "new" || (g_fr.code.empty() && !g_fr.asking)));   // 163 (BI-I6): a bound run has no code
     if (!frs_run_lives() || no_code) { if (st == "done") g_frs_want = true; LOG.line("FRIENDS", "a friend's pake event of no run of ours (" + st + "); left"); return; }
     if (st == "showing") {
         g_fr.tries_left = e.num("tries_left", g_fr.tries_left);
@@ -409,6 +470,7 @@ static void frs_look() {
     if (g_inv_ask.valid() && g_inv_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_inv_ask.get(), st; double left = 0;
         bool read = frs_inv_made(got, st, left), lives = read && (st == "waiting" || st == "signing") && left > 0;
+        const bool bound = read && frs_inv_bound(got);   // 163.1: the node's own word for the invite it holds
         // 143.4: "none", or no answer, may be a node that has not read its file yet: asked again while it could still
         // matter (an invite that showed when the node went; or no run at all). A line of another form is an older
         // node's: it has no invites and is not asked again
@@ -426,7 +488,7 @@ static void frs_look() {
             } else frs_run_set("failed", "node_gone");
         } else if (lives && g_fr.state == "idle" && !g_fr.asking && owner_exists()) {
             g_fr = FrRun();
-            g_fr.side = "home"; g_fr.state = "showing"; g_fr.keyed = true; g_fr.found = true; g_fr.node_pid = n->proc.pid();
+            g_fr.side = "home"; g_fr.state = "showing"; g_fr.keyed = true; g_fr.found = true; g_fr.bound = bound; g_fr.node_pid = n->proc.pid();
             g_fr.life_s = left; g_fr.shown_at = now; g_fr.ends = unix_now() + left;
             LOG.line("FRIENDS", "the invite: the node holds one this engine did not make in this run; shown with no link");
             frs_notify(true);
@@ -480,7 +542,7 @@ static void frs_cancelled_meanwhile(std::unique_lock<std::mutex>& g, const strin
 static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
     if (op.rfind("friend.", 0) != 0) return false;
     auto refuse = [&](const char* code, const char* key, const char* why) { J d = J::obj(); if (why) d.set("why", why); c->error(id, code, key, d); };
-    if (op != "friend.list" && op != "friend.invite" && op != "friend.invite.cancel" && op != "friend.accept" && op != "friend.link" && op != "friend.take" && op != "friend.rename" && op != "friend.remove") return false;
+    if (op != "friend.list" && op != "friend.invite" && op != "friend.invite.cancel" && op != "friend.accept" && op != "friend.link" && op != "friend.take" && op != "friend.rename" && op != "friend.remove" && op != "friend.key") return false;
     if (!devs_paired()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return true; }
     if (op == "friend.list") {
         { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "friends"; }
@@ -511,6 +573,15 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         }
         frs_notify(true);
         c->reply(id, J::obj());
+        return true;
+    }
+    if (op == "friend.key") {   // 163.1 (BI-I4): this owner's own public key, for the person to hand to a friend; asked by a press alone
+        string k = frs_own_key();
+        if (k.empty()) { refuse("not_available", "err.not_available", "no_key"); return true; }
+        J rr = J::obj(); rr.set("key", k);
+        pair_wipe(k);
+        c->reply_secret(id, rr);
+        rr.wipe();
         return true;
     }
     if (op == "friend.link") {   // 137.2: a link held as text read by the one reader; the answer is its code, or why not. Nothing is asked of the node and nothing accepted (LK-I1); the link is in no log (LK-I5)
@@ -595,6 +666,68 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         while (!name.empty() && name.front() == ' ') name.erase(name.begin());
         return !name.empty();
     };
+    // section 163 (P150): an invite made for one owner key. No code is made (BI-I1); a node with no such form is
+    // asked for nothing else in its place (BI-I2); the key is in no log line (BI-I3)
+    if (op == "friend.invite" && a.get("for") && a.get("for")->is_str() && a.get("for")->s.find_first_not_of(" \t\r\n") != string::npos) {
+        string key, name;
+        if (!frs_bound_key(a.get("for")->s, key)) { pair_wipe(key); refuse("bad_request", "err.bad_request", "key"); return true; }
+        { string own = frs_own_key(); const bool same = !own.empty() && own == key; pair_wipe(own); if (same) { pair_wipe(key); refuse("bad_request", "err.bad_request", "ownkey"); return true; } }
+        if (!fit_name(name)) { pair_wipe(key); refuse("bad_request", "err.bad_request", "name"); return true; }
+        if (!pair_node_up()) { pair_wipe(key); refuse("not_ready", "err.f01", nullptr); return true; }
+        if (frs_run_lives()) { pair_wipe(key); refuse("busy", "err.busy", "inviting"); return true; }
+        if (frs_count() >= 256) { pair_wipe(key); refuse("not_available", "err.not_available", "full"); return true; }
+        unsigned char r[4];
+        if (!random_bytes(r, sizeof r)) { pair_wipe(key); refuse("not_available", "err.not_available", "no random source"); return true; }
+        pair_wipe(g_fr.code); pair_wipe(g_fr.text);
+        g_fr = FrRun();
+        g_fr.side = "home"; g_fr.keyed = true; g_fr.bound = true; g_fr.name = name; g_fr.local = "fb-" + hex(r, sizeof r); g_fr.asking = true;
+        Child* n = node_child();
+        g_fr.node_pid = n ? n->proc.pid() : 0;
+        string line = "dir friend invite-new fi-" + g_fr.local.substr(3) + " for " + key;
+        pair_wipe(key);
+        const FrRun mine = g_fr;
+        const uint64_t cancels = g_fr_cancels;
+        string got = frs_talk_wiped(g, line);
+        if (got.rfind("busy", 0) == 0 && cancels == g_fr_cancels) {   // `busy invite`: the node holds an invite of no run of ours: ended, then the line once more (140.4)
+            string cg = pair_talk(g, "dir friend invite-cancel made");
+            LOG.line("FRIENDS", string("the node held an invite of no run of ours: cancelled (") + (cg == "ok" ? "ok" : "not taken") + "), the line sent once more");
+            got = frs_talk_wiped(g, line);
+        }
+        pair_wipe(line);
+        string text; double life = 0;
+        const bool made = frs_inv_answer(got, text, life);
+        const string no = made ? string() : string(frs_bound_refusal(got));   // never the answer itself (LK-I12)
+        pair_wipe(got);
+        if (cancels != g_fr_cancels) {       // 143.5: cancelled while the node was asked
+            pair_wipe(text);
+            frs_cancelled_meanwhile(g, mine.local, made ? "dir friend invite-cancel made" : nullptr, nullptr);
+            refuse("not_available", "err.not_available", "cancelled");
+            return true;
+        }
+        if (g_fr.local != mine.local) g_fr = mine;   // (an event of another run changed it while the node was asked)
+        g_fr.asking = false;
+        if (made) {
+            g_fr.text = text; pair_wipe(text);
+            g_fr.life_s = life; g_fr.shown_at = mono_ms(); g_fr.ends = unix_now() + life;
+            g_fr.state = "showing";
+            LOG.line("FRIENDS", "the invite: showing, made for one owner key, with no code (163)");
+            string link = dnlink::invite_make(g_fr.text);
+            J rr = J::obj(); rr.set("code", J()); rr.set("life_s", g_fr.life_s); rr.set("link", link); rr.set("keyed", true); rr.set("bound", true); rr.set("ends", std::floor(g_fr.ends));
+            dnlink::wipe(link);
+            c->reply_secret(id, rr);
+            rr.wipe();
+            frs_notify(true);
+            return true;
+        }
+        LOG.line("FRIENDS", "the node refused the invite made for one owner key (" + no + ")");
+        g_fr = FrRun();
+        frs_notify(true);
+        if (no == "busy") refuse("busy", "err.busy", "inviting");
+        else if (no == "key" || no == "ownkey") refuse("bad_request", "err.bad_request", no.c_str());
+        else if (no == "not_home" || no == "old_bound") refuse("not_available", "err.not_available", no.c_str());
+        else refuse("not_ready", "err.f01", "node");
+        return true;
+    }
     if (op == "friend.invite" || op == "friend.accept") {
         bool home = op == "friend.invite";
         string name, code;

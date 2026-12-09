@@ -449,7 +449,18 @@ def pay_answer(line):
      "kept_out": the day's number the PAY line says for this computer (0);
      a history entry {"kind": "held" | "given-back" | "split" | "share", "time", "amount", "pen" (32 hex), "device",
      "level", "until", "share" (finders | harmed | honest)};
-     "say_once" takes "penalty", "tickets" and "work" too}"""
+     "say_once" takes "penalty", "tickets" and "work" too;
+     ROUND P150 (program-spec 164, 165; mt-node v9.8y, directory-spec 3b.13 and 3b.13a):
+     "y": true (with "w" and "x") -> the node is v9.8y: `dir pay counts`, `dir pay counts EPOCH` and `dir pay work` are
+     answered. With no "work" in the script: `err pay work: not on` (the node runs without --pay-work). With it:
+     "work": [{"epoch", "state" (open | waiting | sending | done | late | no-intake), "from" (unix s; the epoch's day
+     when absent), "chs": [[kind, state], ...] a CH line each (state accepted | refused | waiting), "channels" (their
+     count when absent), "more": N (the list is cut: `ok N more=M`)}], a COUNTS line each in the script's order;
+     "counts_raw": a whole answer to `dir pay counts` instead;
+     "denied_own": N -> the WORK line ends as mt-node v9.8z's does (`answers9=1 ... denied-own=N`); absent: v9.8y's line;
+     "words10": true -> the history's kinds 10 to 14 are said by words (`pool-out`, `pool-back`, `pool-work`, `repaid`,
+     `pool-in`: program-spec 165.2's proposal, no node says them yet); without it by their numbers, as the tree's node does;
+     "say_once" takes "denied", "params" and "evidence" too}"""
     sc = pay_script()
     if sc is not None and (sc.get("say_once") or sc.get("forget_once")):
         once = {}
@@ -461,7 +472,7 @@ def pay_answer(line):
             PAYP["held"], PAYP["anchors"] = None, set()
         if once.get("say") in ("stale", "balance", "removed", "floor"):
             say({"ev": "pay", "what": once["say"]})
-        elif once.get("say") in ("penalty", "tickets", "work"):   # mt-node v9.8x's events (program-spec 154.6)
+        elif once.get("say") in ("penalty", "tickets", "work", "denied", "params", "evidence"):   # mt-node v9.8x's events (program-spec 154.6), and v9.8z's (165.1)
             say({"ev": "pay", "what": once["say"], "n": len((pay_script() or {}).get("pens", []))})
         sc = pay_script()
     if sc is None or sc.get("on") is False:
@@ -479,7 +490,38 @@ def pay_answer(line):
     neww = bool(sc.get("w"))                       # mt-node v9.8w's forms (program-spec 149)
     newx = neww and bool(sc.get("x"))              # mt-node v9.8x's forms (program-spec 154)
     pens = sc.get("pens", []) if newx else []
+    newy = newx and bool(sc.get("y"))              # mt-node v9.8y's forms (program-spec 164)
     gone = neww and bool(sc.get("removed"))        # this computer was removed by its owner
+    if what in ("counts", "work") and newy:        # v9.8y (3b.13, 3b.13a): the node's own count of this computer's work
+        if "work" not in sc:
+            return "err pay work: not on\n"
+        days = sc["work"]
+
+        def chs_of(d):
+            return [(int(k), st) for k, st in d.get("chs", [])]
+        if what == "work" and len(w) == 3:
+            tail = " answers9=1 root2=0 params=- denied=0 denied-own=%d" % sc["denied_own"] if "denied_own" in sc else ""
+            return "WORK folder=ok rules=1 tkeys=1 tkey-today=1 intake=1 not-home=0 moved=0 old-kept=0%s\n" % tail
+        if what == "counts" and len(w) == 3:
+            if "counts_raw" in sc:
+                return sc["counts_raw"]
+            out = ""
+            for d in days:
+                c = chs_of(d)
+                n = lambda st: len([1 for _, s2 in c if s2 == st])   # noqa: E731
+                out += "COUNTS epoch=%d channels=%d wu=%d accepted=%d refused=%d waiting=%d from=%d state=%s\n" % (
+                    d["epoch"], d.get("channels", len(c)), 1000 * len(c), d.get("accepted", n("accepted")), d.get("refused", n("refused")), d.get("waiting", n("waiting")),
+                    d.get("from", d["epoch"] * 86400), d.get("state", "open"))
+            return out + "ok\n"
+        if what == "counts" and len(w) == 4:
+            if not w[3].isdigit() or (len(w[3]) > 1 and w[3][0] == "0"):
+                return "err pay counts: EPOCH is a number\n"
+            d = [x for x in days if x["epoch"] == int(w[3])]
+            if not d:
+                return "err pay counts: no such epoch\n"
+            c = chs_of(d[0])
+            out = "".join("CH epoch=%d channel=%032x kind=%d seq=%d amount=%d wu=%d state=%s\n" % (int(w[3]), 0xc0de0000 + i, k, i + 1, 900, 1000, st) for i, (k, st) in enumerate(c))
+            return out + "ok %d%s\n" % (len(c), " more=%d" % d[0]["more"] if d[0].get("more") else "")
     rows = [(int(d), int(a)) for d, a in sc.get("rows", [])] if neww else []
     floor = int(sc.get("floor", 0)) if neww else 0
     if what == "status" and len(w) == 3:
@@ -632,6 +674,10 @@ def pay_answer(line):
                     more = " wepoch=%d ticket=%s channel=%s wu=%d" % (e.get("wepoch", 0), e.get("ticket", "d" * 32), e.get("channel", "c" * 32), e.get("wu", 0))
                 elif kind in ("held", "given-back", "split", "share") and not newx:   # v9.8w: 18.6's numbers, nothing after id=
                     kind = {"held": "6", "given-back": "7", "split": "8", "share": "9"}[kind]
+                elif kind in ("pool-out", "pool-back", "pool-work", "repaid", "pool-in") and not sc.get("words10"):   # the tree's node: 14.6's numbers, nothing after id=
+                    kind = {"pool-out": "10", "pool-back": "11", "pool-work": "12", "repaid": "13", "pool-in": "14"}[kind]
+                elif kind == "pool-work":   # program-spec 165.2's proposal: the word, and its day of confirmation
+                    more = " wepoch=%d until=%d" % (e.get("wepoch", 0), e.get("until", 0))
                 elif kind == "share":   # v9.8x: which share it was, and the record's id
                     more = " share=%s pen=%s" % (e.get("share", "finders"), e.get("pen", "e" * 32))
                 elif kind in ("held", "given-back", "split"):
@@ -785,7 +831,12 @@ def frinvite(sc, w):
     the usage line of a node before v9.8r. Its events are `{"ev": "invite", "side": "made"|"taken", ...}`; an event's
     "_lines" are added to the script's lines first (the new friend), as frpake's. A slot holds one run: a second
     `invite-new` or `invite-take` is `busy invite`; a run lives from an answer `invite ...` or `ok` until its `done` or
-    `failed` event or a cancel, and a cancelled run's later events are not said. "home": false in the script: `err invite
+    `failed` event or a cancel, and a cancelled run's later events are not said. ROUND P150 (program-spec 163;
+    directory-spec 3b.12a, mt-node v9.8y): `dir friend invite-new NAME for OWNERKEY` is taken as a bound invite: a key
+    that is not 64 lowercase hex is `err the owner key: 64 hex characters`, the script's "own_key" is `err your own
+    owner key`, and the made side's status line ends ` bound=1` while it lives; "bound": false in the script: a node
+    before v9.8y, which answers that line with its usage line; "kept_bound": true: the kept invite is a bound one.
+    "home": false in the script: `err invite
     needs --owner-key (the owner's home device)`. A text that is not of the form: `err the invite's text does not check`"""
     if "invite" not in sc:
         return INV_OLD
@@ -795,7 +846,7 @@ def frinvite(sc, w):
         if isc.get("orphan") == side and not INV[side].get("orphan_done"):
             INV[side].update(orphan_done=True, live=True, state="waiting" if side == "made" else "looking", until=mono() + 80000)
     if isc.get("kept") and not INV["made"].get("kept_done"):
-        INV["made"].update(kept_done=True, live=True, state="waiting", until=mono() + float(isc["kept"]))
+        INV["made"].update(kept_done=True, live=True, state="waiting", until=mono() + float(isc["kept"]), bound=bool(isc.get("kept_bound")))
     if what == "invite-status" and len(w) == 3:
         INV["asks"] = INV.get("asks", 0) + 1
         if INV["asks"] <= int(isc.get("status_none", 0)):   # P145 (143.4): a node that has not read its file yet
@@ -810,7 +861,8 @@ def frinvite(sc, w):
             else:
                 left = max(0, int(s["until"] - mono())) if s["live"] else 0
                 tail = "q_in=0 used_out=0" if side == "made" else "q_out=0 beacons=0"
-                out.append(f"INVITE side={side} state={s['state']} why={s.get('why', '-')} left={left} fstep=0 f_out=0 f_in=0 f_bad=0 f_early=0 {tail}")
+                out.append(f"INVITE side={side} state={s['state']} why={s.get('why', '-')} left={left} fstep=0 f_out=0 f_in=0 f_bad=0 f_early=0 {tail}"
+                           + (" bound=1" if side == "made" and s.get("bound") else ""))   # v9.8y: the made side's last word, a bound invite alone
         return "\n".join(out)
     if what == "invite-cancel" and len(w) == 4 and w[3] in ("made", "taken"):
         s = INV[w[3]]
@@ -822,7 +874,10 @@ def frinvite(sc, w):
         s["why"] = "cancelled"
         say({"ev": "invite", "side": w[3], "state": "failed", "why": "cancelled"})
         return "ok"
-    new, take = what == "invite-new" and len(w) == 4, what == "invite-take" and len(w) == 5
+    new6 = what == "invite-new" and len(w) == 6 and w[4] == "for"   # v9.8y (3b.12a): an invite made for one owner key
+    if new6 and isc.get("bound") is False:
+        return INV_USAGE                                             # a node before v9.8y has no such form
+    new, take = (what == "invite-new" and len(w) == 4) or new6, what == "invite-take" and len(w) == 5
     if not new and not take:
         return INV_USAGE
     side = "made" if new else "taken"
@@ -831,9 +886,13 @@ def frinvite(sc, w):
         return "busy invite"
     if sc.get("home") is False:
         return "err invite needs --owner-key (the owner's home device)"
-    name = w[-1]
+    name = w[3] if new6 else w[-1]
     if not 1 <= len(name) <= 64:
         return "err NAME: 1 to 64 characters"
+    if new6 and (len(w[5]) != 64 or any(ch not in "0123456789abcdef" for ch in w[5])):
+        return "err the owner key: 64 hex characters"
+    if new6 and w[5] == isc.get("own_key"):
+        return "err your own owner key"
     if take and not inv_text_ok(w[3]):
         return "err the invite's text does not check"
     step = isc.get("new" if new else "take") or INV_DEFAULT["new" if new else "take"]
@@ -844,7 +903,7 @@ def frinvite(sc, w):
     gen = s["gen"]
     s["live"] = ans == "ok" or ans.startswith("invite ")
     if s["live"]:
-        s.update(state="waiting" if new else "looking", why="-", until=mono() + 86400)
+        s.update(state="waiting" if new else "looking", why="-", until=mono() + 86400, bound=bool(new6))
 
     def later():
         for d, ev in step.get("events", INV_DEFAULT["new" if new else "take"]["events"]):

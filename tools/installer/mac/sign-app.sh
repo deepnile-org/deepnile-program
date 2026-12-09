@@ -1,11 +1,11 @@
 #!/bin/bash
-# Signs DeepNile.app with the company's Developer ID, notarizes its disk image and staples the ticket (plan 10b 3b, M4).
-# The founder's own step, on the Mac, once the certificate and the notary profile are in its keychain (plan 10b 3b):
-#   1. Xcode > Settings > Accounts: the company's team; "Manage Certificates" > "+" > "Developer ID Application".
-#   2. xcrun notarytool store-credentials deepnile-notary --apple-id <his Apple ID> --team-id <the team's ID>
-#      (it asks for an app-specific password: typed by him, kept in the keychain; never seen or written by a session).
+# Signs DeepNile.app with a Developer ID, notarizes its disk image and staples the ticket (plan 10b 3b, M4).
+# The signer's own step, on the Mac, once the certificate and the notary profile are in its keychain (plan 10b 3b):
+#   1. Xcode > Settings > Accounts: the signing team; "Manage Certificates" > "+" > "Developer ID Application".
+#   2. xcrun notarytool store-credentials deepnile-notary --apple-id <the Apple ID> --team-id <the team's ID>
+#      (it asks for an app-specific password: typed by the signer, kept in the keychain; never seen or written by a tool).
 # Then:
-#   bash tools/installer/mac/sign-app.sh OUT VERSION "Developer ID Application: MT THEMES LTD (TEAMID)"
+#   bash tools/installer/mac/sign-app.sh OUT VERSION "Developer ID Application: NAME (TEAMID)"
 # A bundle that carries a release's set (Contents/Resources/profile.json; build-app.sh --set, program-spec 98.4) has its
 # set's code signed already, by sign-set.sh before `targets --set` (MB-I2: the bin targets are the bytes as signed, so
 # the engine's repair keeps the seal): each such file must verify with this identity's team, the hardened runtime and a

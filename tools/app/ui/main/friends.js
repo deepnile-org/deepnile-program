@@ -43,7 +43,7 @@
      copied: which Copy was pressed ("code" or "link") */
   /* 140.3: take: a keyed invite the page holds for the card that takes it ({text, ends}); in memory alone, ten minutes
      at most, never drawn (LK-I12); reading: the engine's reader is being asked about a keyed link from outside */
-  var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "" },
+  var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "", key: "" },
             link: null, linkSay: null, fromLink: false, focusTo: null, take: null, reading: false };
   var LINK_LIFE_MS = 600000;
   /* 137.10: the QR picture of the invite's link. OFF until its check has run (tools/app/test/test_qr.py: a second
@@ -67,7 +67,7 @@
   function leave() {
     if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; }
     S.edit = null; S.ask = null; S.fail = null; S.cardFail = null; S.copied = false;
-    S.link = null; S.linkSay = null; S.fromLink = false; S.focusTo = null; S.typed = { name: "", code: "" };   /* 137.3: nothing of a link outlives the place (LK-I5) */
+    S.link = null; S.linkSay = null; S.fromLink = false; S.focusTo = null; S.typed = { name: "", code: "", key: "" };   /* 137.3: nothing of a link outlives the place (LK-I5) */
     S.take = null; if (takeTimer) { clearTimeout(takeTimer); takeTimer = null; }   /* 140.6: nor an invite's text (LK-I12) */
     if (cardEl) cardEl.innerHTML = "";
     if (sayEl) { sayEl.hidden = true; sayEl.textContent = ""; }
@@ -87,7 +87,7 @@
     if (inv) { L.invite = null; DNE.call("friend.invite.cancel"); }   /* a finished run's last line: cleared as its OK clears it */
     S.cardFail = null; S.linkSay = null; S.edit = null; S.ask = null; S.take = null;
     if (l.invite) {   /* 140.3: a keyed link. The engine's one reader says when it ends; nothing is asked of the node and nothing accepted (LK-I10) */
-      S.view = "menu"; S.typed = { name: "", code: "" }; S.fromLink = false; S.reading = true;
+      S.view = "menu"; S.typed = { name: "", code: "", key: "" }; S.fromLink = false; S.reading = true;
       DNE.call("friend.link", { link: "deepnile://friend/" + l.invite }).then(function (m) { S.reading = false; keyedRead(m, false); });
       return;
     }
@@ -178,6 +178,7 @@
   function cardHTML(inv) {
     var h = '<h3 class="dn-h3" id="fr-card-t">' + esc(t("fr.inv.t")) + "</h3>";
     var st = inv ? inv.state : S.view, nm = inv && inv.name ? name(inv.name) : "";
+    var bound = !!(inv && inv.bound);   /* section 163 (P150): an invite made for one person's key: it has no code */
     var keyed = !!(inv && inv.keyed), until = inv && typeof inv.ends === "number" && inv.ends > 0 ? bdi(when(inv.ends)) : "";
     if (st === "showing" && keyed) {
       /* 140.1, 140.2: one invite. The link first, with what it is and until when; the code as the other way; one cancel for both.
@@ -186,7 +187,7 @@
       if (!hasLink) {
         h += '<p class="dn-lead" id="fr-found">' + fill("fr.k.found", { t: until }) + "</p>";
       } else {
-        h += '<p class="dn-lead" id="fr-ksend">' + fill("fr.k.send", { name: nm }) + "</p>" +
+        h += '<p class="dn-lead" id="fr-ksend">' + fill(bound ? "fr.b.send" : "fr.k.send", { name: nm }) + "</p>" +
           '<div class="pr-codeline fr-linkline"><bdi class="fr-link" id="fr-link" dir="ltr" data-f="link" tabindex="-1" aria-describedby="fr-ksend">' + esc(inv.link) + "</bdi>" +
           '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copylink" data-f="copylink"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "link" ? "fr.inv.copied" : "fr.inv.copylink")) + "</span></button></div>" +
           (until ? '<p class="pr-hint" id="fr-until">' + fill("fr.k.until", { t: until }) + "</p>" : "") + qrHTML(inv.link);
@@ -195,7 +196,7 @@
             '<div class="pr-codeline"><span class="dn-code" id="fr-code" data-f="code" tabindex="-1" aria-label="' + esc(inv.code.split("").join(" ")) + '">' + esc(grouped(inv.code)) + "</span>" +
             '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "code" ? "fr.inv.copied" : "fr.inv.copy")) + "</span></button></div>" +
             (typeof inv.tries_left === "number" && inv.tries_left < 5 ? '<p class="dn-state" role="status"><i class="dn-dot pr-warn"></i><span>' + esc(triesText(inv.tries_left)) + "</span></p>" : "");
-        } else h += '<p class="pr-hint" id="fr-nocode">' + esc(t("fr.k.nocode")) + "</p>";
+        } else h += '<p class="pr-hint" id="fr-nocode">' + esc(t(bound ? "fr.b.nocode" : "fr.k.nocode")) + "</p>";
       }
       h += '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("fr.k.cancel")) + "</button></div>";
     } else if (st === "joining" && keyed) {
@@ -208,7 +209,8 @@
     } else if (st === "failed" && keyed) {
       /* 140.2, 140.3: every ending in words (LK-I17); "ran out" carries the line of 140.8 */
       var kw = { expired: inv.side === "home" ? "fr.k.f.expmade" : "fr.k.f.exptaken", used: "fr.k.f.used", own: "fr.k.f.own", clock: "fr.f.clock", full: "fr.f.full", no_answer: "fr.k.f.no_answer",
-                 full_other: "fr.f.full_other", old_other: "fr.f.old_other" }[inv.why] ||   /* 144.2: said by the other side */
+                 full_other: "fr.f.full_other", old_other: "fr.f.old_other",
+                 not_invited: inv.side === "home" ? "fr.b.f.made" : "fr.b.f.taken" }[inv.why] ||   /* 163.2: another key tried a bound invite */   /* 144.2: said by the other side */
         (inv.side === "new" ? "fr.k.f.othertaken" : "fr.k.f.other");
       h += '<p class="m-bad" role="alert">' + esc(t(kw)) + "</p>" +
         (inv.why === "expired" ? '<p class="pr-hint" id="fr-gap">' + esc(t("fr.k.gap")) + "</p>" : "") +
@@ -230,7 +232,7 @@
       /* 140.2: a friend who came by a link this home sent: where the owner is told what "used" on the other side means; an
          invite found at the engine's start brings a friend with no name yet */
       h += '<p class="m-okline" role="status"><i class="m-dot"></i><span>' + (nm ? fill("fr.inv.done", { name: nm }) : esc(t("fr.k.done0"))) + "</span></p>" +
-        (keyed && inv.side === "home" && nm ? '<p class="pr-hint" id="fr-doneh">' + fill("fr.k.doneh", { name: nm }) + "</p>" : "") +
+        (keyed && !bound && inv.side === "home" && nm ? '<p class="pr-hint" id="fr-doneh">' + fill("fr.k.doneh", { name: nm }) + "</p>" : "") +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.inv.ok")) + "</button></div>";
     } else if (st === "failed") {
       var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1, no_answer: 1, not_found: 1, full_other: 1, old_other: 1 }[inv.why] ? inv.why : "other";   /* 143.7, 144.2 */
@@ -239,7 +241,11 @@
     } else if (st === "name") {
       h += '<form class="pr-field" data-form="invite"><label class="dn-label" for="fr-name">' + esc(t("fr.inv.name")) + "</label>" +
         '<input class="dn-field" id="fr-name" data-f="iname" maxlength="64" spellcheck="false" autocomplete="off" value="' + esc(S.typed.name) + '"><p class="pr-hint">' + esc(t("fr.inv.nameh")) + "</p>" +
-        (S.cardFail ? '<p class="m-bad" role="alert">' + esc(t(S.cardFail)) + "</p>" : "") +
+        /* 163.2: the invited person's key, optional; with it the invite works for that person alone */
+        '<label class="dn-label" for="fr-for">' + esc(t("fr.b.for")) + "</label>" +
+        '<input class="dn-field fr-keyin" id="fr-for" data-f="ikey" dir="ltr" maxlength="100" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="fr-forh" value="' + esc(S.typed.key || "") + '">' +
+        '<p class="pr-hint" id="fr-forh">' + esc(t("fr.b.forh")) + "</p>" +
+        (S.cardFail ? '<p class="m-bad" role="alert" id="fr-cardfail">' + esc(t(S.cardFail)) + "</p>" : "") +
         '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="go"' + (S.busy || !S.typed.name.trim() ? " disabled" : "") + ">" + esc(t("fr.inv.get")) +
         '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>";
     } else if (st === "take" && S.take) {
@@ -262,7 +268,15 @@
         '<input class="dn-field" id="fr-name" data-f="iname" maxlength="64" spellcheck="false" autocomplete="off" value="' + esc(S.typed.name) + '"><p class="pr-hint">' + esc(t("fr.inv.nameh")) + "</p>" +
         (S.cardFail ? '<p class="m-bad" role="alert">' + esc(t(S.cardFail)) + "</p>" : "") +
         '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="go"' + (S.busy || S.typed.code.length !== 9 || !S.typed.name.trim() ? " disabled" : "") + ">" + esc(t("fr.acc.go")) +
-        '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>";
+        '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>" +
+        /* 163.2: this owner's own key, shown after a press and never before; it leaves with the card */
+        '<div class="fr-mine" id="fr-mine"><p class="pr-hint" id="fr-mineh"><b>' + esc(t("fr.b.mine")) + "</b> " + esc(t("fr.b.mineh")) + "</p>" +
+        (typeof S.mykey === "string" && S.mykey !== "fail"
+          ? '<div class="pr-codeline"><bdi dir="ltr" class="fr-link" id="fr-mykey" data-f="mykey" tabindex="-1" aria-describedby="fr-mineh">' + esc((S.mykey.match(/.{1,4}/g) || []).join(" ")) + "</bdi>" +
+            '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copykey" data-f="copykey"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "key" ? "fr.inv.copied" : "fr.b.copykey")) + "</span></button></div>"
+          : '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="showkey" data-f="showkey">' + esc(t("fr.b.show")) + "</button></div>" +
+            (S.mykey === "fail" ? '<p class="m-bad" role="alert" id="fr-nokey">' + esc(t("fr.b.nokey")) + "</p>" : "")) +
+        "</div>";
     } else {
       h += '<p class="dn-lead">' + esc(t("fr.inv.s")) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-c="new" data-f="new">' + esc(t("fr.inv.new")) +
@@ -303,6 +317,10 @@
     if (why === "full") return "fr.f.full";
     if (why === "not_home") return "fr.joined0";   /* P142: the node says this is not the computer that approves */
     if (e.code === "bad_request" && why === "code") return "fr.f.code";
+    /* 163.2: what the engine or the node refuses of a bound invite, each in words */
+    if (e.code === "bad_request" && why === "key") return "fr.b.badkey";
+    if (e.code === "bad_request" && why === "ownkey") return "fr.b.ownkey";
+    if (why === "old_bound") return "fr.b.old";
     /* 140.3: what the engine or the node refuses of an invite's text, each in words */
     if (e.code === "bad_request" && why === "invite") return "fr.k.bad";
     if (e.code === "bad_request" && why === "over") return "fr.k.over";
@@ -313,10 +331,25 @@
   }
   function cardAct(a) {
     S.linkSay = null;   /* 137.3: a link's words leave at the next press in the card */
-    if (a !== "copy" && a !== "copylink") S.fromLink = false;
+    if (a !== "copy" && a !== "copylink" && a !== "copykey" && a !== "showkey") S.fromLink = false;
+    if (a === "showkey") {   /* 163.2 (BI-I4): this owner's own key, asked by this press alone */
+      DNE.call("friend.key").then(function (m) {
+        if (S.view !== "have") return;   /* the card moved on meanwhile */
+        var got = m.ok && m.r && typeof m.r.key === "string" && /^[0-9a-f]{64}$/.test(m.r.key);
+        S.mykey = got ? m.r.key : "fail";
+        draw({ card: got ? "copykey" : "showkey" });
+      });
+      return;
+    }
+    if (a === "copykey") {
+      var mk = typeof S.mykey === "string" && S.mykey !== "fail" ? S.mykey : "";
+      if (mk && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(mk).then(function () { S.copied = "key"; say(t("fr.inv.copied")); draw({ card: "copykey" }); }, function () { /* the key stays on the screen to be selected */ });
+      return;
+    }
+    if (a === "back" || a === "new" || a === "cancel" || a === "ok") S.mykey = null;
     if (a === "new") { S.view = "name"; S.cardFail = null; draw({ card: "iname" }); }
     else if (a === "have") { S.view = "have"; S.cardFail = null; draw({ card: "icode" }); }
-    else if (a === "back") { S.view = "menu"; S.cardFail = null; S.typed = { name: "", code: "" }; S.take = null; draw({ card: "new" }); }   /* (140.3: Back drops a held invite) */
+    else if (a === "back") { S.view = "menu"; S.cardFail = null; S.typed = { name: "", code: "", key: "" }; S.take = null; draw({ card: "new" }); }   /* (140.3: Back drops a held invite) */
     else if (a === "copy") {
       var code = S.list && S.list.invite && S.list.invite.code;
       if (code && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { S.copied = "code"; say(t("fr.inv.copied")); draw({ card: "copy" }); }, function () { /* the code stays on the screen to be read */ });
@@ -327,7 +360,7 @@
     }
     else if (a === "cancel" || a === "ok") {
       S.copied = false;
-      DNE.call("friend.invite.cancel").then(function () { S.view = "menu"; S.typed = { name: "", code: "" }; if (S.list) S.list.invite = null; draw({ card: "new" }); });
+      DNE.call("friend.invite.cancel").then(function () { S.view = "menu"; S.typed = { name: "", code: "", key: "" }; if (S.list) S.list.invite = null; draw({ card: "new" }); });
     }
   }
   function submit(kind) {
@@ -341,23 +374,30 @@
         S.busy = false;
         var why = m.err && m.err.d && m.err.d.why;
         if (m.ok) {
-          S.take = null; S.typed = { name: "", code: "" }; S.view = "menu";
+          S.take = null; S.typed = { name: "", code: "", key: "" }; S.view = "menu";
           if (S.list) S.list.invite = { state: "joining", name: nm, keyed: true, side: "new", step: "looking", ends: tk.ends };
           draw({ card: "cancel" });
         } else if ({ invite: 1, over: 1, own: 1, linked: 1, old: 1 }[why]) {   /* the text is of no more use: dropped, its words in the field's place */
-          S.take = null; S.view = "have"; S.typed = { name: "", code: "" }; S.cardFail = failKey(m); draw({ card: "icode" });
+          S.take = null; S.view = "have"; S.typed = { name: "", code: "", key: "" }; S.cardFail = failKey(m); draw({ card: "icode" });
         } else { S.cardFail = failKey(m); draw({ card: "iname" }); }
       });
       return;
     }
+    /* 163.2: the key as pasted, its spaces and dashes dropped; a text that is not one is refused here in the engine's own words */
+    var fk = kind === "invite" ? String(S.typed.key || "").replace(/[\s\-]/g, "") : "";
+    if (fk && !/^[0-9a-fA-F]{64}$/.test(fk)) { S.cardFail = "fr.b.badkey"; draw({ card: "ikey" }); return; }
     S.busy = true; S.cardFail = null; draw();
-    (kind === "invite" ? DNE.call("friend.invite", { name: nm }) : DNE.call("friend.accept", { code: S.typed.code, name: nm })).then(function (m) {
+    (kind === "invite" ? DNE.call("friend.invite", fk ? { name: nm, "for": fk } : { name: nm }) : DNE.call("friend.accept", { code: S.typed.code, name: nm })).then(function (m) {
       S.busy = false;
       if (m.ok) {
-        S.typed = { name: "", code: "" }; S.view = "menu"; S.fromLink = false;
-        if (S.list) S.list.invite = kind === "invite" ? { state: "showing", side: "home", code: m.r.code, link: m.r.link || null, keyed: !!m.r.keyed, ends: m.r.ends, life_s: m.r.life_s, tries_left: 5, name: nm } : { state: "joining", name: nm };
+        S.typed = { name: "", code: "", key: "" }; S.view = "menu"; S.fromLink = false;
+        if (S.list) S.list.invite = kind === "invite" ? { state: "showing", side: "home", code: m.r.code, link: m.r.link || null, keyed: !!m.r.keyed, bound: !!m.r.bound, ends: m.r.ends, life_s: m.r.life_s, tries_left: 5, name: nm } : { state: "joining", name: nm };
         draw({ card: kind === "invite" ? (m.r.keyed ? "link" : "code") : "cancel" });   /* 140.1: the link is the first way when the node gave one */
-      } else { S.cardFail = failKey(m); draw({ card: kind === "invite" ? "iname" : "icode" }); }
+      } else {
+        S.cardFail = failKey(m);
+        var atKey = S.cardFail === "fr.b.badkey" || S.cardFail === "fr.b.ownkey" || S.cardFail === "fr.b.old";
+        draw({ card: kind === "invite" ? (atKey ? "ikey" : "iname") : "icode" });
+      }
     });
   }
 
@@ -386,6 +426,7 @@
     cardEl.addEventListener("input", function (e) {
       var f = e.target.getAttribute("data-f");
       if (f === "iname") S.typed.name = e.target.value;
+      else if (f === "ikey") { S.typed.key = e.target.value; if (S.cardFail && S.cardFail.indexOf("fr.b.") === 0) { S.cardFail = null; draw(); return; } }   /* 163.2: a refusal of the key leaves when the field changes */
       else if (f === "icode") { S.typed.code = digits(e.target.value); var g = grouped(S.typed.code); if (e.target.value !== g) e.target.value = g; }
       var go = cardEl.querySelector("[data-f=go]");
       if (go) go.disabled = S.busy || !S.typed.name.trim() || (S.view === "have" && S.typed.code.length !== 9);
@@ -449,7 +490,7 @@
   }
 
   window.DNFriends = {
-    show: function () { S.view = "menu"; S.typed = { name: "", code: "" }; S.fromLink = false; S.take = null; draw(); load(); },
+    show: function () { S.view = "menu"; S.typed = { name: "", code: "", key: "" }; S.fromLink = false; S.take = null; draw(); load(); },
     /* section 137: a friend's link the frame was handed ({code: nine digits, or null for one that is not whole}); main.js
        has shown the place first. linkHeld: a link waits here (main.js tells the setup's page that one came, never its code) */
     link: function (l) {

@@ -23,10 +23,13 @@ SHOTS = os.environ.get("DN_SHOTS")   # a folder: each case leaves its screenshot
 class Talk:
     """an engine with a chain of fakes, an owner past the first run, and the main window on it"""
 
-    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=(), edit=None):
+    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=(), edit=None, pre=None):
         self.e = TA.prepare(head, runs, True, head_file, member=member)
         if edit:   # the prepared profile changed before the engine reads it (section 134: the head-serve it names)
             edit(self.e.prof)
+            TA.write_json(os.path.join(self.e.base, "profile.json"), self.e.prof)
+        if pre:    # round P150 (166.2): files and profile changed with the prepared engine in hand (TA.partly_files)
+            pre(self.e)
             TA.write_json(os.path.join(self.e.base, "profile.json"), self.e.prof)
         self.e.start()
         c = self.e.chan()
@@ -909,6 +912,86 @@ def mw98():
 
 
 TESTS.update({"MW98": mw98})
+
+
+# ---- section 160.3's two cases left by round P149 (round P150, 166.2). Written, not run
+M2 = "cd34ab12" * 8   # a second model of the suite's own, with the first one's runs
+JS_MODEL_ROWS = ("() => { const p = document.getElementById('t-pop'); return p.hidden ? null : [...p.querySelectorAll('.dn-pick')].map(r => ({ name: (r.querySelector('b') || r).textContent, "
+                 "off: r.getAttribute('aria-disabled') === 'true', line: (r.querySelector('small') || {}).textContent || '' })); }")
+
+
+def net_lines(t, states):
+    """the node's file with a line a model ({model: (state, last_available)}), as the node writes it"""
+    dd = os.path.join(t.e.data, "D"); os.makedirs(dd, exist_ok=True)
+    p = os.path.join(dd, "models.status")
+    with open(p + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        for m, (st, last) in states.items():
+            f.write(json.dumps({"model": m[:32], "state": st, "since": 1700000000, "last_available": last}) + "\n")
+    os.replace(p + ".tmp", p)
+
+
+def mw99():
+    """160.3: with two models in the catalogue, the one that is not available and is not the chosen one is greyed in the
+    picker: it carries its line, cannot be picked by a click, and the chosen model stays; back to available it can be
+    picked again"""
+    t = Talk(runs=list(TA.RUNS) + [dict(r, model=M2, name="A second test model") for r in TA.RUNS])
+    try:
+        t.ready()
+        two = wait_for(lambda: len(t.c.call("model.list")["r"]) == 2, 10, 0.3)
+        net_lines(t, {TA.MODEL: ("AVAILABLE", 0), M2: ("NOT_AVAILABLE", 1700000100)})
+        wait_for(lambda: [m for m in t.c.call("model.list")["r"] if m.get("id") == M2 and m.get("net") == "not_available"], 10, 0.3)
+        t.p.evaluate("DNTalk.show && DNTalk.show()")
+        t.p.wait_for_timeout(600)
+        was = t.p.evaluate("DNTalk.state().model")
+        t.p.click("#t-model")
+        rows = wait_for(lambda: t.p.evaluate(JS_MODEL_ROWS), 3, 0.05) or []
+        t.shot("mw99-greyed")
+        off = [r for r in rows if r["off"]]
+        t.p.evaluate("(() => { const r = [...document.querySelectorAll('#t-pop .dn-pick')].filter(x => x.getAttribute('aria-disabled') === 'true')[0]; if (r) r.click(); })()")
+        t.p.wait_for_timeout(400)
+        stays = t.p.evaluate("DNTalk.state().model") == was == TA.MODEL
+        t.p.keyboard.press("Escape")
+        net_lines(t, {TA.MODEL: ("AVAILABLE", 0), M2: ("AVAILABLE", 0)})
+        wait_for(lambda: [m for m in t.c.call("model.list")["r"] if m.get("id") == M2 and m.get("net") == "available"], 10, 0.3)
+        t.p.evaluate("DNTalk.show && DNTalk.show()")
+        t.p.wait_for_timeout(600)
+        t.p.click("#t-model")
+        rows2 = wait_for(lambda: t.p.evaluate(JS_MODEL_ROWS), 3, 0.05) or []
+        t.p.keyboard.press("Escape")
+        ok = (bool(two) and len(rows) == 2 and len(off) == 1 and "Not available now" in off[0]["line"] and "It last worked on" in off[0]["line"] and stays
+              and len(rows2) == 2 and not any(r["off"] for r in rows2) and not any(r["line"] for r in rows2))
+    finally:
+        t.close()
+    report("MW99", ok, f"two models {bool(two)}; the picker's rows {[(r['off'], r['line'][:40]) for r in rows]}; a click on the greyed row leaves the chosen model {stays}; available again: {[(r['off'], r['line']) for r in rows2]} (160.3)")
+
+
+def mw100():
+    """160.3: a model whose answer needs other computers, and the node's word that it is not available: the box says so
+    in words in the place of its hint, nothing is sent, and the box opens by itself when the model is back"""
+    t = Talk(head="choose", pre=TA.partly_files)
+    try:
+        fits = t.ready(60)
+        net_file(t, "NOT_AVAILABLE", 1700000100)
+        off = wait_for(lambda: t.p.evaluate("DNTalk.state().why") == "netoff", 15, 0.3)
+        said = {}
+        for lang in ("en", "ar"):
+            t.p.evaluate(f"DNMain.look('{lang}', 'light')")
+            t.p.wait_for_timeout(600)
+            said[lang] = t.p.evaluate("[...document.querySelectorAll('#place-talk .t-why')].map(e => e.textContent)") == [t.p.evaluate("DNWords('tk.why.netoff')")]
+            t.shot(f"mw100-netoff-{lang}")
+        t.p.evaluate("DNMain.look('en', 'light')")
+        shut = t.p.evaluate("(() => { const b = document.querySelector('#t-send'); return !b || b.disabled; })()")
+        n0 = len(t.records())
+        net_file(t, "AVAILABLE")
+        back = wait_for(lambda: t.p.evaluate("DNTalk.state().why") is None, 12, 0.3)
+        gone = t.p.evaluate("document.querySelectorAll('#place-talk .t-why').length") == 0
+        ok = bool(fits) and bool(off) and said.get("en") and said.get("ar") and shut and n0 == 0 and bool(back) and gone
+    finally:
+        t.close()
+    report("MW100", bool(ok), f"ready {bool(fits)}; not available: the box's line in both languages {said}, Send shut {shut}, nothing recorded {n0 == 0}; available again: the box opens by itself {bool(back)}, the line gone {gone} (160.3)")
+
+
+TESTS.update({"MW99": mw99, "MW100": mw100})
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

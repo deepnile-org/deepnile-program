@@ -1507,5 +1507,204 @@ def crd41():
 TESTS.update({"CRD38": crd38, "CRD39": crd39, "CRD40": crd40, "CRD41": crd41})
 
 
+
+# ---- sections 164 and 165 (round P150): the node's count of work, the ledger's newer answers. Written, not run
+E0 = D0 // DAY   # the day's number of D0
+WORK = [{"epoch": E0, "state": "open", "chs": [[1, "waiting"], [1, "waiting"], [2, "waiting"]]},
+        {"epoch": E0 - 1, "state": "sending", "chs": [[1, "accepted"], [3, "waiting"]]},
+        {"epoch": E0 - 2, "state": "done", "chs": [[1, "accepted"], [1, "accepted"], [4, "refused"], [2, "accepted"]]},
+        {"epoch": E0 - 3, "state": "late", "chs": [[1, "waiting"]]},
+        {"epoch": E0 - 4, "state": "done", "chs": []}]
+
+
+def crd42():
+    """164.1, 164.2: the node's count of work as rows: the newest day first, the node's states as the engine's four
+    words, a day with no job left out, the kinds of the three newest days; no channel reaches an answer or the log"""
+    e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK)
+    try:
+        there(c)
+        g = read(c, lambda r: isinstance(r.get("work"), list) and len(r["work"]) == 4)
+        rows = g.get("work") or []
+        got = [(x.get("t"), x.get("state"), x.get("pieces"), x.get("accepted"), x.get("refused"), x.get("waiting")) for x in rows]
+        want = [(E0 * DAY, "open", 3, 0, 0, 3), ((E0 - 1) * DAY, "way", 2, 1, 0, 1), ((E0 - 2) * DAY, "done", 4, 3, 1, 0), ((E0 - 3) * DAY, "late", 1, 0, 0, 1)]
+        kinds = [x.get("kinds") for x in rows]
+        kwant = [{"answers": 2, "passing": 1, "files": 0, "finding": 0}, {"answers": 1, "passing": 0, "files": 1, "finding": 0}, {"answers": 2, "passing": 1, "files": 0, "finding": 1}, None]
+        bare = all(set(x) == {"t", "state", "pieces", "accepted", "refused", "waiting", "kinds"} for x in rows)
+        text = json.dumps(g) + e.log()
+        quiet = "c0de" not in text and "channel" not in text.lower().replace("channel major", "")
+        asked = [x for x in pay_lines(e, "counts") if x != "dir pay counts"]
+        report("CRD42", bool(ok_up and got == want and kinds == kwant and bare and quiet and len(set(asked)) == 3),
+               f"the rows {got} (expected {want}); the kinds {kinds}; a row's fields closed {bare}; no channel in the answer or the log {quiet}; days whose lists were asked {sorted(set(asked))} (164.1, 164.2, WK-I1)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd43():
+    """164.5 (WK-I2): a node with work not on is asked once and never again until it starts again; a node before v9.8y
+    the same; `work` is null and the place is otherwise as before"""
+    out = []
+    for name, sc in (("work not on", {"w": True, "x": True, "y": True}), ("a node before v9.8y", {"w": True, "x": True}), ("a node before v9.8w", {})):
+        e, c, ok_up = node_home(**sc)
+        try:
+            there(c)
+            g = read(c, lambda r: r.get("confirmed") is not None)
+            c.call("credits.watch")
+            pay_script(e, say_once="balance")
+            wait_for(lambda: len(pay_lines(e, "status")) >= 3, 8)
+            n = len(pay_lines(e, "counts")) + len(pay_lines(e, "work"))
+            g2 = get(c)
+            out.append((name, ok_up and g.get("work", 0) is None and g2.get("work", 0) is None and g2.get("denied", 0) is None and n == 1 and "counts no work here" in e.log(), f"work {g2.get('work', 'absent')}, asked {n} time(s)"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("CRD43", not bad, f"{len(out)} nodes that count no work: {bad or 'each asked once, work null'} (164.5, WK-I2)")
+
+
+def crd44():
+    """164.5 (WK-I3): an answer that does not read gives no rows for that reading and is asked again; a list that is cut
+    (`more=`) gives its day no kinds; a state of a later node leaves its row out"""
+    e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK, counts_raw="COUNTS epoch=x channels=1\nok\n")
+    try:
+        there(c)
+        g = read(c, lambda r: r.get("confirmed") is not None)
+        none = g.get("work", 0) is None
+        work2 = [dict(WORK[0], more=7), dict(WORK[1], state="later"), WORK[2]]
+        e.pay.pop("counts_raw", None)
+        pay_script(e, work=work2, say_once="work")
+        g2 = read(c, lambda r: isinstance(r.get("work"), list) and len(r["work"]) == 2)
+        rows = g2.get("work") or []
+        ok = ok_up and none and [x.get("state") for x in rows] == ["open", "done"] and rows[0].get("kinds") is None and isinstance(rows[1].get("kinds"), dict)
+        report("CRD44", bool(ok), f"an answer of another form: work null {none}; then the rows {[(x.get('state'), x.get('kinds')) for x in rows]} (a cut list no kinds, a later state no row) (164.5, WK-I3)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd45():
+    """164.5, section 151: a removed computer is asked nothing about work; the event `work` asks a reading; the events
+    `params` and `evidence` ask none"""
+    e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK)
+    try:
+        there(c)
+        read(c, lambda r: isinstance(r.get("work"), list))
+        c.call("credits.watch")
+        wait_for(lambda: False, 1.0)
+        n0 = len(pay_lines(e, "status"))
+        pay_script(e, say_once="params")
+        get(c)
+        wait_for(lambda: False, 1.5)
+        pay_script(e, say_once="evidence")
+        get(c)
+        wait_for(lambda: False, 1.5)
+        quiet = len(pay_lines(e, "status")) == n0
+        pay_script(e, say_once="work")
+        get(c)
+        again = bool(wait_for(lambda: len(pay_lines(e, "status")) > n0, 6))
+        pay_script(e, removed=True, say_once="removed")
+        g = read(c, lambda r: r.get("removed") is True)
+        n1 = len(pay_lines(e, "counts")) + len(pay_lines(e, "work"))
+        pay_script(e, say_once="balance")
+        get(c)
+        wait_for(lambda: False, 2.0)
+        n2 = len(pay_lines(e, "counts")) + len(pay_lines(e, "work"))
+        ok = ok_up and quiet and again and g.get("work", 0) is None and g.get("debt", 0) is None and n2 == n1
+        report("CRD45", bool(ok), f"`params` and `evidence` ask no reading {quiet}; `work` asks one {again}; removed: work {g.get('work', 'absent')}, no work question after it {n2 == n1} (164.1, 164.5, 165.1)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd46():
+    """165.1: the PAY line's debt in thousandths, rounded down; null with no reading; the confirmed figure is 0 under a debt"""
+    e, c, ok_up = node_home(w=True, x=True, credits=0, sendable=0, confirming=0, held=0, debt=2500999)
+    try:
+        there(c)
+        g = read(c, lambda r: r.get("debt") is not None)
+        ok1 = ok_up and g.get("debt") == 2500 and g.get("confirmed") == 0 and g.get("can_send") == 0 and g.get("denied", 0) is None
+        pay_script(e, debt=0, credits=5000000, sendable=5000000, say_once="balance")
+        g2 = read(c, lambda r: r.get("debt") == 0)
+        ok2 = g2.get("debt") == 0 and g2.get("confirmed") == 5000
+        text = e.log()
+        report("CRD46", bool(ok1 and ok2 and "2500" not in text), f"debt {g.get('debt')} (expected 2500), confirmed {g.get('confirmed')}; then debt {g2.get('debt')}; no figure in the log {'2500' not in text} (165.1, CRD-I7)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd47():
+    """165.1: the WORK line's denied-own is `denied` when the node says it, null when the line has no such word"""
+    out = []
+    for name, sc, want in (("the later form, two turned down", {"denied_own": 2}, 2), ("the later form, none", {"denied_own": 0}, 0), ("v9.8y's line", {}, None)):
+        e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK, debt=1000000, **sc)
+        try:
+            there(c)
+            g = read(c, lambda r: isinstance(r.get("work"), list))
+            out.append((name, ok_up and g.get("denied", "absent") == want, f"{g.get('denied', 'absent')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("CRD47", not bad, f"{len(out)} WORK lines: {bad or 'all as wanted'} (165.1)")
+
+
+def l10_history():
+    return [{"kind": "lab", "time": D0 - 9 * DAY, "amount": 60000000},
+            {"kind": "repaid", "time": D0 - 5 * DAY + 100, "amount": 2000000},
+            {"kind": "pool-in", "time": D0 - 4 * DAY + 50, "amount": 9000000},
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 100, "amount": 1500000, "until": E0 + 5},
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 200, "amount": 2500999, "until": E0 + 6},
+            {"kind": "pool-out", "time": D0 - 2 * DAY + 50, "amount": 9000000},
+            {"kind": "pool-back", "time": D0 - 2 * DAY + 100, "amount": 700400},
+            {"kind": "pool-back", "time": D0 - 2 * DAY + 200, "amount": 700700}]
+
+
+def crd48():
+    """165.2: the history's five newer kinds, said by words: a day's total given back, a day's total for the other
+    kinds of work with the later day of confirmation, a repayment; the network's own account's two have no row"""
+    e, c, ok_up = node_home(w=True, x=True, words10=True, history=l10_history())
+    try:
+        there(c)
+        h = page(c, 20)
+        items = (h.get("r") or {}).get("items") or []
+        got = [(x.get("kind"), x.get("credits"), x.get("t"), x.get("state"), x.get("until")) for x in items]
+        want = [("refund", 1401, (E0 - 2) * DAY, "confirmed", None), ("helped", 4000, (E0 - 3) * DAY, "confirming", (E0 + 6) * DAY), ("madeup", 2000, D0 - 5 * DAY + 100, "confirmed", None),
+                ("test", 60000, D0 - 9 * DAY, "confirmed", None)]
+        bare = all(set(x) <= {"t", "kind", "credits", "state", "until"} for x in items)
+        text = json.dumps(h) + e.log()
+        quiet = "pool" not in text and "repaid" not in text
+        report("CRD48", bool(ok_up and got == want and bare and quiet), f"{got} (expected {want}); a row's fields closed {bare}; no word of the node in the answer or the log {quiet} (165.2)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd49():
+    """165.2: the tree's node says those kinds as numbers: they stay skipped, the history is as before (an older node
+    changes nothing); the stand-in file takes the three kinds as rows"""
+    e, c, ok_up = node_home(w=True, x=True, history=l10_history())
+    try:
+        there(c)
+        h = page(c, 20)
+        kinds = [x.get("kind") for x in (h.get("r") or {}).get("items") or []]
+        ok1 = ok_up and kinds == ["test"] and "skipped" in e.log()
+        c.close()
+    finally:
+        e.close()
+    rows = [{"t": D0 - DAY, "kind": "refund", "credits": 1401, "state": "confirmed"}, {"t": D0 - 2 * DAY, "kind": "helped", "credits": 4000, "state": "confirming", "until": D0 + 5 * DAY},
+            {"t": D0 - 3 * DAY, "kind": "madeup", "credits": 2000, "state": "confirmed"}, {"t": D0 - 4 * DAY, "kind": "pool-back", "credits": 5, "state": "confirmed"}]
+    e, c, ok_up2 = home(history=rows)
+    try:
+        k2 = [x.get("kind") for x in (hist(c).get("r") or {}).get("items") or []]
+        ok2 = ok_up2 and k2 == ["refund", "helped", "madeup"]
+        c.close()
+    finally:
+        e.close()
+    report("CRD49", bool(ok1 and ok2), f"the kinds as numbers: {kinds} (expected the test credits alone); the stand-in file's rows: {k2} (the node's own word is no kind of it) (165.2)")
+
+
+TESTS.update({"CRD42": crd42, "CRD43": crd43, "CRD44": crd44, "CRD45": crd45, "CRD46": crd46, "CRD47": crd47, "CRD48": crd48, "CRD49": crd49})
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

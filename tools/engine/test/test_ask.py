@@ -1583,6 +1583,25 @@ def partly_held(head="choose", units_file=True, runs=None):
     return e, c, conv
 
 
+def partly_files(e, runs=None):
+    """partly_held's files and profile for an engine prepare() made and nothing started yet (the window's suite, MW100:
+    tools/app/test/test_talk.py): one unit of three held here, a layout by the template's units, MT_BLOCK_CARDS and
+    MT_BLOCK_UNITS_FILE for head-serve, v2.179's name. The caller writes e.prof and starts the engine"""
+    write_json(e.runs_file, [dict(r, file=e.part) for r in (RUN1 if runs is None else runs)])
+    lines = ["0 0 8 " + "1" * 32, "1 4 8 " + "2" * 32, "5 8 8 " + "3" * 32, "9 11 8 " + "4" * 32, "12 12 8 " + "5" * 32]
+    body = "".join(x + "\n" for x in lines)
+    with open(e.layout, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(body + "layout " + hashlib.sha256(body.encode()).hexdigest()[:32] + "\n")
+    for ch in e.prof["children"]:
+        if ch["role"] == "head-serve":
+            ch["env"]["MT_BLOCK_CARDS"] = {"value": "{data}/D/cards"}
+            ch["env"]["MT_BLOCK_UNITS_FILE"] = {"value": "{data}/D/units.txt"}
+            old = ch["version"]; i = old.find(" v")
+            if i >= 0:
+                ch["version"] = old[:i] + " v2.179"
+                ch["argv"] = [ch["version"] if x == old else x for x in ch["argv"]]
+
+
 def as43():
     """CC (section 79), CC-I1, CC-I2: one unit of three held here, the profile naming MT_BLOCK_CARDS and MT_BLOCK_UNITS_FILE:
     the open's cuts "choose", choose true, modelhex and members null, split the template's first layer and the layout's tail;

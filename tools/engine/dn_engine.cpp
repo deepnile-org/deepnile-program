@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.105";
-static const char* ROUND = "P149";
+static const char* VERSION = "0.1.106";
+static const char* ROUND = "P150";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1948,7 +1948,8 @@ static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "pre
                             "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get",
                             "device.list", "device.rename", "device.remove",
                             "friend.list", "friend.invite", "friend.invite.cancel", "friend.accept", "friend.rename", "friend.remove",
-                            "friend.link", "friend.take"};   // 140.4 (P143): friend.link was missing since P139
+                            "friend.link", "friend.take",    // 140.4 (P143): friend.link was missing since P139
+                            "friend.key"};                   // 163.1 (P150)
 static void request_stop(const string& why);
 
 static J tail_lines(int n) {
@@ -1971,7 +1972,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     J a = av && av->is_obj() ? *av : J::obj();
     // 143.9 (LK-I12): a request that holds an invite's text or a code is wiped, parsed form and line, when its op has answered
     struct SecretReq { J& m; J& a; Client& c; bool on; ~SecretReq() { if (on) { m.wipe(); a.wipe(); c.secret_line = true; } } };
-    SecretReq secret_req{m, a, *c, op == "friend.take" || op == "friend.link" || op == "friend.accept"};
+    SecretReq secret_req{m, a, *c, op == "friend.take" || op == "friend.link" || op == "friend.accept" || (op == "friend.invite" && a.get("for"))};   // 163.3 (BI-I3): a request that carries a person's key
     if (!id.is_num()) { c->error(id, "bad_request", "err.bad_request", J::obj()); return; }
     if (m.get("v") && m.num("v", -1) != MAJOR && op != "hello") { c->error(id, "needs_update", "err.f05"); return; }
 
@@ -3027,6 +3028,14 @@ static int selftest() {
             check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
             const char* pw = cr_pen_selftest_fail();
             check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
+        {   // sections 163 to 165 (P150): the invite made for one owner key, the node's count of work, the ledger's newer answers
+            const char* b0 = frs_bound_selftest_fail();
+            check(!b0, b0 ? (string("163: an invite made for one person: ") + b0).c_str() : "163: a pasted key's form (the spaces around it, capitals; 64 hex or refused); the node's refusals of the bound line (the key, one's own, a node with no such form, which gets no other invite in its place); invite-status's bound=1 read, the state and the time left as before; the ending when another key tries it");
+            const char* w0 = crn_work_selftest_fail();
+            check(!w0, w0 ? (string("164: the node's count of work: ") + w0).c_str() : "164: the COUNTS lines into days (the newest first, the node's six states as four words, a later word left out); work not on and an older node told from an answer not known; a day's list into its four kinds, none when it is not whole; the rows a page gets carry no piece's field, five at most");
+            const char* l0 = crn_l10_selftest_fail();
+            check(!l0, l0 ? (string("165: the ledger's newer answers: ") + l0).c_str() : "165: the PAY line's debt in thousandths; the WORK line's denied-own, and a line that does not say it; the history's five newer kinds by words (a day's total given back, a day's total for the other work with its day, a repayment; the network's own account's entries no row; a number stays unknown)");
         }
         {   // sections 160 to 162 (P149): a model's state on the network, a holder found by a dial, the idle close's word
             const char* n9 = net_selftest_fail();

@@ -963,5 +963,213 @@ def fd27():
 TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13, "FD14": fd14, "FD15": fd15, "FD16": fd16,
          "FD17": fd17, "FD18": fd18, "FD19": fd19, "FD20": fd20, "FD21": fd21, "FD22": fd22, "FD23": fd23, "FD24": fd24, "FD25": fd25, "FD26": fd26, "FD27": fd27}
 
+
+# ---- section 163 (round P150): an invite made for one owner key (directory-spec 3b.12a, mt-node v9.8y). Written, not run
+def me_key(e):
+    """this home's own owner key, read from the record the engine wrote at id.owner.new (3b.1: "DNOK1", then the key)"""
+    with open(os.path.join(e.data, "keys", "owner.key.ownrec"), encoding="ascii") as f:
+        return f.read().strip()[10:74].lower()
+
+
+def bound_script(**more):
+    """friends.json's "invite" for a node of v9.8y: the default answer of invite-new"""
+    return dict({"new": {"events": [[0.1, {"state": "waiting"}]]}}, **more)
+
+
+def fd28():
+    """163.1 (BI-I1, BI-I5): a bound invite is one line to the node, with the key, and no friend's code is asked for;
+    the answer and the list say bound with a link and no code; with no key the lines are section 140's"""
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script())
+    try:
+        known(c, 0)
+        r = c.call("friend.invite", {"name": A_NAME, "for": "  " + FA.upper() + " \n"})
+        rr = r.get("r") or {}
+        i = invite(c) or {}
+        lines, pakes = taken(e, "friend"), taken(e, "frpake")
+        one = [x for x in lines if x.startswith("dir friend invite-new ")]
+        ok1 = (ok_up and r.get("ok") and rr.get("bound") is True and rr.get("keyed") is True and rr.get("code") is None and str(rr.get("link", "")).startswith(LINK)
+               and i.get("state") == "showing" and i.get("bound") is True and i.get("code") is None and len(one) == 1 and one[0].endswith(" for " + FA) and one[0].split(" ")[3].startswith("fi-")
+               and not [x for x in pakes if x.startswith("pake show")])
+        c.call("friend.invite.cancel")
+        wait_for(lambda: invite(c) is None, 5)
+        r2 = c.call("friend.invite", {"name": B_NAME})
+        r3 = None
+        i2 = invite(c) or {}
+        lines2 = [x for x in taken(e, "friend") if x.startswith("dir friend invite-new ")]
+        ok2 = r2.get("ok") and (r2.get("r") or {}).get("code") == CODE and "bound" not in (r2.get("r") or {}) and "bound" not in i2 and len(lines2) == 2 and " for " not in lines2[1] and len(lines2[1].split(" ")) == 4 \
+            and len([x for x in taken(e, "frpake") if x.startswith("pake show")]) == 1
+        c.call("friend.invite.cancel")
+        wait_for(lambda: invite(c) is None, 5)
+        r3 = c.call("friend.invite", {"name": B_NAME, "for": "   "})   # an empty key is no key
+        ok3 = r3.get("ok") and (r3.get("r") or {}).get("code") == CODE and "bound" not in (r3.get("r") or {})
+        report("FD28", bool(ok1 and ok2 and ok3), f"a bound invite: one line with the key {len(one)}, no pake show {not [x for x in pakes if x.startswith('pake show')]}, bound and no code in the answer and the list "
+               f"{rr.get('bound')}/{rr.get('code')}/{i.get('bound')}; with no key the lines of section 140 {bool(ok2)}; a key of spaces alone is no key {bool(ok3)} (163.1, BI-I1, BI-I5)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd29():
+    """163.1, 163.4: the engine refuses a text that is not a key and this owner's own key before the node is asked; the
+    node's own two refusals give the same two words"""
+    out = []
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script())
+    try:
+        known(c, 0)
+        ME_KEY = me_key(e)
+        for name, key_, want in (("63 characters", FA[:-1], "key"), ("a letter that is not hex", FA[:-1] + "g", "key"), ("a space inside", FA[:32] + " " + FA[32:], "key"), ("a number", 5, None),
+                                 ("this owner's own", ME_KEY, "ownkey"), ("this owner's own, capitals", ME_KEY.upper(), "ownkey")):
+            before = len(taken(e, "friend"))
+            r = c.call("friend.invite", {"name": A_NAME, "for": key_})
+            asked = [x for x in taken(e, "friend")[before:] if "invite-new" in x]
+            if want is None:   # a `for` that is not text is no key: an ordinary invite, section 140's
+                out.append((name, r.get("ok") and "bound" not in (r.get("r") or {}), "an ordinary invite"))
+                c.call("friend.invite.cancel")
+                wait_for(lambda: invite(c) is None, 5)
+                continue
+            out.append((name, ok_up and err(r) == "bad_request" and (r.get("err", {}).get("d") or {}).get("why") == want and not asked and invite(c) is None, f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}; the node asked {len(asked)}"))
+        c.close()
+    finally:
+        e.close()
+    # the node's own refusals (a home whose record the node knows and the engine's check missed cannot be staged here: the node's word is scripted)
+    for name, answer, want in (("the node: not a key", "err the owner key: 64 hex characters", "key"), ("the node: one's own", "err your own owner key", "ownkey")):
+        e, c, ok_up = home([], pake={"show": SHOW}, invite={"new": {"answer": answer, "events": []}})
+        try:
+            known(c, 0)
+            r = c.call("friend.invite", {"name": A_NAME, "for": FA})
+            out.append((name, ok_up and err(r) == "bad_request" and (r.get("err", {}).get("d") or {}).get("why") == want and invite(c) is None and answer not in json.dumps(r), f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD29", not bad, f"{len(out)} keys refused or taken: {bad or 'all as wanted'} (163.1, 163.4)")
+
+
+def fd30():
+    """BI-I2: a node before v9.8y is never asked for an ordinary invite in a bound one's place: `old_bound`, no run, no
+    code, and one line to the node"""
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script(bound=False))
+    try:
+        known(c, 0)
+        r = c.call("friend.invite", {"name": A_NAME, "for": FA})
+        lines = [x for x in taken(e, "friend") if "invite-new" in x]
+        pakes = [x for x in taken(e, "frpake") if x.startswith("pake show")]
+        why = (r.get("err", {}).get("d") or {}).get("why")
+        ok = ok_up and err(r) == "not_available" and why == "old_bound" and invite(c) is None and len(lines) == 1 and not pakes
+        r2 = c.call("friend.invite", {"name": A_NAME})   # the same node still makes an ordinary invite
+        ok2 = r2.get("ok") and (r2.get("r") or {}).get("keyed") is True and "bound" not in (r2.get("r") or {})
+        report("FD30", bool(ok and ok2), f"a node with no bound form: {err(r)} {why}; no run {invite(c) is None if not r2.get('ok') else True}; lines to the node {len(lines)}, a code asked {len(pakes)}; "
+               f"an ordinary invite after it {bool(ok2)} (163.4, BI-I2)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd31():
+    """163.1: the ending `not the invited owner` is `not_invited` on each side, never the node's text; a bound invite
+    that ends well brings the friend and its name"""
+    out = []
+    ev = {"state": "failed", "why": "not the invited owner"}
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script(new={"events": [[0.1, {"state": "waiting"}], [0.3, ev]]}))
+    try:
+        known(c, 0)
+        r = c.call("friend.invite", {"name": A_NAME, "for": FA})
+        end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+        i = invite(c) or {}
+        out.append(("the making side", ok_up and r.get("ok") and bool(end) and i.get("why") == "not_invited" and i.get("bound") is True and "invited owner" not in json.dumps(i), f"{i.get('why')}"))
+        c.close()
+    finally:
+        e.close()
+    take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.3, {"state": "signing"}], [0.3, dict(ev, said="other")]]}
+    e, c, ok_up = home([], invite={"take": take})
+    try:
+        known(c, 0)
+        r = c.call("friend.take", {"invite": inv_live(), "name": A_NAME})
+        end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+        i = invite(c) or {}
+        out.append(("the taking side", ok_up and r.get("ok") and bool(end) and i.get("why") == "not_invited" and "invited owner" not in json.dumps(i), f"{i.get('why')}"))
+        c.close()
+    finally:
+        e.close()
+    new = {"events": [[0.1, {"state": "waiting"}], [0.4, {"state": "signing"}], [0.4, {"state": "done", "friend": FC, "_lines": new_friend(FC, C1)}]]}
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script(new=new))
+    try:
+        known(c, 0)
+        r = c.call("friend.invite", {"name": C_NAME, "for": FC})
+        end = wait_for(lambda: (invite(c) or {}).get("state") == "done", 8)
+        fs = known(c, 1).get("friends", [])
+        named = wait_for(lambda: any(x.startswith("dir friend name " + FC) for x in taken(e, "friend")), 5)
+        out.append(("a bound invite used by its owner", ok_up and r.get("ok") and bool(end) and len(fs) == 1 and bool(named) and not [x for x in taken(e, "frpake") if x.startswith("pake")], f"friends {len(fs)}, named {bool(named)}"))
+        c.close()
+    finally:
+        e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD31", not bad, f"{len(out)} endings of a bound invite: {bad or 'all as wanted'} (163.1, 163.2)")
+
+
+def fd32():
+    """163.1 (BI-I4), 163.4: friend.key answers this owner's key on the computer that approves, and nothing else; a
+    joined computer is refused; an invite the node kept is bound when its status line says so, and a pake event of the
+    friend's code never moves a bound run (BI-I6)"""
+    out = []
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script())
+    try:
+        known(c, 0)
+        ME_KEY = me_key(e)
+        r = c.call("friend.key")
+        out.append(("the home's own key", len(ME_KEY) == 64 and ok_up and r.get("ok") and r.get("r") == {"key": ME_KEY}, f"{'the key' if (r.get('r') or {}).get('key') == ME_KEY else 'NOT the key'}, fields {sorted(r.get('r') or {})}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = joined([])
+    try:
+        r = c.call("friend.key")
+        out.append(("a joined computer", ok_up and err(r) == "not_available" and (r.get("err", {}).get("d") or {}).get("why") == "not_home", f"{err(r)}"))
+        c.close()
+    finally:
+        e.close()
+    for name, kept_bound in (("an invite the node kept, bound", True), ("an invite the node kept, not bound", False)):
+        e, c, ok_up = home([], pake={"show": SHOW}, invite={"kept": 3000, "kept_bound": kept_bound})
+        try:
+            known(c, 0)
+            got = wait_for(lambda: (invite(c) or {}).get("state") == "showing", 8)
+            i = invite(c) or {}
+            out.append((name, ok_up and bool(got) and i.get("found") is True and (i.get("bound") is True) == kept_bound and i.get("link") is None and i.get("code") is None, f"found {i.get('found')}, bound {i.get('bound')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD32", not bad, f"{len(out)} cases of the key and of a kept invite: {bad or 'all as wanted'} (163.1, BI-I4)")
+
+
+def fd33():
+    """BI-I3 (FRD-I4): after a bound invite made, refused and ended, the log and the diagnostics file hold no key: not
+    the invited person's, not this owner's own"""
+    e, c, ok_up = home([], pake={"show": SHOW}, invite=bound_script())
+    try:
+        known(c, 0)
+        ME_KEY = me_key(e)
+        c.call("friend.key")
+        c.call("friend.invite", {"name": A_NAME, "for": FA})
+        c.call("friend.invite.cancel")
+        wait_for(lambda: invite(c) is None, 5)
+        c.call("friend.invite", {"name": A_NAME, "for": ME_KEY})
+        c.call("friend.invite", {"name": A_NAME, "for": FB[:-1]})
+        frscript(e, lines=[], pake={"show": SHOW}, invite=bound_script(bound=False))
+        c.call("friend.invite", {"name": B_NAME, "for": FB})
+        wait_for(lambda: False, 0.6)
+        log = e.log()
+        d = c.call("diag.make")
+        text = log + json.dumps(d, ensure_ascii=False)
+        leaks = [n for n, v in (("the invited person's key", FA), ("its first half", FA[:32]), ("the second key", FB[:40]), ("this owner's own key", ME_KEY), ("a name", A_NAME), ("the made invite's text", INV[:40])) if v in text]
+        said = "made for one owner key, with no code" in log and "the node refused the invite made for one owner key (old_bound)" in log
+        report("FD33", bool(ok_up and not leaks and said), f"the log and the diagnostics file after bound invites made, refused and ended: {leaks or 'no key, no name, no text'}; the log's own lines there {said} (BI-I3, FRD-I4)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS.update({"FD28": fd28, "FD29": fd29, "FD30": fd30, "FD31": fd31, "FD32": fd32, "FD33": fd33})
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

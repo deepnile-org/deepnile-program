@@ -609,9 +609,16 @@ SENT = """() => { window.__sent = []; const wv = window.chrome.webview, post = w
   wv.postMessage = function (m) { try { window.__sent.push(m && m.shell ? m.shell : (m && m.op) || '?'); } catch (x) {} return post(m); }; }"""
 
 
+LINK_N = [0]   # section 159: this suite's count of the links it gave, as a frame counts the links it holds
+
+
 def frame_says(w, m):
-    """a message as the frame's own (142.4): given to the page's bridge the way WebView2 gives one"""
+    """a message as the frame's own (142.4): given to the page's bridge the way WebView2 gives one. Section 159 (P150,
+    166.3): a link's message carries its number after `kind`, as a frame's does: 1 for the first, one more at each"""
     import json
+    if m.get("shell") == "link" and "n" not in m:
+        LINK_N[0] += 1
+        m = dict([("shell", "link"), ("kind", m.get("kind")), ("n", LINK_N[0])] + [(k, v) for k, v in m.items() if k not in ("shell", "kind")])
     w.p.evaluate(f"window.chrome.webview.dispatchEvent(new MessageEvent('message', {{ data: {json.dumps(m)} }}))")
 
 
@@ -1201,6 +1208,138 @@ def mw96():
 
 TESTS.update({"MW94": mw94, "MW95": mw95, "MW96": mw96})
 
+
+
+# ---- sections 164 and 165 (round P150): the work counted and the ledger's newer answers, in the window. Written, not run
+WORKJS = """() => { const g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null, b = g('cr-work'); return {
+  there: !!b, t: tx('cr-work-t'), h: tx('cr-work-h'), amounts: b ? b.querySelectorAll('.cr-amt').length : 0, inlist: b ? b.querySelectorAll('.cr-item').length : 0,
+  rows: b ? [...b.querySelectorAll('[data-work]')].map(r => ({ state: r.getAttribute('data-state'), day: r.querySelector('b').textContent, line: r.querySelector('small').textContent,
+    kinds: (r.querySelector('.cr-wkinds') || {}).textContent || null })) : [],
+  hist: document.querySelectorAll('#cr-hist .cr-item').length, debt: tx('cr-debt'), denied: tx('cr-denied'), all: g('place-credits').textContent }; }"""
+P150_NOT_SAID = ["debt", "ticket", "pool", "decoy", "exam", "evidence", "epoch", "channel", "denied", "ledger"]   # the protocol's words, never the person's
+
+
+def mw105():
+    """164.3: the work not in the history yet, above the history's list: a line a day in its state's words, the four
+    kinds where the day's list was read, the line that it is a count and not credits; no amount in it; in Arabic"""
+    w = node_win(w=True, x=True, y=True, work=TC.WORK)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-work [data-work]').length === 4", 15000)
+
+        def want(ar):
+            def n(x):
+                return str(x)
+            k = w.w("cr.w.kinds", ar)
+            return [(w.w("cr.w.open", ar).replace("{n}", n(3)), k.replace("{a}", "2").replace("{p}", "1").replace("{f}", "0").replace("{d}", "0")),
+                    (w.w("cr.w.way", ar).replace("{n}", n(2)), k.replace("{a}", "1").replace("{p}", "0").replace("{f}", "1").replace("{d}", "0")),
+                    (w.w("cr.w.done", ar).replace("{n}", n(3)) + " " + w.w("cr.w.left", ar).replace("{n}", n(1)), k.replace("{a}", "2").replace("{p}", "1").replace("{f}", "0").replace("{d}", "1")),
+                    (w.w("cr.w.late", ar).replace("{n}", n(1)), None)]
+        a = p.evaluate(WORKJS)
+        en = [(x["line"], x["kinds"]) for x in a["rows"]] == want(False) and [x["state"] for x in a["rows"]] == ["open", "way", "done", "late"]
+        days = [x["day"] for x in a["rows"]] == [pday(w, (TC.E0 - i) * DAY, utc=True) for i in range(4)]
+        clean = not any(x in a["all"].lower() for x in P150_NOT_SAID) and "c0de" not in a["all"]
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-work [data-work]').length === 4", 8000)
+        r = p.evaluate(WORKJS)
+        ar = [(x["line"], x["kinds"]) for x in r["rows"]] == want(True) and r["t"] == w.w("cr.w.t", True) and r["h"] == w.w("cr.w.h", True)
+        ok = w.node_ok and got and a["t"] == w.w("cr.w.t") and a["h"] == w.w("cr.w.h") and en and days and a["amounts"] == 0 and a["inlist"] == 0 and clean and ar
+        report("MW105", ok, f"\"{a['t']}\": {[x['line'] for x in a['rows']]}; the kinds {[x['kinds'] for x in a['rows']][:1]}; each day the ledger's {days}; \"{a['h']}\"; no amount in the block {a['amounts'] == 0}, "
+               f"its rows are not the history's {a['inlist'] == 0}; no word of the protocol {clean}; in Arabic {ar} (164.3, WK-I4)")
+    finally:
+        w.close()
+
+
+def mw106():
+    """164.5: no block where the node counts no work (not on; a node before v9.8y), and the history is as before; the
+    block leaves when the node says this computer was removed"""
+    out = []
+    for name, sc in (("work not on", {"w": True, "x": True, "y": True}), ("a node before v9.8y", {"w": True, "x": True})):
+        w = node_win(history=TC.look_history(), **sc)
+        try:
+            got = place(w)
+            waitj(w.p, "document.querySelectorAll('#cr-hist .cr-item').length >= 5", 15000)
+            a = w.p.evaluate(WORKJS)
+            out.append((name, w.node_ok and got and not a["there"] and a["hist"] >= 5))
+        finally:
+            w.close()
+    w = node_win(w=True, x=True, y=True, work=TC.WORK)
+    try:
+        got = place(w)
+        there = waitj(w.p, "!!document.getElementById('cr-work')", 15000)
+        pay_script(w.e, removed=True, say_once="removed")
+        gone = waitj(w.p, "!!document.getElementById('cr-removed') && !document.getElementById('cr-work')", 15000)
+        out.append(("removed by its owner", w.node_ok and got and bool(there) and bool(gone)))
+    finally:
+        w.close()
+    report("MW106", all(x[1] for x in out), "; ".join(f"{n}: {'no block' if ok else 'NOT as said'}" for n, ok in out) + " (164.5, WK-I3)")
+
+
+def mw107():
+    """165.1: the balance below zero in one line of the balance card, with the engine's figure; the second sentence only
+    when the node says questions were turned down; no word of the protocol; in Arabic"""
+    w = node_win(w=True, x=True, y=True, work=TC.WORK, credits=0, sendable=0, confirming=0, held=0, debt=2500999, denied_own=2)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "!!document.getElementById('cr-denied')", 15000)
+        a = p.evaluate(WORKJS)
+        en = a["debt"] == w.w("cr.b.debt").replace("{n}", "2.5") + " " + w.w("cr.b.denied") and a["denied"] == w.w("cr.b.denied")
+        clean = not any(x in a["all"].lower() for x in P150_NOT_SAID)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && !!document.getElementById('cr-debt')", 8000)
+        r = p.evaluate(WORKJS)
+        ar = r["debt"] == w.w("cr.b.debt", True).replace("{n}", "2.5") + " " + w.w("cr.b.denied", True)
+        pay_script(w.e, denied_own=0, say_once="work")
+        alone = waitj(p, "!!document.getElementById('cr-debt') && !document.getElementById('cr-denied')", 15000)
+        pay_script(w.e, debt=0, credits=5000000, sendable=5000000, say_once="balance")
+        gone = waitj(p, "!document.getElementById('cr-debt')", 15000)
+        report("MW107", w.node_ok and got and en and clean and ar and bool(alone) and bool(gone),
+               f"\"{a['debt']}\" {en}; no word of the protocol {clean}; in Arabic {ar}; with none turned down the first sentence alone {bool(alone)}; with no balance below zero no line {bool(gone)} (165.1)")
+    finally:
+        w.close()
+
+
+def mw108():
+    """165.2: the history's three newer rows when the node says their kinds by words: the title, the line under it, the
+    sign; a day's total rounded; in Arabic; said as numbers (the tree's node) they have no row"""
+    w = node_win(w=True, x=True, words10=True, history=TC.l10_history())
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length >= 4", 15000)
+        a = p.evaluate(P147)
+        r = a["rows"][:3]
+        kinds = [x["kind"] for x in r]
+        words = all(x["what"] == w.w("cr.h." + x["kind"]) and x["why"] == w.w("cr.h." + x["kind"] + "for") for x in r)
+        sign = {x["kind"]: x["amt"].strip()[:1] for x in r}
+        figs = [x["amt"].strip()[1:] for x in r]
+        clean = not any(x in a["all"].lower() for x in P150_NOT_SAID + NOT_SAID)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 4", 8000)
+        b = p.evaluate(P147)["rows"][:3]
+        ar = all(x["what"] == w.w("cr.h." + x["kind"], True) and x["why"] == w.w("cr.h." + x["kind"] + "for", True) for x in b) and len(b) == 3
+        ok1 = w.node_ok and got and kinds == ["refund", "helped", "madeup"] and words and sign == {"refund": "+", "helped": "+", "madeup": "−"} and figs == ["1.4", "4.0", "2"] and clean and ar
+    finally:
+        w.close()
+    w = node_win(w=True, x=True, history=TC.l10_history())
+    try:
+        got2 = place(w)
+        waitj(w.p, "document.querySelectorAll('#cr-hist .cr-item').length >= 1", 15000)
+        time.sleep(1.0)
+        k2 = [x["kind"] for x in w.p.evaluate(P147)["rows"]]
+        ok2 = w.node_ok and got2 and k2 == ["test"]
+    finally:
+        w.close()
+    report("MW108", ok1 and ok2, f"the rows {kinds}; each its title and its line {words}; the signs {sign}; the figures {figs}; no word of the protocol {clean}; in Arabic {ar}; "
+           f"said as numbers: {k2} (165.2)")
+
+
+TESTS.update({"MW105": mw105, "MW106": mw106, "MW107": mw107, "MW108": mw108})
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

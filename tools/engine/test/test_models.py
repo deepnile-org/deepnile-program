@@ -1166,14 +1166,14 @@ def md36():
 
 
 # ---------------------------------------------------------------- sections 160 and 161 (P149): written, not run
-def node_engine(rp=None, members=False):
+def node_engine(rp=None, members=False, mode="normal"):
     """an engine whose node is the stand-in (MD22's way): the node's marks folder, the engine, its channel, its data"""
     marks = tempdir("dn-nmarks-")
     p = json.load(open(os.path.join(ROOT, "tools", "release", "profile.json"), encoding="utf-8"))
     p["release"] = "0.1.0"
     for ch in p["children"]:
         if ch["role"] == "node":
-            ch["argv"] = [os.path.join(HERE, "fake_node.py"), "normal", marks, ch["version"]]; ch["start_s"] = 2
+            ch["argv"] = [os.path.join(HERE, "fake_node.py"), mode, marks, ch["version"]]; ch["start_s"] = 2   # mode (MD45): `exit2`, a node that is never up
     bset = bin_set(p)
     room = os.path.join(marks, "room.json"); json.dump({"ram_free_mb": 100000, "card_free_mb": -1, "disk_free_mb": 100000, "card_unified": False}, open(room, "w"))
     rp = rp or fresh(bset)
@@ -1368,6 +1368,31 @@ def md44():
 
 TESTS = {"MD40": md40, "MD41": md41, "MD42": md42, "MD43": md43, "MD44": md44,
          "MD1": md1, "MD2": md2, "MD3": md3, "MD4": md4, "MD5": md5, "MD6": md6, "MD7": md7, "MD8": md8, "MD9": md9, "MD10": md10, "MD11": md11, "MD12": md12, "MD13": md13, "MD14": md14, "MD15": md15, "MD16": md16, "MD17": md17, "MD18": md18, "MD19": md19, "MD20": md20, "MD21": md21, "MD22": md22, "MD23": md23, "MD24": md24, "MD25": md25, "MD26": md26, "MD27": md27, "MD28": md28, "MD29": md29, "MD30": md30, "MD31": md31, "MD32": md32, "MD33": md33, "MD34": md34, "MD35": md35, "MD36": md36}
+
+
+def md45():
+    """161.6 (round P150, 166.2): the node is down (it leaves at once, every start): a card of the model lies in the
+    folder, yet no holder is dialed; the download fails as it does with no holder, with the publisher's reason, and it
+    never waits for the owner's yes"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial4"))
+    marks, e, c, d = node_engine(rp, mode="exit2")
+    try:
+        if " " in e.data:
+            report("MD45", True, "SKIP: the data folder's path holds a space (161.3)"); return
+        c.call("model.watch"); reset()
+        h = MID[:32].lower()
+        cards_put(e, {"a1.card": card_bytes(h, 0, 40, 41001)})
+        json.dump({"answer": "ok 127.0.0.1:%d" % PORT}, open(os.path.join(marks, "dial.json"), "w"))
+        j = c.call("model.fetch", {"model": MID, "parts": [0]})["r"]["job"]
+        end = job_done(c, j, 240)
+        st = end and end["d"]["state"]
+        ok = st == "FAILED" and not dials(marks) and S["served"] == 0 and end["d"].get("source") != "peer"
+        report("MD45", bool(ok), f"the node down: the job ends {st} (expected FAILED), never NEEDS_PEER_YES; dial lines {len(dials(marks))}; bytes served by the holder {S['served']} (161.6)")
+    finally:
+        close(e, c, d)
+
+
+TESTS.update({"MD45": md45})
 
 if __name__ == "__main__":
     try:

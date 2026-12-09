@@ -308,7 +308,10 @@
     }
     if (isFig(b.sending) && b.sending > 0) rows += '<p id="cr-sending">' + fill(ck("cr.b.sending", b.sending), { n: "<b>" + bdi(exact(b.sending)) + "</b>" }) + "</p>";
     if (isFig(b.staked) && b.staked > 0) rows += '<p id="cr-held">' + fill("cr.b.held", { n: figure(b.staked) }) + "</p>";
-    if (isFig(b.reserved) && b.reserved > 0) rows += '<p id="cr-kept">' + fill("cr.b.kept", { n: figure(b.reserved) }) + "</p>";   /* section 150.2 (P147): kept for the owner's own questions; not sendable while kept */
+    if (isFig(b.reserved) && b.reserved > 0) rows += '<p id="cr-kept">' + fill("cr.b.kept", { n: figure(b.reserved) }) + "</p>";
+    /* section 165.1 (P150): the balance below zero, as the node's PAY line says it; the second line only when the node
+       says questions of this owner were turned down. The figure is the engine's (CRD-I9) */
+    if (isFig(b.debt) && b.debt > 0) rows += '<p id="cr-debt">' + fill("cr.b.debt", { n: figure(b.debt) }) + (isFig(b.denied) && b.denied > 0 ? ' <span id="cr-denied">' + esc(t("cr.b.denied")) + "</span>" : "") + "</p>";   /* section 150.2 (P147): kept for the owner's own questions; not sendable while kept */
     rows += penHTML(b);   /* section 148 */
     if (b.stale) rows += '<p class="cr-off" id="cr-stale" role="status"><i class="dn-dot pr-warn"></i>' + fill("cr.b.stale", { ago: bdi(ago(typeof b.as_of === "number" ? Date.now() / 1000 - b.as_of : 0)) }) + "</p>";
     else if (b.proven && typeof b.proof_age_s === "number") rows += '<p id="cr-proof">' + fill("cr.b.proof", { ago: bdi(ago(b.proof_age_s)) }) + "</p>";
@@ -393,8 +396,10 @@
   }
   /* section 155.1 (P148): a second look's four rows. aside and back carry no sign: nothing moved; `held` and `returned`
      here are the guarantee's (138.4), not these */
-  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", test: "+", spent: "−", sent: "−", held: "−", aside: "", back: "", gone: "−", part: "+" };
-  var LOOK = { aside: 1, back: 1, gone: 1, part: 1 };
+  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", test: "+", spent: "−", sent: "−", held: "−", aside: "", back: "", gone: "−", part: "+",
+               refund: "+", helped: "+", madeup: "−" };   /* section 165.2 (P150): given back by the network, earned for the other kinds of work, gone to fill a balance below zero */
+  var LOOK = { aside: 1, back: 1, gone: 1, part: 1, madeup: 1 };
+  var DAYROW = { earned: 1, spent: 1, refund: 1, helped: 1 };   /* a day's total (150.1, 165.2): the ledger's day, a rounded figure */
   /* 138.11: a transfer the ledger has not shown yet: on its way, with the network, or not sent and why */
   var WHY = { dropped: 1, dead: 1, form: 1, id: 1, key: 1, clock: 1, late: 1, replaced: 1, repeat: 1, to: 1, own: 1, over: 1, full: 1, held: 1, move: 1, other: 1 };
   function fate(r) {
@@ -405,7 +410,7 @@
   }
   function rowHTML(r, i) {
     if (!r || typeof r.kind !== "string" || !Object.prototype.hasOwnProperty.call(SIGN, r.kind) || !isFig(r.credits)) return "";
-    var dayRow = r.kind === "earned" || r.kind === "spent", peer = typeof r.peer === "string" && /^[0-9a-f]{40}$/.test(r.peer) ? r.peer : "";
+    var dayRow = DAYROW[r.kind] === 1, peer = typeof r.peer === "string" && /^[0-9a-f]{40}$/.test(r.peer) ? r.peer : "";
     var whatH = r.kind === "sent" || r.kind === "received" ? (peer ? fill("cr.h." + r.kind, { id: idShort(peer) }) : esc(t("cr.h." + r.kind + "0"))) : esc(t("cr.h." + r.kind));
     var whatT = r.kind === "sent" || r.kind === "received" ? (peer ? plain("cr.h." + r.kind, { id: peer.slice(0, 4) + " " + peer.slice(-4) }) : t("cr.h." + r.kind + "0")) : t("cr.h." + r.kind);
     var d = day(r.t, dayRow), ing = r.state === "confirming" && r.until > 0;
@@ -420,8 +425,30 @@
       (forW ? '<small class="cr-for">' + esc(forW) + "</small>" : "") + "</div>" +
       '<span class="cr-amt"><bdi dir="ltr">' + esc(fig) + "</bdi></span></div>";
   }
+  /* section 164.3 (P150): the node's own count of this computer's work that is not in the history yet: a line a day,
+     a count of jobs and never a figure of credits (WK-I4). Absent when the engine gives no row */
+  var WST = { open: 1, way: 1, done: 1, late: 1 };
+  function count(n) { return "<b>" + bdi(nf(0).format(n)) + "</b>"; }
+  function workHTML(b) {
+    var a = b && Array.isArray(b.work) ? b.work : [], h = "", shown5 = 0;
+    for (var i = 0; i < a.length && shown5 < 5; i++) {
+      var w = a[i];
+      if (!w || WST[w.state] !== 1 || !isFig(w.pieces) || w.pieces < 1 || typeof w.t !== "number" || !(w.t > 0)) continue;
+      var line = w.state === "done" && isFig(w.accepted)
+        ? fill("cr.w.done", { n: count(w.accepted) }) + (isFig(w.refused) && w.refused > 0 ? " " + fill("cr.w.left", { n: count(w.refused) }) : "")
+        : fill("cr.w." + w.state, { n: count(w.pieces) });
+      var k = w.kinds, kl = k && isFig(k.answers) && isFig(k.passing) && isFig(k.files) && isFig(k.finding)
+        ? fill("cr.w.kinds", { a: bdi(nf(0).format(k.answers)), p: bdi(nf(0).format(k.passing)), f: bdi(nf(0).format(k.files)), d: bdi(nf(0).format(k.finding)) }) : "";
+      h += '<div class="cr-wrow" role="listitem" data-work="' + shown5 + '" data-state="' + w.state + '"><div class="cr-what"><b>' + bdi(day(w.t, true)) + "</b>" +
+        "<small>" + line + "</small>" + (kl ? '<small class="cr-wkinds">' + kl + "</small>" : "") + "</div></div>";
+      shown5++;
+    }
+    if (!h) return "";
+    return '<div class="cr-work" id="cr-work"><p class="dn-label" id="cr-work-t">' + esc(t("cr.w.t")) + '</p><div class="cr-wlist" role="list" aria-labelledby="cr-work-t">' + h +
+      '</div><p class="pr-hint" id="cr-work-h">' + esc(t("cr.w.h")) + "</p></div>";
+  }
   function histHTML(b) {
-    var h = '<h3 class="dn-h3" id="cr-hist-t">' + esc(t("cr.h.t")) + "</h3>", H = S.hist;
+    var h = '<h3 class="dn-h3" id="cr-hist-t">' + esc(t("cr.h.t")) + "</h3>" + workHTML(b), H = S.hist;
     var rows = H.items.map(rowHTML).join("");
     var nothing = !!b && b.confirmed === 0 && b.confirming_total === 0 && b.staked === 0 && H.loaded && !H.items.length && !H.pend;   /* plan 10.9's NP5 */
     if (nothing) {
