@@ -137,6 +137,8 @@ def serve(c):
                 with open(os.path.join(mark, f"node-ports-{pid}.txt"), "a", encoding="utf-8") as f:
                     f.write(json.dumps({"list": lst, "mono": mono()}) + "\n")
                 c.sendall(f"ok {0 if lst == '-' else len(lst.split(','))}\n".encode())
+        elif cmd == b"store-port" or cmd.startswith(b"store-port "):   # program-spec 156 (P148): link-spec 15a's line, as MARKDIR/store.json scripts it
+            c.sendall(store(cmd.decode("utf-8", "replace")).encode())
         elif cmd.startswith(b"dir friend "):   # program-spec 133 (P135): directory-spec 3b.10's lines, as MARKDIR/friends.json scripts them
             c.sendall(friend(cmd.decode("utf-8", "replace")).encode())
         elif cmd.startswith(b"pake ") and cmd.split()[-2:] in ([b"friend", b"sign"], [b"cancel", b"friend"], [b"status", b"friend"]):   # the friend's slot (3b.10)
@@ -326,6 +328,42 @@ def pay_time(sc, name):
     return int(sc.get(name + "_at", 0))
 
 
+STOREP = {"refused": 0}
+
+
+def store(line):
+    """`store-port N|-` (link-spec 15a; program-spec 156.6). Every line is kept in MARKDIR/node-store-<pid>.txt with its
+    answer. Without MARKDIR/store.json the node is one before v9.8x: `?`. With it ({} is enough): `ok N` / `ok -`;
+    "answer": a whole first line instead (a later node's refusal); "refuse_first": K -> the first K ports this run is
+    told are answered as a member's door; "silent": true -> the line is taken and nothing is answered"""
+    try:
+        with open(os.path.join(mark, "store.json"), encoding="utf-8") as f:
+            sc = json.load(f)
+    except (OSError, ValueError):
+        sc = None
+    w = line.split(" ")
+    if sc is None:
+        out = "?"
+    elif sc.get("silent"):
+        out = ""
+    elif len(w) != 2:
+        out = "err store-port takes one port (1 to 65535) or - for none"
+    elif w[1] == "-":
+        out = "ok -"
+    elif not w[1].isdigit() or not 1 <= int(w[1]) <= 65535:
+        out = "err a port is a number from 1 to 65535"
+    elif "answer" in sc:
+        out = sc["answer"]
+    elif STOREP["refused"] < int(sc.get("refuse_first", 0)):
+        STOREP["refused"] += 1
+        out = "err port %s is one of the open ports (a member's door)" % w[1]
+    else:
+        out = "ok " + w[1]
+    with open(os.path.join(mark, f"node-store-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
+    return out + "\n" if out else ""
+
+
 def pay(line):
     """one `dir pay` line: kept in MARKDIR/node-pay-<pid>.txt with the first line of its answer (`said`), then answered"""
     out = pay_answer(line)
@@ -372,7 +410,18 @@ def pay_answer(line):
      older activity is no longer kept`;
      a history entry {"kind": "earned" | "spent", "time", "amount", "until" (a day's number, earned), "wepoch",
      "channel", "ticket" (spent), "wu", "tier", "m"} is said with its fields;
-     "say_once" takes "removed" and "floor" too}"""
+     "say_once" takes "removed" and "floor" too;
+     ROUND P148 (program-spec 154; mt-node v9.8x, directory-spec 3b.13 "The penalties' view"):
+     "x": true (with "w": true) -> the node is v9.8x: the PAY line ends `kept-out= penalties=`, `dir pay penalties` is
+     answered, the history's kinds 6 to 9 are said by their words with their tails. Without it they are said as the
+     numbers 6 to 9 with nothing after id= and `dir pay penalties` is answered with the usage line. With "x":
+     "pens": [{"device" (64 hex, or "-"), "level" (3 | 4), "state" (held | returned | released), "withheld", "until"
+     (unix s), "applied", "changed" (epochs)}], a PEN line each, in the script's order; penalties= is their count
+     ("pens_count": N says another count); "pens_raw": a whole answer to `dir pay penalties` instead;
+     "kept_out": the day's number the PAY line says for this computer (0);
+     a history entry {"kind": "held" | "given-back" | "split" | "share", "time", "amount", "pen" (32 hex), "device",
+     "level", "until", "share" (finders | harmed | honest)};
+     "say_once" takes "penalty", "tickets" and "work" too}"""
     sc = pay_script()
     if sc is not None and (sc.get("say_once") or sc.get("forget_once")):
         once = {}
@@ -384,6 +433,8 @@ def pay_answer(line):
             PAYP["held"], PAYP["anchors"] = None, set()
         if once.get("say") in ("stale", "balance", "removed", "floor"):
             say({"ev": "pay", "what": once["say"]})
+        elif once.get("say") in ("penalty", "tickets", "work"):   # mt-node v9.8x's events (program-spec 154.6)
+            say({"ev": "pay", "what": once["say"], "n": len((pay_script() or {}).get("pens", []))})
         sc = pay_script()
     if sc is None or sc.get("on") is False:
         return "err pay: not on\n"
@@ -398,6 +449,8 @@ def pay_answer(line):
     hold = sc.get("hold", "none")
     sends = sc.get("sends", [])
     neww = bool(sc.get("w"))                       # mt-node v9.8w's forms (program-spec 149)
+    newx = neww and bool(sc.get("x"))              # mt-node v9.8x's forms (program-spec 154)
+    pens = sc.get("pens", []) if newx else []
     gone = neww and bool(sc.get("removed"))        # this computer was removed by its owner
     rows = [(int(d), int(a)) for d, a in sc.get("rows", [])] if neww else []
     floor = int(sc.get("floor", 0)) if neww else 0
@@ -408,6 +461,8 @@ def pay_answer(line):
         tail = ""
         if neww:
             tail = " removed=%d reserved=%d conf-rows=%d record=%s" % (1 if gone else 0, 0 if gone else sc.get("reserved", 0), 0 if gone else len(rows), "none" if gone else sc.get("record", "current"))
+        if newx:   # v9.8x (3b.13): kept-out= (a day's number for this computer's own key) and penalties= (the records' count)
+            tail += " kept-out=%s penalties=%s" % (0 if gone else sc.get("kept_out", 0), 0 if gone else sc.get("pens_count", len(pens)))
         if gone:   # the real node keeps no leaf of a removed computer: registered=0 and every figure 0
             return ("PAY home=0 registered=0 address=- credits=0 confirming=0 held=0 debt=0 withheld=0 sendable=0 held-from-sending=0 hold=none "
                     "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=0 key=none%s\nok\n" % (sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), tail))
@@ -427,6 +482,13 @@ def pay_answer(line):
         out = "".join("CONF day=%d until=%d amount=%d\n" % (d, d * 86400, a) for d, a in sorted(rows))
         rest = sc.get("confirming", 0) - sum(a for _, a in rows)
         return out + ("CONF day=- until=- amount=%d\n" % rest if rest > 0 else "") + "ok\n"
+    if what == "penalties" and len(w) == 3 and newx:   # v9.8x (3b.13): a PEN line a record
+        if "pens_raw" in sc:
+            return sc["pens_raw"]
+        if gone or not sc.get("registered", 1):
+            return "ok\n"
+        return "".join("PEN device=%s level=%s state=%s withheld=%s until=%s applied=%s changed=%s\n" % (
+            x.get("device", "-"), x.get("level", 4), x.get("state", "held"), x.get("withheld", 0), x.get("until", 0), x.get("applied", 0), x.get("changed", x.get("applied", 0))) for x in pens) + "ok\n"
     if what == "ask" and len(w) == 3 and gone:
         return "err pay ask: removed\n"
     if what == "ask" and len(w) == 3:
@@ -540,6 +602,12 @@ def pay_answer(line):
                     more = " until=%d wepoch=%d channel=%s wu=%d tier=%d m=%d" % (e.get("until", 0), e.get("wepoch", 0), e.get("channel", "c" * 32), e.get("wu", 0), e.get("tier", 1), e.get("m", 1))
                 elif kind == "spent":
                     more = " wepoch=%d ticket=%s channel=%s wu=%d" % (e.get("wepoch", 0), e.get("ticket", "d" * 32), e.get("channel", "c" * 32), e.get("wu", 0))
+                elif kind in ("held", "given-back", "split", "share") and not newx:   # v9.8w: 18.6's numbers, nothing after id=
+                    kind = {"held": "6", "given-back": "7", "split": "8", "share": "9"}[kind]
+                elif kind == "share":   # v9.8x: which share it was, and the record's id
+                    more = " share=%s pen=%s" % (e.get("share", "finders"), e.get("pen", "e" * 32))
+                elif kind in ("held", "given-back", "split"):
+                    more = " pen=%s device=%s level=%d until=%d" % (e.get("pen", "e" * 32), e.get("device", "-"), e.get("level", 4), e.get("until", 0))
                 out += "E n=%d kind=%s time=%d amount=%d after=%d other=%s id=%s%s\n" % (n, kind, e.get("time", 0), e.get("amount", 0), e.get("after", 0),
                                                                                     e.get("other", "-") if tr else "-", e.get("id", "-") if tr else "-", more)
             return out + "ok\n"
@@ -562,6 +630,8 @@ def pay_answer(line):
             say({"ev": "pay", "what": "history"})
         threading.Thread(target=page, daemon=True).start()
         return "ok asked\n"
+    if newx:   # v9.8x's usage line, word for word
+        return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT | confirming | penalties | work | counts\n"
     return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n"   # the real node's usage line, word for word (P145: it began `err pay:` here, which no node says)
 
 

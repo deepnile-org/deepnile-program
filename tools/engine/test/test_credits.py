@@ -1331,5 +1331,181 @@ TESTS = {"CRD32": crd32, "CRD33": crd33, "CRD34": crd34, "CRD35": crd35, "CRD36"
          "CRD16": crd16, "CRD17": crd17, "CRD18": crd18, "CRD19": crd19, "CRD20": crd20, "CRD21": crd21, "CRD22": crd22, "CRD23": crd23, "CRD24": crd24, "CRD25": crd25,
          "CRD26": crd26, "CRD27": crd27, "CRD28": crd28, "CRD29": crd29}
 
+# ---- section 154 (round P148): the node's records of a second look (mt-node v9.8x). Written, not run; they need
+# dn-engine-p148.exe (DN_ENGINE)
+SOON = int(time.time()) // DAY * DAY   # today's start: a record's day is "until" only while it is ahead of the engine's clock
+W_NOW = SOON // DAY
+K_GONE = "9" * 64                      # a computer in no list the engine holds
+PEN_ID = "e" * 32
+
+
+def pens_six():
+    """the six cases as the node says them, in an order that is not the page's"""
+    return [{"device": NEWK, "level": 4, "state": "held", "withheld": 4000999, "until": SOON + 7 * DAY, "applied": W_NOW - 2, "changed": W_NOW - 2},
+            {"device": "-", "level": 3, "state": "held", "withheld": 0, "until": SOON + 3 * DAY, "applied": W_NOW - 3, "changed": W_NOW - 3},
+            {"device": NEWK, "level": 4, "state": "released", "withheld": 1500000, "until": SOON + 2 * DAY, "applied": W_NOW - 9, "changed": W_NOW - 1},
+            {"device": SELF, "level": 3, "state": "released", "withheld": 0, "until": SOON + 2 * DAY, "applied": W_NOW - 8, "changed": W_NOW - 4},
+            {"device": "-", "level": 4, "state": "returned", "withheld": 2500000, "until": SOON - DAY, "applied": W_NOW - 12, "changed": W_NOW - 5},
+            {"device": K_GONE, "level": 3, "state": "returned", "withheld": 0, "until": SOON - 2 * DAY, "applied": W_NOW - 13, "changed": W_NOW - 6}]
+
+
+PENS_WANT = [{"device": NEWK[:16], "name": "Laptop", "kind": "amount", "state": "released", "credits": 1500, "until": SOON + 2 * DAY, "ended": (W_NOW - 1) * DAY},
+             {"device": NEWK[:16], "name": "Laptop", "kind": "amount", "state": "held", "credits": 4000, "until": SOON + 7 * DAY},
+             {"device": None, "name": None, "kind": "out", "state": "held", "credits": 0, "until": SOON + 3 * DAY},
+             {"device": SELF[:16], "name": "This PC", "kind": "out", "state": "released", "credits": 0, "until": SOON + 2 * DAY, "ended": (W_NOW - 4) * DAY},
+             {"device": None, "name": None, "kind": "amount", "state": "returned", "credits": 2500, "until": SOON - DAY, "ended": (W_NOW - 5) * DAY},
+             {"device": K_GONE[:16], "name": None, "kind": "out", "state": "returned", "credits": 0, "until": SOON - 2 * DAY, "ended": (W_NOW - 6) * DAY}]
+
+
+def node_two(**change):
+    """the home with a second computer of its owner in My computers"""
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(NEWK, "Laptop", "Linux", up_=1, seen=0, since=1765000200)])
+        pay_script(e, **change)
+    return up(True, pre)
+
+
+def pens_asked(e):
+    return len(pay_lines(e, "penalties"))
+
+
+def crd38():
+    """154.3: the rows from PEN lines: the six cases, a record of no known computer, a name from My computers, the newest
+    change first, an ended row's day; a node before v9.8x is never asked"""
+    e, c, ok_up = node_two(w=True, x=True, withheld=4000999, hold="held", sendable=0, pens=pens_six())
+    try:
+        there(c)
+        r = read(c, lambda x: len(x.get("penalties") or []) == 6, 20)
+        ok1 = ok_up and r.get("penalties") == PENS_WANT and r.get("withheld") == 4000 and r.get("hold") == "held" and pens_asked(e) >= 1
+        got = r.get("penalties")
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up2 = node_two(w=True, withheld=4000999, hold="held", sendable=0, pens=pens_six())
+    try:
+        there(c)
+        r2 = read(c, lambda x: x.get("withheld") is not None, 20)
+        wait_for(lambda: False, 2.0)
+        never = pens_asked(e) == 0
+        ok2 = ok_up2 and r2.get("penalties") == [] and r2.get("withheld") == 4000 and r2.get("hold") == "held" and never
+        c.close()
+    finally:
+        e.close()
+    report("CRD38", ok1 and ok2, f"v9.8x: six rows as the page wants them {got == PENS_WANT} ({[(x.get('kind'), x.get('state'), x.get('name')) for x in (got or [])]}); "
+           f"v9.8w (no penalties=): no row {r2.get('penalties')}, the sum set aside still said {r2.get('withheld')}, the line never asked {never} (154.1, 154.3, PV-I6)")
+
+
+def crd39():
+    """154.3: not known (not read yet, a cut answer, another form): no row, the PAY line's figures stand; a later level
+    and an amount under a thousandth are left out alone; nothing of a record in the log"""
+    one = pens_six()[:1]
+    e, c, ok_up = node_two(w=True, x=True, withheld=4000999, hold="held", sendable=0, pens=one)
+    try:
+        there(c)
+        first = read(c, lambda x: len(x.get("penalties") or []) == 1, 20)
+        out = []
+        for name, raw in (("not read yet", "err pay penalties: not read yet\n"), ("a cut answer", "PEN device=- level=3 state=held withheld=0 until=%d applied=1 changed=1\n" % (SOON + DAY)),
+                          ("another form", "SEND id=1\nok\n")):
+            n0 = pens_asked(e)
+            pay_script(e, pens_raw=raw, pens_count=1, say_once="penalty")
+            wait_for(lambda: pens_asked(e) > n0, 30)
+            r = read(c, lambda x: x.get("penalties") == [], 10)
+            out.append((name, r.get("penalties") == [] and r.get("withheld") == 4000 and r.get("hold") == "held"))
+            e.pay.pop("pens_raw", None)
+            pay_script(e, pens=one, say_once="penalty")
+            read(c, lambda x: len(x.get("penalties") or []) == 1, 30)
+        mixed = [{"device": "-", "level": 5, "state": "held", "withheld": 0, "until": SOON + DAY, "applied": 1, "changed": 3},
+                 {"device": "-", "level": 4, "state": "held", "withheld": 999, "until": SOON + DAY, "applied": 1, "changed": 2},
+                 {"device": "-", "level": 3, "state": "held", "withheld": 0, "until": SOON + 4 * DAY, "applied": 1, "changed": 1}]
+        pay_script(e, pens=mixed, say_once="penalty")
+        r3 = read(c, lambda x: [p.get("kind") for p in (x.get("penalties") or [])] == ["out"], 30)
+        alone = [p.get("kind") for p in (r3.get("penalties") or [])] == ["out"] and (r3.get("penalties") or [{}])[0].get("until") == SOON + 4 * DAY
+        log = e.log()
+        quiet = NEWK[:16] not in log and str(SOON + 7 * DAY) not in log and "4000999" not in log
+        said = "were not read in this reading" in log and "left out: no amount" in log
+        ok = ok_up and len(first.get("penalties") or []) == 1 and all(x[1] for x in out) and alone and quiet and said
+        report("CRD39", ok, "; ".join(f"{n}: {'no row, the sum still said' if g else 'NOT'}" for n, g in out) + f"; a later level and an amount under a thousandth left out, the third row alone {alone}; "
+               f"the log says both and names no computer, day or amount {said and quiet} (154.3, 154.7, PV-I1, PV-I4)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd40():
+    """154.6: the event `penalty` brings the rows and tells the pages; `tickets` and `work` ask nothing"""
+    e, c, ok_up = node_two(w=True, x=True, pens=[])
+    try:
+        there(c)
+        r0 = read(c, lambda x: x.get("confirmed") is not None, 20)
+        c.call("credits.watch")
+        c.call("device.list")
+        n_dev = len([m for m in c.events if m.get("ev") == "device.list"])
+        pay_script(e, pens=pens_six()[:1], withheld=4000999, hold="held", sendable=0, say_once="penalty")
+        ev = c.wait_event(lambda m: m.get("ev") == "credits", 30)
+        r1 = read(c, lambda x: len(x.get("penalties") or []) == 1, 10)
+        told = wait_for(lambda: any((d.get("check") == "held") for m in c.events[n_dev:] if m.get("ev") == "device.list" for d in (m.get("d") or {}).get("devices", [])), 10)
+        pay_script(e, pens=[], withheld=0, hold="none", sendable=47321999, say_once="penalty")
+        r2 = read(c, lambda x: x.get("penalties") == [] and x.get("hold") == "none", 30)
+        wait_for(lambda: False, 1.0)
+        quiet_out = []
+        for word in ("tickets", "work"):
+            n0 = len(pay_lines(e))
+            c.events.clear()
+            pay_script(e, say_once=word)
+            wait_for(lambda: False, 3.0)
+            after = pay_lines(e)[n0:]
+            quiet_out.append((word, all(x in ("dir pay status", "dir pay sends", "dir pay confirming") for x in after) and not any(m.get("ev") == "credits" for m in c.events), sorted(set(after))))
+        ok = (ok_up and r0.get("penalties") == [] and bool(ev) and len(r1.get("penalties") or []) == 1 and r1.get("hold") == "held" and bool(told)
+              and r2.get("penalties") == [] and all(x[1] for x in quiet_out))
+        report("CRD40", ok, f"no record: no row {r0.get('penalties')}; the event penalty: the credits event {bool(ev)}, one row {len(r1.get('penalties') or [])}, My computers told of the check {bool(told)}; "
+               f"the record gone: no row {r2.get('penalties')}; " + "; ".join(f"the event {w}: nothing more asked and no page told {g} ({a})" for w, g, a in quiet_out) + " (154.4, 154.6)")
+        c.close()
+    finally:
+        e.close()
+
+
+def look_history():
+    return [{"kind": "lab", "time": D0 - 9 * DAY, "amount": 60000000},
+            {"kind": "held", "time": D0 - 5 * DAY, "amount": 5000000, "pen": PEN_ID, "device": NEWK, "level": 4, "until": D0 + 5 * DAY},
+            {"kind": "given-back", "time": D0 - 4 * DAY, "amount": 2000000, "pen": PEN_ID, "device": "-", "level": 4, "until": D0 + 5 * DAY},
+            {"kind": "split", "time": D0 - 3 * DAY, "amount": 4000999, "pen": PEN_ID, "device": NEWK, "level": 4, "until": D0 + 5 * DAY},
+            {"kind": "share", "time": D0 - 2 * DAY, "amount": 3000, "pen": PEN_ID, "share": "finders"},
+            {"kind": "share", "time": D0 - DAY, "amount": 999, "pen": PEN_ID, "share": "honest"}]
+
+
+def crd41():
+    """154.5: the history's four kinds as rows of their own; nothing else of an entry's line in an answer or the log;
+    v9.8w's numbers 6 to 9 stay skipped"""
+    e, c, ok_up = node_home(w=True, x=True, history=look_history())
+    try:
+        there(c)
+        h = page(c, 20)
+        items = (h.get("r") or {}).get("items") or []
+        got = [(x.get("kind"), x.get("credits"), x.get("t")) for x in items]
+        want = [("part", 3, D0 - 2 * DAY), ("gone", 4000, D0 - 3 * DAY), ("back", 2000, D0 - 4 * DAY), ("aside", 5000, D0 - 5 * DAY), ("test", 60000, D0 - 9 * DAY)]
+        bare = all(set(x) <= {"t", "kind", "credits", "state"} for x in items)
+        text = json.dumps(h) + e.log()
+        quiet = PEN_ID not in text and NEWK not in text and "finders" not in text and str(D0 + 5 * DAY) not in text
+        ok1 = ok_up and got == want and bare and quiet
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up2 = node_home(w=True, history=look_history())
+    try:
+        there(c)
+        h2 = page(c, 20)
+        kinds2 = [x.get("kind") for x in (h2.get("r") or {}).get("items") or []]
+        ok2 = ok_up2 and kinds2 == ["test"]
+        c.close()
+    finally:
+        e.close()
+    report("CRD41", ok1 and ok2, f"v9.8x: {got} (expected {want}; the share under a thousandth has no row); a row holds its time, kind, amount and state alone {bare}; "
+           f"no record's id, computer, share or day in the answer or the log {quiet}; v9.8w's numbers: {kinds2} (154.5, PV-I7)")
+
+
+TESTS.update({"CRD38": crd38, "CRD39": crd39, "CRD40": crd40, "CRD41": crd41})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -171,6 +171,7 @@ static J devs_obj() {
             o.set("state", devs_state(*d)); o.set("home", d->home); o.set("since", d->since > 0 ? J(d->since) : J());
             if (d->revoked > 0) o.set("told", d->gone);
             if (d->revoked <= 0 && cr_pen_held(d->key.substr(0, 16))) o.set("check", "held");   // section 148.3 (P146): no amount here
+            if (d->revoked <= 0) { const double ou = cr_pen_out_until(d->key.substr(0, 16), d->self); if (ou > 0) o.set("out_until", ou); }   // section 154.4 (P148): kept out until a day; the page says dv.out (155.2)
             if (!d->self && d->revoked <= 0 && !d->up && d->seen >= 0) o.set("seen", d->seen);   // seconds since it was last seen, while the node remembers
             if (!d->self && d->revoked <= 0) {
                 // P144 (135.4): the node's own word first (mt-node v9.8t: `rec=` of that computer's line against `rec=` of

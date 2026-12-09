@@ -307,5 +307,52 @@ def mw93():
 
 TESTS = {"MW93": mw93, "MW26": mw26, "MW27": mw27, "MW28": mw28, "MW29": mw29, "MW30": mw30, "MW31": mw31, "MW32": mw32}
 
+# ---- section 155.2 (round P148). Written, not run; it needs dn-engine-p148.exe (DN_ENGINE)
+def mw97():
+    """155.2: a computer kept out until a day: its own line with the day on the named row, in both languages; a check
+    with no such day keeps the older line; never both on one row"""
+    soon = int(time.time()) // 86400 * 86400
+    day = soon // 86400
+    pay = {"w": True, "x": True, "home": 1, "registered": 1, "address": "-", "credits": 5000000, "sendable": 0, "withheld": 1000000, "hold": "held", "epoch": 3,
+           "proven_ago": 60, "asked_ago": 90, "path": "direct", "kept_out": day + 3,
+           "pens": [{"device": MAC, "level": 3, "state": "held", "withheld": 0, "until": soon + 5 * 86400, "applied": day - 1, "changed": day - 1},
+                    {"device": LAP, "level": 4, "state": "held", "withheld": 1000000, "until": soon + 6 * 86400, "applied": day - 2, "changed": day - 2}]}
+    lines = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=2, since=1765000100),
+             dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=2, since=1765000050), dev(NEWK, "Fourth", "Windows 11", up_=1, seen=2, since=1765000060)]
+
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=lines)
+        TD.pay_file(e, **pay)
+    w = Win("home", pre=pre)
+    try:
+        p = w.p
+        p.evaluate("DNMain.go('computers')")
+        rows(w, 4)
+        waitj(p, "document.querySelectorAll('#dv-list .dv-chk').length === 3", 30000)
+        get = "() => Object.fromEntries([...document.querySelectorAll('#dv-list .dv-row')].map(r => [(r.querySelector('.dv-who b') || {}).textContent || '', [...r.querySelectorAll('.dv-chk')].map(x => x.textContent)]))"
+
+        def dday(t, ar=False):
+            return p.evaluate(f"new Intl.DateTimeFormat({'ar-EG-u-nu-latn' if ar else 'en-GB'!r}, {{ day: 'numeric', month: 'long', year: 'numeric' }}).format(new Date({t} * 1000))")
+
+        def want(ar):
+            return {"This PC": [w.w("dv.out", ar).replace("{day}", dday((day + 3) * 86400, ar))], MAC_NAME: [w.w("dv.out", ar).replace("{day}", dday(soon + 5 * 86400, ar))],
+                    LAP_NAME: [w.w("dv.chk", ar)], "Fourth": []}
+        a = p.evaluate(get)
+        en = a == want(False)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#dv-list .dv-chk').length === 3", 8000)
+        b = p.evaluate(get)
+        ar = b == want(True)
+        report("MW97", w.node_ok and en and ar, f"this computer: {a.get('This PC')}; another kept out by its own record: {a.get(MAC_NAME)}; an amount set aside: {a.get(LAP_NAME)}; "
+               f"a computer with no record: {a.get('Fourth')}; one line a row at most {all(len(v) <= 1 for v in a.values())}; in Arabic {ar} (155.2, PV-I8)")
+    finally:
+        w.close()
+
+
+TESTS.update({"MW97": mw97})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

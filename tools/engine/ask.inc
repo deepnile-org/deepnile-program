@@ -379,6 +379,7 @@ static bool head_values(Child& c, std::map<string, string>& v, string& why) {
     v["head_ngl"] = keep ? "0" : ""; v["cpu_only"] = keep ? "1" : "";
     v["local_cards"] = local_cards_value();   // section 81.1: the local cards it reads (decision 260)
     v["exam_share"] = exam_share_value();     // section 81.2: the release's exam share, "0" without it
+    v["proven_file"] = v["data"] + "/D/proven-head.txt";   // section 157 (P148): the head's own file of the keys whose proofs it checked; never the node's own D/proven
     return true;
 }
 static void head_put(AskHead& h, const J& op) { if (h.c && h.c->in) h.c->in->put(dn::dump(op) + "\n"); }

@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.103";
-static const char* ROUND = "P147";
+static const char* VERSION = "0.1.104";
+static const char* ROUND = "P148";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1502,10 +1502,12 @@ static uint64_t now_ms() { return (uint64_t)(unix_now() * 1000.0); }
 #include "models.inc"   // models: the catalogue, the fetch, the parts held (section 46)
 #include "plan.inc"     // the planner for one computer (section 48)
 static bool g_devs_want = false;                        // section 132 (P134): the node's list asked again (devices.inc)
+static std::atomic<int> g_store_port{0};                // section 156.2 (P148): the store's door's port while it is open, 0 closed: no member's door is drawn on it
 static bool g_node_open_given = false;                  // section 132.1: the {open} the running node was started with
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
 static bool cr_pen_held(const string& id);              // credits.inc (section 148.3, P146): a check is open for that computer
+static double cr_pen_out_until(const string& id, bool self);   // credits.inc (section 154.4, P148): the day until which that computer is kept out, 0 none
 static bool crn_removed_now();                          // credits.inc (section 151, P147): the node's PAY line says this computer was removed by its owner
 static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
 static void devs_replaced_set(bool on, const char* by);   // devices.inc: the node says this owner key was replaced by a recovery (144.3, P145)
@@ -2630,27 +2632,126 @@ static bool g_serve_said = false;
 static bool serve_wanted(bool agreed, bool on, const string& roles, bool stop_now, bool metered) {
     return agreed && on && !stop_now && !metered && ("," + roles + ",").find(",block,") != string::npos;
 }
+// ---- section 156 (P148): the store's door told to this computer's own node (link-spec 15a's `store-port N|-`, mt-node
+// v9.8x). The node's place is copied under the engine's lock (serve_look); every talk with it is outside the lock
+struct StoreNode { bool up = false; string host, tok; int port = 0; unsigned long run = 0; std::vector<int> avoid; };
+static std::mutex g_store_mu;
+static StoreNode g_store_node;                 // under g_store_mu
+static std::future<string> g_store_ask;        // a `store-port N` on its way (serve_act's thread alone, as all below)
+static int g_store_asked = 0;                  // the port that ask carries
+static unsigned long g_store_asked_run = 0;    // ... and the node's run it was sent to
+static int g_store_told = 0;                   // the port the node admitted by its last `ok N`, 0 none
+static uint64_t g_store_told_at = 0, g_store_next = 0;
+static unsigned long g_store_run = 0;          // the node's run g_store_told is of
+static unsigned long g_store_old_run = 0;      // a node's run that does not know the line: not asked again (156.2)
+static bool g_store_adm_said = false, g_store_err_said = false;
+static int g_store_refused = 0;                // ports the node refused since the last admitted one
+static std::vector<int> g_store_bad;           // ... and which: not drawn again in this run
+// 156.2, pure: the node's answer to `store-port`. 0: admitted (`ok N`); 1: closed (`ok -`); 2: a node that does not know
+// the line (`?`, or any line that is neither ok nor err); 3: this port is another's (a member's door, the node's control
+// or status port): another port is wanted; 4: another refusal; 5: no answer
+static int store_answer(string got) {
+    size_t e = got.find_first_of("\r\n"); if (e != string::npos) got.resize(e);
+    while (!got.empty() && got.back() == ' ') got.pop_back();
+    if (got.empty()) return 5;
+    if (got == "ok -") return 1;
+    if (got == "ok" || got.rfind("ok ", 0) == 0) return 0;
+    if (got.rfind("err", 0) != 0) return 2;
+    if (got.rfind("err port ", 0) == 0 && (got.find("one of the open ports") != string::npos || got.find("own control port") != string::npos || got.find("own status port") != string::npos)) return 3;
+    return 4;
+}
+// 156.1, pure: whether `store-port <door>` is sent now. door: the open door's port, 0 closed. told: the port the node
+// admitted, told_at when; next: no line before it (a lost answer's 5 s, a refusal's minute); again_ms: the repeat (60 s)
+static bool store_tell_now(bool node_up, bool node_old, int door, int told, uint64_t now, uint64_t told_at, uint64_t next, uint64_t again_ms) {
+    if (!node_up || node_old || door <= 0 || now < next) return false;
+    return told != door || now - told_at >= again_ms;
+}
 static void serve_look() {   // g_mu held
     J sh = share_obj();
     g_serve_want = !g_stop.load() && serve_wanted(legal_agreed(), sh.flag("on", true), sh.str("roles", "block,relay,verifier"), g_offer_stop_now, sh.flag("metered"));
     double up = sh.num("up_kbit", 0);
     g_serve_kbit = up > 0 && up < 1e9 ? (uint64_t)up : 0;
+    // section 156: where this computer's node is, and the ports the store's door must not take (a member's kept door, the node's control port)
+    StoreNode sn;
+    if (Child* n = node_child()) if (n->st == CS::UP && n->proc.running() && n->check_port > 0 && !n->ctl_token.empty()) { sn.up = true; sn.host = n->check_host; sn.tok = n->ctl_token; sn.port = n->check_port; sn.run = n->proc.pid(); }
+    for (auto& kv : g_member_ports) sn.avoid.push_back(kv.second);
+    if (g_node_ctl) sn.avoid.push_back(g_node_ctl);
+    std::lock_guard<std::mutex> g2(g_store_mu);
+    g_store_node = std::move(sn);
 }
 static void serve_act() {    // outside g_mu
     g_serve.limit(g_serve_kbit.load());
     const bool want = g_serve_want.load();
+    StoreNode sn;
+    { std::lock_guard<std::mutex> g2(g_store_mu); sn = g_store_node; }
+    if (!sn.up || sn.run != g_store_run) { g_store_run = sn.up ? sn.run : 0; g_store_told = 0; g_store_next = 0; g_store_err_said = false; }   // 156.1: a node that started again knows no door
+    // the answer of a line sent (156.2)
+    if (g_store_ask.valid() && g_store_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const int a = store_answer(g_store_ask.get());
+        const bool same = sn.up && sn.run == g_store_asked_run && g_serve.open() && g_serve.port() == g_store_asked;
+        if (!same) { /* the node or the door changed meanwhile: the next line says what is true now */ }
+        else if (a == 0) {
+            g_store_told = g_store_asked; g_store_told_at = mono_ms(); g_store_refused = 0; g_store_err_said = false;
+            if (!g_store_adm_said) { g_store_adm_said = true; LOG.line("SERVE", "this computer's node admitted the store's door (section 156)"); }
+        } else if (a == 2) {
+            g_store_old_run = sn.run;
+            LOG.line("SERVE", "this computer's node does not know the store's door (an older node): not admitted, the door serves this computer alone (156.2)");
+        } else if (a == 3) {
+            g_store_bad.push_back(g_store_asked);
+            if (++g_store_refused < 3) {   // another port: the door closed and opened again below
+                g_serve.stop(); g_store_port = 0; g_store_told = 0;
+                LOG.line("SERVE", "the node keeps that port for something else: the store's door moves to another port (156.2)");
+            } else {
+                g_store_refused = 0; g_store_next = mono_ms() + scaled(60);
+                LOG.line("SERVE", "the node refused three ports for the store's door: not admitted; asked again in a minute (156.2)");
+            }
+        } else if (a == 4) {
+            g_store_next = mono_ms() + scaled(60);
+            if (!g_store_err_said) { g_store_err_said = true; LOG.line("SERVE", "the node refused the store's door: not admitted; asked again each minute (156.2)"); }
+        } else g_store_next = mono_ms() + scaled(5);   // no answer
+    }
     if (want && !g_serve.open()) {
         if (mono_ms() < g_serve_retry) return;
-        if (g_serve.start(dnos::join(P.data, DN_T("store")), 0)) { g_serve_said = false; LOG.line("SERVE", "the store's door is open on this computer alone (section 147)" + (g_test ? " (test: port " + std::to_string(g_serve.port()) + ")" : string())); }   // SV-I5: no hash; the port in a test's log alone
+        bool ok = false;
+        for (int i = 0; i < 8 && !ok; i++) {   // 156.2: never a port kept for a member's door, the node's control port, or one the node refused
+            if (!g_serve.start(dnos::join(P.data, DN_T("store")), 0)) break;
+            const int p = g_serve.port();
+            ok = std::find(sn.avoid.begin(), sn.avoid.end(), p) == sn.avoid.end() && std::find(g_store_bad.begin(), g_store_bad.end(), p) == g_store_bad.end();
+            if (!ok) g_serve.stop();
+        }
+        if (ok) { g_store_port = g_serve.port(); g_store_adm_said = false; g_store_told = 0; g_serve_said = false; LOG.line("SERVE", "the store's door is open on this computer alone (section 147)" + (g_test ? " (test: port " + std::to_string(g_serve.port()) + ")" : string())); }   // SV-I5, SV-I7: no hash; the port in a test's log alone
         else {
             g_serve_retry = mono_ms() + scaled(60);
             if (!g_serve_said) LOG.line("SERVE", "the store's door could not be opened; tried again each minute");
             g_serve_said = true;
         }
     } else if (!want && g_serve.open()) {
-        g_serve.stop();
+        // SV-I6: the node is told `-` before the door closes, after any line still on its way (so `-` is the last word)
+        if (g_store_ask.valid()) { g_store_ask.wait(); g_store_ask.get(); }
+        if (sn.up && sn.run != g_store_old_run) { string got; dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\nstore-port -\n", got, 1000); }
+        g_store_told = 0;
+        g_serve.stop(); g_store_port = 0;
         LOG.line("SERVE", "the store's door is closed (sharing off, no block role, a stop, or a metered line: 147.2)");
     }
+    // 156.1: the door said to the node: at its opening, every 60 s after, and at once to a node that started again
+    if (g_serve.open() && !g_store_ask.valid() && store_tell_now(sn.up, sn.up && sn.run == g_store_old_run, g_serve.port(), g_store_told, mono_ms(), g_store_told_at, g_store_next, scaled(60))) {
+        g_store_asked = g_serve.port(); g_store_asked_run = sn.run;
+        const string host = sn.host, tok = sn.tok, line = "store-port " + std::to_string(g_store_asked);
+        const int port = sn.port;
+        g_store_ask = std::async(std::launch::async, [host, port, tok, line] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\n" + line + "\n", got, 2000); return got; });
+    }
+}
+static const char* store_tell_selftest_fail() {
+    if (store_answer("ok 50123\n") != 0 || store_answer("ok -\n") != 1 || store_answer("?\n") != 2 || store_answer("bad: what\n") != 2 || store_answer("") != 5 || store_answer("\n") != 5) return "admitted, closed, an older node, no answer";
+    if (store_answer("err port 50123 is one of the open ports (a member's door)\n") != 3 || store_answer("err port 50123 is this node's own control port\r\n") != 3 || store_answer("err port 50123 is this node's own status port\n") != 3) return "the three refusals that ask for another port";
+    if (store_answer("err store-port takes one port (1 to 65535) or - for none\n") != 4 || store_answer("err a port is a number from 1 to 65535\n") != 4 || store_answer("err port of a later node\n") != 4) return "another refusal";
+    const uint64_t m = 60000;
+    if (!store_tell_now(true, false, 50123, 0, 1000, 0, 0, m)) return "a new door is told at once";
+    if (store_tell_now(true, false, 50123, 50123, 30000, 1000, 0, m) || !store_tell_now(true, false, 50123, 50123, 61000, 1000, 0, m)) return "the same door again after 60 s, not before";
+    if (!store_tell_now(true, false, 50124, 50123, 2000, 1000, 0, m)) return "another port is told at once";
+    if (store_tell_now(true, false, 0, 50123, 99000, 1000, 0, m) || store_tell_now(false, false, 50123, 0, 1000, 0, 0, m) || store_tell_now(true, true, 50123, 0, 1000, 0, 0, m)) return "nothing told of a closed door, to a node that is down, or to one that does not know the line";
+    if (store_tell_now(true, false, 50123, 0, 4000, 0, 5000, m) || !store_tell_now(true, false, 50123, 0, 5000, 0, 5000, m)) return "a lost answer's wait";
+    return nullptr;
 }
 static const char* serve_wanted_selftest_fail() {
     if (!serve_wanted(true, true, "block,relay,verifier", false, false) || !serve_wanted(true, true, "block", false, false)) return "open while the owner shares parts";
@@ -2696,6 +2797,12 @@ static int selftest() {
             check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
             const char* pw = cr_pen_selftest_fail();
             check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
+        {   // sections 154 and 156 (P148): the forms of mt-node v9.8x
+            const char* x8 = crn_p148_selftest_fail();
+            check(!x8, x8 ? (string("154: the node's records of a second look: ") + x8).c_str() : "154: a PAY line of v9.8w and v9.8x told by its fields; kept-out and penalties; PEN lines into rows (a computer's id or none, the kind, the amount down, the day it ended, the newest change first, 16 at most), a later level and an amount under a thousandth left out, a cut answer or another form not known; the history's four kinds by word with their tails dropped; a computer kept out until a day");
+            const char* s8 = store_tell_selftest_fail();
+            check(!s8, s8 ? (string("156: the store's door told to the node: ") + s8).c_str() : "156: the node's answers read (admitted, closed, an older node, a port that is another's, another refusal, no answer); a new door told at once, the same door again after 60 s, nothing told of a closed door or to a node that does not know the line");
         }
         {   // sections 149 to 152 (P147): the forms of mt-node v9.8v and v9.8w
             const char* w7 = crn_p147_selftest_fail();

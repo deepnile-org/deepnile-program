@@ -1878,5 +1878,29 @@ TESTS = {"AS1": as1, "AS2": as2, "AS3": as3, "AS4": as4, "AS5": as5, "RP10": rp1
          "AS43": as43, "AS44": as44, "AS45": as45, "AS46": as46, "AS47": as47, "AS48": as48, "AS49": as49, "AS50": as50, "AS51": as51, "AS52": as52,
          "AS60": as60, "AS61": as61, "AS62": as62, "AS63": as63, "AS64": as64}
 
+# ---- section 157 (round P148). Written, not run; it needs dn-engine-p148.exe (DN_ENGINE)
+def as65():
+    """157: head-serve's start carries MT_BLOCK_PROVEN_FILE: its own file in the data folder, not the node's D/proven;
+    nothing of earning, of A9 or of the member's ages file"""
+    e, c, conv = setup()
+    try:
+        ok_ready = ready(c, conv)
+        r, sub = send(c, conv, MARK)
+        collect(c, sub)
+        hs = heads(e)
+        env = {k.upper(): v for k, v in (hs[0]["env"] if hs else {}).items()}
+        pf = env.get("MT_BLOCK_PROVEN_FILE", "")
+        want = os.path.join(e.data, "D", "proven-head.txt")
+        own = bool(pf) and os.path.normcase(os.path.normpath(pf)) == os.path.normcase(os.path.normpath(want))
+        none = sorted(k for k in env if k.startswith(("MT_BLOCK_ECONOMY", "MT_BLOCK_NEWCOMERS", "MT_BLOCK_KEY_AGES")))
+        report("AS65", bool(ok_ready) and r.get("ok") and own and not none,
+               f"MT_BLOCK_PROVEN_FILE is the head's own file in the data folder {own}; names of earning, of A9 or of a member in its start: {none or 'none'} (157)")
+    finally:
+        c.close(); e.close()
+
+
+TESTS.update({"AS65": as65})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

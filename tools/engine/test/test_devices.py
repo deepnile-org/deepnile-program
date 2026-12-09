@@ -634,5 +634,49 @@ def dv19():
 
 TESTS = {"DV18": dv18, "DV19": dv19, "DV15": dv15, "DV16": dv16, "DV17": dv17, "DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
 
+# ---- section 154.4 (round P148). Written, not run; it needs dn-engine-p148.exe (DN_ENGINE)
+def dv20():
+    """154.4: `check` and `out_until` by the node's rows; this computer's by the PAY line's kept-out; gone, and the list
+    told, when the records end"""
+    import time
+    soon = int(time.time()) // 86400 * 86400
+    day = soon // 86400
+    base = {"w": True, "x": True, "home": 1, "registered": 1, "address": "-", "credits": 5000000, "sendable": 0, "withheld": 1000000, "hold": "held", "epoch": 3,
+            "proven_ago": 60, "asked_ago": 90, "path": "direct"}
+    pens = [{"device": MAC, "level": 3, "state": "held", "withheld": 0, "until": soon + 5 * 86400, "applied": day - 1, "changed": day - 1},
+            {"device": LAP, "level": 4, "state": "held", "withheld": 1000000, "until": soon + 6 * 86400, "applied": day - 2, "changed": day - 2},
+            {"device": MAC, "level": 3, "state": "released", "withheld": 0, "until": soon + 9 * 86400, "applied": day - 9, "changed": day - 3}]
+    lines = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=2, since=1765000100),
+             dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=2, since=1765000050)]
+
+    def pre(e):
+        home_keys(e)
+        script(e, lines=lines)
+        pay_file(e, **dict(base, pens=pens, kept_out=day + 3))
+    e, c, ok_up = up(True, pre)
+    try:
+        known(c, 3)
+        wait_for(lambda: c.call("credits.get").get("ok"), 10)
+        got = wait_for(lambda: (lambda by: by if by.get(MAC_NAME, {}).get("out_until") else None)({d.get("name"): d for d in lst(c).get("devices", [])}), 30) or {}
+        me, mac, lap = got.get("This PC", {}), got.get(MAC_NAME, {}), got.get(LAP_NAME, {})
+        ok1 = (me.get("out_until") == (day + 3) * 86400 and "check" not in me and mac.get("out_until") == soon + 5 * 86400 and mac.get("check") == "held"
+               and lap.get("check") == "held" and "out_until" not in lap)
+        first = len(c.events)
+        pay_file(e, **dict(base, withheld=0, hold="none", sendable=5000000, pens=[], kept_out=0, say_once="penalty"))
+        told = wait_for(lambda: next((m["d"] for m in c.events[first:] if m.get("ev") == "device.list" and not any("check" in d or "out_until" in d for d in m["d"].get("devices", []))), None)
+                        or c.wait_event(lambda x: False, 0.1), 45)
+        after = lst(c).get("devices", [])
+        ok2 = bool(told) and not any("check" in d or "out_until" in d for d in after)
+        report("DV20", ok_up and ok1 and ok2,
+               f"this computer by kept-out: out_until {me.get('out_until')}, no check {'check' not in me}; a computer kept out by its row: {mac.get('out_until')} with check {mac.get('check')}; "
+               f"an amount set aside: check {lap.get('check')}, no out_until {'out_until' not in lap}; the records gone: the list told {bool(told)}, no row carries either {ok2} (154.4, PV-I8)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS.update({"DV20": dv20})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

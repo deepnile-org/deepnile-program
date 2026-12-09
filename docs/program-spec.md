@@ -15008,7 +15008,8 @@ The door is reachable on this computer alone. For a far computer to fetch from a
    (link-spec 15: at most 16, today the members' doors). The engine does NOT add the serve door to that list in
    this round: the list's 16 are the members', and a door nobody can find gains nothing. Needed: either the door
    as one more entry of `open-ports` (the engine's side is one line, `members_open_ports`), or a line of its own,
-   `store-port N|-`, so that it never takes a member's place.
+   `store-port N|-`, so that it never takes a member's place. *(Round P148: the node of v9.8x has the line
+   `store-port`, link-spec 15a, and the engine sends it: section 156. Parts 2 and 3 below are still not built.)*
 2. **The fetching computer must learn who holds a file and at which door.** `dial <card> <port>` takes the port
    from the dialer (the member's door is its card's field 18). There is no field for a store door and no record
    "this computer holds this file". Needed: a field of the member's card for the store door (the holder of layers
@@ -15101,7 +15102,9 @@ Under it, in each case, two lines (ids `cr-pen-self`, `cr-pen-do`):
  "until": 1766000000}                   unix seconds: the day the check ends
 ```
 
-A row of any other form is left out. Against the node the list is always empty (it has no line for it). The
+A row of any other form is left out. Against the node the list is always empty (it has no line for it). *(Round
+P148: a node of v9.8x has the line, and the rows are read from it: section 154. A row that is not `held` may carry
+`ended`, the day it ended: 155.1.)* The
 stand-in file (`--test --credits-source`) gives the rows as `penalties`, and `withheld`, so the page's code has a
 test. **The three states are 9.11's, whose names read backwards in plain speech, so the words do not use them:**
 RETURNED means the amount went to the network's pool; RELEASED means it came back to the owner.
@@ -15158,6 +15161,8 @@ ok
 - The event `pay` with `what` `balance` already says when to ask again.
 - Then the engine reads the lines into 148.3's rows (the reader is not written before the line's form is fixed),
   and the history may gain 9.11's rows. The stand-in's rows are then replaced by the node's.
+- *(Round P148: mt-node v9.8x answers `dir pay penalties` in this form, with `kept-out=` beside `penalties=` on the
+  PAY line; the reader is section 154, the history's rows 154.5.)*
 
 ### 148.6 Tests (code written, not run)
 - The engine's selftest line 148: `withheld` and `hold` from PAY lines into what `credits.get` says; a row's
@@ -15174,7 +15179,7 @@ ok
   148.1's words, in either language; WD2 holds (the same names in both languages).
 - **Named:** My computers' row reads the stand-in at each `device.list`; the list's watchers are told of a row's
   `check` at the list's next change, not at the moment a check opens or ends (with a real source the node's `pay`
-  event would be the moment: 148.5).
+  event would be the moment: 148.5). *(Round P148: against the node it is: 154.4.)*
 - Owed with the ledger and the node: economy-protocol-spec EP1 to EP4 seen in the program.
 
 ## 149. The node's forms of rounds 965 and 969 in the program (mt-node v9.8v and v9.8w; round P147; engine 0.1.103; written 9 Dec 2026 before its code)
@@ -15236,7 +15241,8 @@ credit is left out of the list; its amount is still inside `confirming_total`.
   `channel`, `ticket`, `wu`, `tier`, `m`, `after`. None is kept in the engine's memory, so none can reach a page, a
   log or a report (CRD-I3, CRD-I21).
 - **A kind the engine does not know** (the numbers 5 to 9, or a later word) is skipped and counted once in the log,
-  as before. Kinds 6 to 9 get their words with `dir pay penalties`, which no node answers yet (153.2).
+  as before. Kinds 6 to 9 get their words with `dir pay penalties`, which no node answers yet (153.2). *(Round
+  P148: v9.8x says them by words and they have rows: 154.5.)*
 - **Three new refusals:**
 
 | the node's line | what the engine does |
@@ -15325,7 +15331,7 @@ thousandths (CRD-I3; P-I31): a row is a day's total, its time the day's start, a
 | earned, under it (`cr.h.earnedfor`) | For work your computers did for other people that day. | مقابل عمل قامت به أجهزتك لغيرك في ذلك اليوم. |
 | spent, the title (`cr.h.spent`, unchanged) | Spent on your questions | صُرف على أسئلتك |
 | spent, under it (`cr.h.spentfor`) | For questions you asked on the public network that day. | مقابل أسئلة طرحتها على الشبكة العامة في ذلك اليوم. |
-| an earned day still being confirmed (`cr.h.ing`, unchanged) | Being confirmed. Can be sent from {day}. | قيد التأكيد. يمكن إرساله ابتداءً من {day}. |
+| an earned day still being confirmed (`cr.h.ing`; its words since round P148: 158.1) | Being confirmed. Can be sent from {day} at the earliest. | قيد التأكيد. يمكن إرساله ابتداءً من {day} على أقرب تقدير. |
 
 - **Why "your computers" and not "this computer":** the ledger's entry belongs to the owner and does not say which
   of his computers did the work. The row says what is known.
@@ -15395,7 +15401,7 @@ card says, in this order:
   the last date; each earned day's own date is on its row of the history (150.1).
 - **Named:** "can be sent from {day}" are the place's words since P140. With confirmation by exams the day is the
   earliest day, not a promise. Whether the words should say "at the earliest" is the owner's to decide; they are
-  not changed here.
+  not changed here. *(Round P148: decided, they say it: 158.1. The table above quotes the older words.)*
 - A date is shown in the person's own time zone; the ledger's day begins at midnight UTC.
 
 ### 150.4 Where the history ends
@@ -15505,7 +15511,7 @@ not run.
 ### 153.2 `dir pay penalties`: no reader
 148.5 named the line the owner's view of a check needs. No node answers it (directory-spec 3b.9: "NOT built"), so
 its reader is **not written**: 148.3's rows stay behind the stand-in source, and the history's kinds 6 to 9 are
-skipped as unknown kinds (149.4).
+skipped as unknown kinds (149.4). *(Round P148: mt-node v9.8x answers the line; the reader is section 154.)*
 
 ### 153.3 The profile gains no economy variable
 `MT_BLOCK_ECONOMY` and `MT_BLOCK_ECONOMY_DIR` (the block layer's rounds 968 and 970) are **not** in the release
@@ -15513,3 +15519,357 @@ profile and no placeholder exists for them: the economy is off until the owner t
 the program therefore counts no work and asks for no ticket, and a node of the program has no path to the ledger
 unless its own profile line gives one (138.11's "no source"). Adding them is one decision, the owner's, with the
 ledger's rules behind it; nothing in the engine waits for it.
+
+## 154. The node's forms of round 971 in the program: the reader of `dir pay penalties` (mt-node v9.8x; round P148; engine 0.1.104; directory-spec 3b.13 "The penalties' view"; written 9 Dec 2026 before its code)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+Section 148.5 named the line the owner's view of a check needs; mt-node v9.8x answers it. This section is the
+reader, and what changes in 148.3's view now that its rows have a real source. The stand-in file stays, behind
+`--test --credits-source` alone, as 138.1 says of everything of Credits. What a person reads is section 155.
+
+### 154.1 How a node of v9.8x is told
+By the PAY line's own fields, as 149.1: a line that carries `penalties=` is v9.8x's. A line without it is an older
+node's: the rows are **not known**, `dir pay penalties` is never asked, and 148.2's two lines stand as before.
+
+### 154.2 The PAY line's two last words
+`kept-out=EPOCH|0 penalties=N`, after `record=` (3b.13).
+- `penalties`: how many records the owner's proven state holds (16 at most). Above 0, the engine asks `dir pay
+  penalties` in the same reading as the PAY line (154.3). At 0 there is no row, and that is known.
+- `kept-out`: for THIS computer's own key, the day's number (unix seconds / 86,400) until which a record keeps it
+  out; 0 when none does. Read for this computer's own row of My computers (154.5).
+- Either word present and not digits, or a day past the year 2100: the whole line is "no reading", as every figure
+  of the line.
+- **Named: the node says `kept-out` and does nothing by it** (directory-spec WK-I8: v9.8x refuses no work and
+  changes no choice of a member by a record). The program says what the record says (155.2).
+
+### 154.3 `dir pay penalties`
+One line a record, then `ok`:
+
+```
+PEN device=<64 hex | -> level=3|4 state=held|returned|released withheld=<millionths> until=<unix s> applied=<epoch> changed=<epoch>
+ok
+```
+
+The engine makes 148.3's rows from the lines, each field by its name:
+
+| the line says | the row |
+|---|---|
+| `device=` 64 lowercase hex | `device`: its first 16; `name`: that computer's name in My computers when the list holds it |
+| `device=-` (the node knows no computer of that record: one removed since) | `device` and `name` null: the words say "one of your computers" |
+| `level=3` / `level=4` | `kind` `out` / `amount` |
+| `state=` | as said |
+| `withheld=` | `credits`: thousandths, rounded down; 0 for `out` whatever the line says |
+| `until=` | `until` |
+| `changed=` (an epoch: a day's number) | for a row that is not `held`: `ended`, the start of that day in unix seconds (155.1) |
+| `applied=` | read for the order alone |
+
+- **The order:** the newest change first (`changed`, then `applied`), 16 at most.
+- **A row with no figure to show:** an `amount` row whose `withheld` is under a thousandth of a credit (0 too: the
+  ledger withholds only what was not yet confirmed, which can be nothing) is left out and counted once in the
+  log, with no figure. 148.2's own line then says what the PAY line says ("... Nothing is set aside.").
+- **A word of a later node** in `level` or `state`: that row alone is left out (148.3's rule: a row of another
+  form is left out).
+- **Not known** (the rows are then empty for this reading and 148.2's lines stand, PV-I1): the answer is cut; a
+  line does not begin `PEN `; a figure of a line is not digits; `err pay penalties: not read yet` (the proven state
+  counts records and the node's last answer carried none); a node's usage line.
+- The rows are this reading's or none, as the dated amounts (CRD-I23): a reading whose PAY line says `penalties=0`
+  empties them.
+
+### 154.4 What the ops say
+- `credits.get`: `penalties` holds the node's rows (148.3's shape, and `ended` on a row that is not `held`).
+  `withheld` and `hold` are the PAY line's, as before. The rows never change `hold`: against the node the hold is
+  the node's word alone.
+- `device.list`: a row's `"check": "held"` is true by a `held` row that names that computer, from the node as
+  from the stand-in. New, beside it: `"out_until": unix seconds`, only while that computer is kept out and the
+  day is ahead of the engine's clock: for this computer, the PAY line's `kept-out`; for another computer of the
+  owner, the latest `until` of its `out` rows that are `held`.
+- **The moment the pages are told (148.6's named gap, closed):** when a reading's rows differ from the last
+  reading's, the `credits` event is said and My computers' watchers get the list again.
+
+### 154.5 The history's four kinds
+A node of v9.8x says the kinds 6 to 9 by words: `held`, `given-back`, `split`, `share` (economy-protocol-spec
+18.6). The engine gives each its own kind of row; **the page's older kinds `held` and `returned` are the
+guarantee's (138.4) and are not these**:
+
+| the node's kind | the row's `kind` | what moved |
+|---|---|---|
+| `held` | `aside` | nothing: an amount was set aside, the credits are the same |
+| `given-back` | `back` | nothing: the amount set aside is the owner's again |
+| `split` | `gone` | the credits fell by the amount |
+| `share` | `part` | the credits rose by the amount |
+
+- A row an entry (they are rare), its time the entry's, its amount in thousandths rounded down; under a
+  thousandth it is skipped and counted, as every entry.
+- **Dropped at the reader, kept nowhere:** `pen`, `device`, `level`, `until` and `share` (which share it was). The
+  row names no computer: the balance card's rows do, for as long as the ledger keeps the record.
+- A node of v9.8w says these kinds as the numbers 6 to 9, with nothing the engine could check them by: they stay
+  skipped, as before.
+
+### 154.6 The events
+The `pay` event with `what` `penalty` (a record appeared, changed or left): the PAY line is read again at once,
+and the rows with it. Its `n` is not used. `what` `tickets` and `work` (the node's half of earning) ask nothing:
+the engine has no reader for them (158.2).
+
+### 154.7 Failure cases
+| case | what the engine does | what the person sees |
+|---|---|---|
+| an older node (no `penalties=`) | the rows not known; the line never asked | 148.2's lines, as before |
+| `penalties=` above 0 and the answer cut, of another form, or `not read yet` | the rows not known for this reading | 148.2's lines |
+| a PEN line of a later level or state | that row left out | the other rows; 148.2's first line above them when more is set aside than they say |
+| `device=-` | a row with no computer | "one of your computers" |
+| a `device` that is in no list the engine holds | the id, no name | "one of your computers" |
+| a record still `held` after its day (the ledger keeps it so while it cannot close it: 18.4) | the row as said | the line without a day (155.1) |
+| `kept-out` above 0 and no row read | this computer's row carries `out_until` | My computers' line (155.2); Credits says 148.2's line |
+| a removed computer (151) | nothing asked | the one card of 151 |
+| the node stops | the last rows stay with the last figures, `stale` | the rows, the figures' age |
+
+### 154.8 Invariants
+- **PV-I6** A row of a check comes from a PEN line of the same reading as the PAY line beside it, or from the
+  test's file; none is made from the PAY line's figures.
+- **PV-I7** Of a history entry of the four kinds the engine keeps its number, its time and its amount, and nothing
+  else of its line.
+- PV-I1 to PV-I5 hold. PV-I4 covers the new lines: no amount, no day and no computer's id of a check is in a log
+  line (the log says how many rows were read).
+
+### 154.9 Tests (code written, not run)
+- The engine's selftest, one new line "154: ...": a PAY line of v9.8w and of v9.8x told by its fields; `kept-out`
+  and `penalties`, a word that is not digits; PEN lines into rows (each field, `-`, the order, `ended`, 16 at
+  most); a later level left out; an amount under a thousandth left out; a cut answer, another form, `not read
+  yet` and the usage line not known; the four history kinds by word, their tails dropped; the numbers 6 to 9
+  still skipped; a computer kept out by `kept-out` and by a row.
+- `tools/engine/test/fake_node.py`: `pay.json` gains `"x": true` (the node is v9.8x; it needs `"w": true` too;
+  **without it the stand-in stays the node it was**): the PAY line ends `kept-out= penalties=`; `"pens"` (a list
+  of records: `device`, `level`, `state`, `withheld`, `until`, `applied`, `changed`), `"pens_raw"` (a whole answer
+  instead), `"kept_out"`; a history entry may be `held`, `given-back`, `split` or `share` with its tail (said as
+  6 to 9 without `"x"`); `say_once` takes `penalty`.
+- `tools/engine/test/test_credits.py`: **CRD38** (the rows from PEN lines: the six cases, `-`, a name from My
+  computers, the order, `ended`; an older node is never asked), **CRD39** (not known: `not read yet`, a cut
+  answer, another form; a later level; an amount under a thousandth; nothing of it in the log), **CRD40** (the
+  event `penalty`: the rows change and the pages are told; `tickets` and `work` ask nothing), **CRD41** (the four
+  history kinds: their rows, no tail in any answer or log; v9.8w's numbers skipped).
+- `tools/engine/test/test_devices.py`: **DV20** (`check` and `out_until` by the node's rows; this computer's by
+  `kept-out`; gone when the record ends; the list told at the change).
+
+## 155. The words of a second look, read again against the node (round P148; sections 148.1, 136.2; economy-protocol-spec 9.11, 18.4)
+
+*Built, compiled. No screen of it was seen. Every trial is owed to the end.*
+
+148.3's six lines were written before any node said a record. Read again against 136.2's rules and against what
+v9.8x says, they stand as written; four things are added, each because the node says something the lines did not
+allow for. No line accuses, none uses a word of 148.1's list, and a figure stands without "credits" after it.
+
+### 155.1 The Credits place
+- **An ended row's day is the day it ended.** The node's `until` is the record's own date, and a record can end
+  before it (the work was found right) or be read long after. The two "ended on {day}" lines (`cr.p.ar`,
+  `cr.p.or`) take the row's `ended` (the node's `changed`); a row with none (the test's file) takes `until`, as
+  before.
+- **A record still open after its day.** The ledger keeps a record open past its date while it cannot close it
+  (economy-protocol-spec 18.4). "Set aside until {day}" with a day that has passed would be false, so a `held` row
+  whose `until` is not ahead of this computer's clock says no day:
+
+| Row | English | Arabic |
+|---|---|---|
+| `amount`, `held`, its day passed (`cr.p.ahp`) | The network is looking again at work {name} did. {n} is still set aside. If the work is found right, it comes back. | تراجع الشبكة عملًا قام به {name}. ما زالت {n} موضوعة جانبًا. إن تبيّن أن العمل صحيح عادت إليك. |
+| `out`, `held`, its day passed (`cr.p.ohp`) | The network is looking again at work {name} did. Nothing is set aside. | تراجع الشبكة عملًا قام به {name}. لم يوضع شيء من رصيدك جانبًا. |
+
+- The six lines of 148.3, the two under them (`cr.p.self`, `cr.p.do`) and 148.2's two are unchanged.
+- **The history's four rows** (154.5). A row's title, and one line under it as the earned and spent rows have:
+
+| row | English | Arabic |
+|---|---|---|
+| `aside`, the title (`cr.h.aside`) | Set aside for a second look | وُضع جانبًا للمراجعة |
+| `aside`, under it (`cr.h.asidefor`) | Not taken from you: kept apart while the network looks again at work one of your computers did. | لم يُؤخذ منك: محفوظ جانبًا ريثما تراجع الشبكة عملًا قام به أحد أجهزتك. |
+| `back`, the title (`cr.h.back`) | Back after the second look | عاد بعد المراجعة |
+| `back`, under it (`cr.h.backfor`) | The work was found right, so what was set aside is yours again. | تبيّن أن العمل صحيح، فعاد إليك ما وُضع جانبًا. |
+| `gone`, the title (`cr.h.gone`) | Went to the network after the second look | ذهب إلى الشبكة بعد المراجعة |
+| `gone`, under it (`cr.h.gonefor`) | The second look ended and what was set aside did not come back. | انتهت المراجعة ولم يَعُد ما وُضع جانبًا. |
+| `part`, the title (`cr.h.part`) | A share from the network | حصة من الشبكة |
+| `part`, under it (`cr.h.partfor`) | Part of what the network kept after a second look at work. | جزء مما احتفظت به الشبكة بعد مراجعة عمل. |
+
+  - `aside` and `back` carry **no sign** before their figure: nothing moved (a transfer that was not sent is
+    shown the same way). `gone` carries a minus, `part` a plus.
+  - `part` says nothing of whose work it was: the entry does not name it and the program must not.
+  - **Named:** today a `part` entry is written only to the accounts the network's rules name for the split
+    (18.4); an ordinary owner will not see one until the network decides how those accounts pay on.
+
+### 155.2 My computers: a computer kept out until a day
+On the named computer's row, in the place of `dv.chk`, while `out_until` is given (154.4):
+
+> The network is looking again at work this computer did, and gives it no work until {day}. This runs by itself.
+> You can look at this computer meanwhile: Help has a check-up. Credits has the details.
+>
+> «تراجع الشبكة عملًا قام به هذا الجهاز، ولن تسند إليه عملًا حتى {day}. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه
+> الأثناء: في المساعدة فحص للجهاز. التفاصيل في «الرصيد».»
+
+(`dv.out`.) A line as the row's other lines: no tag, no colour of alarm, no figure. What the person can do is
+said as something he may do. The fault is named nowhere: a wrong answer is most often a fault of the computer.
+
+- **Named, a choice left to the owner:** the line says "gives it no work until {day}", which is the record's
+  rule. No node enforces it yet (154.2), and a record exists today only by the ledger's lab line. When the
+  network's side is built the words are true as they stand; until then they say more than happens. The softer
+  form would be "is set to give it no work".
+- **PV-I8** `dv.out` and `dv.chk` are shown on the owner's own computers' rows alone, on the row the record
+  names, and never both on one row.
+
+### 155.3 Tests (code written, not run)
+- `tools/app/test/test_credits_ui.py`: **MW94** (an ended row's day is `ended`; without it `until`), **MW95** (a
+  held row past its day: the two lines, both languages, no date in them), **MW96** (the four history rows: title,
+  the line under it, the sign or its absence, both languages).
+- `tools/app/test/test_computers_ui.py`: **MW97** (`dv.out` on the named row alone, with its day, in both
+  languages; `dv.chk` on a row with a check and no `out_until`; never both).
+- `tools/app/test/test_words.py` **WD7** (this one reads the words file alone): this section's eleven keys exist
+  in both languages, hold none of 148.1's words, and each line that needs its `{name}`, `{n}` or `{day}` has it;
+  no record past its day names a day; the six lines of 158.1 say "at the earliest" in both languages. WD5 now
+  reads `dv.out` too.
+- **A test's data moved with the rule:** MW84's two `held` rows carried days of December 2025, which this section
+  now says without a day; they are days ahead of the clock since this round.
+
+## 156. The store's door told to the node (round P148; link-spec 15a, mt-node v9.8x; section 147.5's part 1)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+147.5 named three things a far computer needs to fetch from a holder. The first now exists at the node: a line of
+its own, `store-port N|-`, that admits the engine's door beside the members' doors without taking one of their 16
+places. This section is the engine's half of it. **Parts 2 and 3 stay not built** (156.5).
+
+### 156.1 What the engine sends
+- **When the door opens** (147.2), and the node is up: `store-port N`, N the door's port.
+- **While the door is open:** the same line again every 60 s. The node forgets the door 180 s after the last line
+  (SP-I2), so two lines may be lost before it lapses; the same N again changes nothing at the node.
+- **When the door is to close:** `store-port -`, sent before the door is closed, so that the node ends a far
+  computer's stream itself rather than leaving it to find a closed port.
+- **A node that starts again** is told at once: its memory of the door is gone with it.
+- With the program's token on the node's control port, as `open-ports`; one line's talk, never under the
+  engine's lock.
+
+### 156.2 The answers
+| the node says | what the engine does |
+|---|---|
+| `ok N` | the door is admitted; the log says so once an opening |
+| `ok -` | nothing more |
+| `?`, or any line that is neither `ok` nor `err` (a node before v9.8x) | not admitted: the door serves this computer alone, as before this round; said once in the log; that node is not asked again |
+| `err port N is one of the open ports (a member's door)`, `... this node's own control port`, `... own status port` | the door is closed and opened again on another port; at the third refusal in a row the door stays where it is, not admitted, and the node is asked again a minute later |
+| another `err` | said once in the log; not admitted; asked again at the next 60 s |
+| no answer | asked again after 5 s |
+
+- **The engine avoids the refusal before the node sees it:** a port drawn for the store's door is never a port
+  kept for a member's door (a member's door is kept between runs and may not be listening now) nor the node's
+  control port; and a member's door is never drawn on the store's port.
+- The engine's `open-ports` list never names the store's door (the node would refuse the whole list: SP-I4).
+
+### 156.3 What does not change
+- **The door joins nothing else:** no entry of `open-ports`, no field of a card, no announcement, no file. Nobody
+  is told the port but this computer's own node.
+- **What a person sees: nothing,** as 147.2 says and for its reason: a far computer still has no way to learn
+  who holds a file or at which door (156.5).
+- 147.2's rules decide when the door is open; the node is told what they decide and adds no rule.
+- The log says `SERVE` lines in fixed words: admitted, not admitted and why in a word, never a hash, a peer or an
+  amount; the port is in the log in a test alone (SV-I5).
+- **Named, what is new for the owner's computer:** once the node admits the door, a far computer that dials this
+  member (as a head dials a member: by its card) and names the door's port reaches it. Nothing tells it the port,
+  so it would have to try ports. What it can then get is a file of the store by its hash (the parts of public
+  models), four requests at once at most, under the owner's upload limit, counted by the node's month meter, and
+  only while 147.2 keeps the door open.
+
+### 156.4 Failure cases and invariants
+| case | what happens |
+|---|---|
+| the engine dies | the node forgets the door within 180 s and closes its streams (SP-I2) |
+| the node is down when the door opens | told when it is up |
+| the door closes while the node is down | nothing to tell: the node that comes up was told no door |
+| the node is older | not admitted, as before this round |
+| the node's answer is lost | the next line, 5 s later |
+| the engine stops | the node is stopped with it; its door goes with the node |
+
+- **SV-I6** The node is told a port only while the store's door is open on that port, and told `-` before the
+  door closes by 147.2's rules.
+- **SV-I7** The store's port is in no list, card or file the engine writes, and in no log line outside a test.
+- SV-I1 to SV-I5 hold.
+
+### 156.5 Not built: parts 2 and 3 of 147.5
+- **Part 2 (who holds a file, and at which door):** designed by the node's lane, not built: link-spec 15a's
+  **field 21 of the member's card, the store door** (the port a dialer names, beside field 18's member door;
+  present only while the node holds a `store-port`; the card issued again when it changes). The engine's half
+  will then be nothing: the node writes the field from the line this section already sends. Named with that
+  design: the engine draws a new port at each opening, so the field changes at each start of the program.
+- **Part 3 (the engine's fetch takes a holder as a source):** the program's, not built: it waits for part 2. Its
+  shape stays 147.5's (ask the node for a holder, `dial <card> <store door>`, a `peer` source after the publisher
+  failed, the owner's yes as today).
+
+### 156.6 Tests (code written, not run)
+- The engine's selftest, one new line "156: ...": the answers read by a pure function (admitted, closed, an older
+  node, each of the three refusals that ask for another port, another `err`, no answer); the rule of what to send
+  next (a new door, the same door after 60 s, a door that closed, a node that started again, a node that said it
+  does not know the line).
+- `tools/engine/test/fake_node.py`: `store-port` is answered `?` (an older node) unless `MARKDIR/store.json`
+  exists: then `ok N` / `ok -`, or the file's `"answer"`, or its `"refuse_first": K` (the first K ports are
+  answered as a member's door); every line is kept in `MARKDIR/node-store-<pid>.txt`.
+- `tools/engine/test/test_serve.py`: **SV6** (the door opens: one `store-port N` with the door's own port, `ok`;
+  it closes: `store-port -` before the port stops answering), **SV7** (the line again within the node's 180 s
+  while the door stays open; a node started again is told at once), **SV8** (an older node: one line, `?`, no
+  second line, the door still serves this computer), **SV9** (a refused port: another port is drawn and told;
+  after three the engine waits), **SV10** (the port is in no `open-ports` line and in no log line of a run
+  without `--test`'s port note; SV-I7).
+- Owed with real programs: mt-node v9.8x beside the engine, a far computer's dial through the door (the node
+  lane's own owed case, link-spec 15a).
+
+## 157. The profile's two new names: a key's age and the head's proven set (round P148; block-layer-spec's round 970, mt-block v2.238; directory-spec 10.16, 3a.10)
+
+*Built, compiled. `check_profile.py` was not run against the sources in this round. Every trial is owed to the end.*
+
+mt-block v2.238 reads two files a program must name for it. Both are placeholders the engine fills
+(release-profile-spec 4.2), so that where the files are stays the engine's to say:
+
+| placeholder | variable, role | the engine fills it with | what it is |
+|---|---|---|---|
+| `{key_ages_file}` | `MT_BLOCK_KEY_AGES`, the member | `{data}/D/ages` | the file this computer's node writes beside its weights (directory-spec 10.16): the days each key was seen. The member reads it; nobody but the node writes it |
+| `{proven_file}` | `MT_BLOCK_PROVEN_FILE`, head-serve | `{data}/D/proven-head.txt` | the head's own file of the keys whose proofs it checked, kept across its runs. It is **not** the node's own `D/proven`: two programs never write one file |
+
+- **A9 stays off.** `MT_BLOCK_NEWCOMERS` is not in the profile and no placeholder exists for it: with it unset the
+  member takes no age from the file for whom it serves first. The name is there so that turning A9 on is one line
+  of the profile, the owner's.
+- **A node that writes no ages file** (before v9.8w): the file is not there, and the member's rule for that is
+  "every key is new" (block-layer-spec). Nothing is made in its place.
+- **A one-shot** (the block's identity, the selftest) is given neither: both are filled with nothing there and the
+  variables are left out (3.1), so a one-shot reads and writes no file of a running program.
+- The proven file is this user's alone, in the data folder, never beside the program; it holds device keys of
+  members (public, as the cards) and no name, address or word of a conversation. It is not in a problem report.
+- **Nothing of earning enters the profile** (153.3 stands): no `MT_BLOCK_ECONOMY`, no `MT_BLOCK_ECONOMY_DIR`, and
+  the node gets no `--pay-work` and no `--pay-tickets`.
+- **The closed lists:** `profile.inc`'s list of placeholders; `check_profile.py`'s `PLACEHOLDERS`, with a
+  selftest case for each name; `profile.json`'s member and head-serve; release-profile-spec 4.2's table, 3.3's and
+  3.4's lists, section 6's two rows; `measure_ask.py`'s list (its head gets its own proven file in the measure's
+  folder; it starts no member with the ages file).
+- **Named:** the profile still names mt-block v2.232 and mt-node v9.8l as its versions; a program of those
+  versions does not read the two variables, and nothing of them happens. The profile's versions move when the
+  release is cut, not here.
+
+**Tests (code written, not run):** `tools/engine/test/test_profile.py` **RP45** (a member's start carries
+`MT_BLOCK_KEY_AGES` with the node's own ages file; no name of earning, of A9 or of the head in it; the node gets
+no option of earning); `tools/engine/test/test_ask.py` **AS65** (head-serve's start carries
+`MT_BLOCK_PROVEN_FILE`, its own file in the data folder; no name of earning, of A9 or of a member);
+`check_profile.py --selftest`: two new C8 cases (each placeholder under another name). RP14 and AS1 already hold
+each start's names against the profile's. **No test reads a one-shot's environment:** that it carries neither is by
+the code alone (its values are never set).
+
+## 158. Round P148's small items
+
+### 158.1 "from {day} at the earliest"
+150.3 left a choice open: a day of confirmation is the earliest day, since an amount also needs its work to have
+passed the network's checks. Decided (the coordinator's brief of 9 Dec 2026): every line that names such a day
+says so. The four texts and their counted forms:
+
+| key | English | Arabic |
+|---|---|---|
+| `cr.b.ing` | {n} more are being confirmed. They pay for your own questions now and can be sent from {day} at the earliest. | {n} أخرى قيد التأكيد. تدفع مقابل أسئلتك أنت من الآن، ويمكن إرسالها ابتداءً من {day} على أقرب تقدير. |
+| `cr.b.ings` | {n} more are being confirmed. They pay for your own questions now. The first {m} can be sent from {day} at the earliest. | {n} أخرى قيد التأكيد. تدفع مقابل أسئلتك أنت من الآن، وأول {m} منها يمكن إرساله ابتداءً من {day} على أقرب تقدير. |
+| `cr.b.last` | The last of them can be sent from {day} at the earliest. | وآخرها يمكن إرساله ابتداءً من {day} على أقرب تقدير. |
+| `cr.h.ing` | Being confirmed. Can be sent from {day} at the earliest. | قيد التأكيد. يمكن إرساله ابتداءً من {day} على أقرب تقدير. |
+
+The lines of sections 138 and 150 that quote the older words are those sections' history; these are the words.
+
+### 158.2 The earning screens wait
+`dir pay work` and `dir pay counts` (the node's half of earning, directory-spec 3b.13) have **no reader and no
+screen**: they answer `not on` unless the node was started with `--pay-work`, which the profile does not give
+(153.3). They wait for the owner turning earning on; the events `tickets` and `work` are read past (154.6).

@@ -1271,5 +1271,36 @@ TESTS = {"RP1": rp1, "RP2": rp2, "RP3": rp3, "RP4": rp4, "RP5": rp5, "RP6": rp6,
 if WIN:
     TESTS["RP24"] = rp24   # the sharing modes are Windows'; a Linux rename never waits for a reader
 
+# ---- section 157 (round P148). Written, not run; it needs dn-engine-p148.exe (DN_ENGINE)
+def rp45():
+    """157: a member's start carries MT_BLOCK_KEY_AGES with its node's own ages file; nothing of earning or of A9 in a
+    member's environment or in the node's options"""
+    e, p = engine("normal", member="normal")
+    try:
+        c = e.chan()
+        wait_for(lambda: node_state(c) == "up", 15)
+        agree(c)
+        up = wait_for(lambda: member_up(c), 30)
+        ms = mstarts(e)
+        m = ms[-1] if ms else {"env": {}}
+        env = {norm(k): v for k, v in m["env"].items()}
+        ages = env.get(norm("MT_BLOCK_KEY_AGES"), "")
+        want = os.path.join(e.data, "D", "ages")
+        ages_ok = bool(ages) and os.path.normcase(os.path.normpath(ages)) == os.path.normcase(os.path.normpath(want))
+        none = sorted(k for k in env if k.upper().startswith(("MT_BLOCK_ECONOMY", "MT_BLOCK_NEWCOMERS", "MT_BLOCK_PROVEN_FILE")))
+        nodes = by_time(e, "node-")
+        argv = nodes[-1]["argv"] if nodes else []
+        pay = [a for a in argv if str(a).startswith("--pay-")]
+        c.close()
+        report("RP45", bool(up) and ages_ok and not none and not pay,
+               f"up {bool(up)}; MT_BLOCK_KEY_AGES is the node's own ages file in the data folder {ages_ok}; names of earning, of A9 or of the head in a member's start: {none or 'none'}; "
+               f"the node's options of earning: {pay or 'none'} (157, 153.3)")
+    finally:
+        e.close()
+
+
+TESTS.update({"RP45": rp45})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

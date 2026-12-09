@@ -873,8 +873,9 @@ def mw83():
     report("MW83", ok1 and ok2 and ok3, f"held with nothing set aside: \"{a['own']}\" and the two lines {ok1}; no hold: no line {ok2}; a hold of the other kind: no line of this section {ok3} (148.2)")
 
 
-PENS = [{"device": NEWK[:16], "kind": "amount", "state": "held", "credits": 4000, "until": D0 + 7 * DAY},
-        {"device": "f" * 16, "kind": "out", "state": "held", "until": D0 + 3 * DAY},
+SOON = int(time.time()) // DAY * DAY   # today's start (round P148, 155.1): a held row whose day has passed says no day, so these two are ahead of the clock
+PENS = [{"device": NEWK[:16], "kind": "amount", "state": "held", "credits": 4000, "until": SOON + 7 * DAY},
+        {"device": "f" * 16, "kind": "out", "state": "held", "until": SOON + 3 * DAY},
         {"device": NEWK[:16], "kind": "amount", "state": "released", "credits": 1500, "until": D0 + 2 * DAY},
         {"kind": "out", "state": "released", "until": D0 + 2 * DAY},
         {"device": NEWK[:16], "kind": "amount", "state": "returned", "credits": 2500, "until": D0 + DAY},
@@ -1125,6 +1126,81 @@ TESTS = {"MW87": mw87, "MW88": mw88, "MW89": mw89, "MW90": mw90, "MW91": mw91, "
          "MW56": mw56, "MW57": mw57, "MW58": mw58,
          "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74,
          "MW75": mw75, "MW76": mw76, "MW77": mw77, "MW78": mw78, "MW79": mw79, "MW81": mw81}
+
+# ---- section 155 (round P148). Written, not run; they need dn-engine-p148.exe (DN_ENGINE)
+def mw94():
+    """155.1: an ended row's day is the day it ended when its source says it; without it, the record's own day"""
+    pens = [{"device": NEWK[:16], "kind": "amount", "state": "returned", "credits": 2500, "until": D0 + DAY, "ended": D0 + 5 * DAY},
+            {"kind": "out", "state": "returned", "until": D0 + DAY}]
+    w = pens_win(pens, 0)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-pens [data-state]').length === 2", 8000)
+        a = p.evaluate(PEN)
+        t = [x["text"] for x in a["rows"]]
+        want = [w.w("cr.p.ar").replace("{name}", "Study laptop").replace("{n}", "2.5").replace("{day}", pday(w, D0 + 5 * DAY)),
+                w.w("cr.p.or").replace("{name}", w.w("cr.p.one")).replace("{day}", pday(w, D0 + DAY))]
+        report("MW94", w.node_ok and got and t == want, f"\"{(t or [''])[0]}\" (the day it ended, not the record's own day: {t[:1] == want[:1]}); with no such day: \"{(t + ['', ''])[1]}\" (155.1)")
+    finally:
+        w.close()
+
+
+def mw95():
+    """155.1: a record still open after its day says no day, in both languages"""
+    pens = [{"device": NEWK[:16], "kind": "amount", "state": "held", "credits": 4000, "until": D0},
+            {"kind": "out", "state": "held", "until": D0}]
+    w = pens_win(pens, 4000)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-pens [data-state]').length === 2", 8000)
+
+        def want(ar):
+            return [w.w("cr.p.ahp", ar).replace("{name}", "Study laptop").replace("{n}", "4.0"), w.w("cr.p.ohp", ar).replace("{name}", w.w("cr.p.one", ar))]
+        a = p.evaluate(PEN)
+        en = [x["text"] for x in a["rows"]] == want(False)
+        undated = pday(w, D0) not in a["all"] and "{day}" not in a["all"]
+        under = a["self"] == w.w("cr.p.self") and a["todo"] == w.w("cr.p.do")
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-pens [data-state]').length === 2", 8000)
+        r = p.evaluate(PEN)
+        ar = [x["text"] for x in r["rows"]] == want(True) and pday(w, D0, True) not in r["all"]
+        report("MW95", w.node_ok and got and en and ar and undated and under,
+               f"\"{(a['rows'] or [{'text': ''}])[0]['text']}\"; \"{(a['rows'] + [{'text': ''}, {'text': ''}])[1]['text']}\"; no day in either {undated}; the two lines under them {under}; in Arabic {ar} (155.1)")
+    finally:
+        w.close()
+
+
+def mw96():
+    """155.1: the history's four rows of a second look: the title, the line under it, the sign or its absence; Arabic"""
+    w = node_win(w=True, x=True, history=TC.look_history())
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length >= 5", 15000)
+        a = p.evaluate(P147)
+        r = a["rows"][:4]
+        kinds = [x["kind"] for x in r]
+        words = all(x["what"] == w.w("cr.h." + x["kind"]) and x["why"] == w.w("cr.h." + x["kind"] + "for") for x in r)
+        sign = {x["kind"]: x["amt"].strip()[:1] for x in r}
+        signs = sign.get("part") == "+" and sign.get("gone") == "−" and sign.get("back", "+").isdigit() and sign.get("aside", "+").isdigit()
+        clean = not any(x in a["all"].lower() for x in NOT_SAID) and TC.PEN_ID not in a["all"]
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 5", 8000)
+        b = p.evaluate(P147)["rows"][:4]
+        ar = all(x["what"] == w.w("cr.h." + x["kind"], True) and x["why"] == w.w("cr.h." + x["kind"] + "for", True) for x in b) and len(b) == 4
+        ok = w.node_ok and got and kinds == ["part", "gone", "back", "aside"] and words and signs and clean and ar
+        report("MW96", ok, f"the rows {kinds}; each its title and its line {words}: \"{(r or [{'what': '', 'why': ''}])[0]['what']}\" / \"{(r or [{'what': '', 'why': ''}])[0]['why']}\"; "
+               f"the signs {sign} (none where nothing moved: {signs}); no word of the protocol {clean}; in Arabic {ar} (155.1, PV-I2, PV-I7)")
+    finally:
+        w.close()
+
+
+TESTS.update({"MW94": mw94, "MW95": mw95, "MW96": mw96})
+
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -331,9 +331,13 @@
     var rows = penRows(b), h = "", open = false, sum = 0;
     rows.forEach(function (p, i) {
       var key = "cr.p." + (p.kind === "amount" ? "a" : "o") + (p.state === "held" ? "h" : p.state === "released" ? "l" : "r");
+      /* section 155.1 (P148): a record still open after its day says no day (the ledger keeps it open while it cannot
+         close it); an ended row's day is the day it ended, when its source says it */
+      if (p.state === "held" && p.until * 1000 <= Date.now()) key += "p";
+      var when = p.state !== "held" && typeof p.ended === "number" && p.ended > 0 ? p.ended : p.until;
       var who = typeof p.name === "string" && p.name ? '<bdi class="pr-name">' + esc(p.name) + "</bdi>" : esc(t("cr.p.one"));
       if (p.state === "held") { open = true; if (p.kind === "amount") sum += p.credits; }
-      h += '<p class="cr-pen" id="cr-pen-' + i + '" data-state="' + p.state + '">' + fill(key, { name: who, n: p.kind === "amount" ? figure(p.credits) : "", day: bdi(day(p.until)) }) + "</p>";
+      h += '<p class="cr-pen" id="cr-pen-' + i + '" data-state="' + p.state + '">' + fill(key, { name: who, n: p.kind === "amount" ? figure(p.credits) : "", day: bdi(day(when)) }) + "</p>";
     });
     var w = isFig(b.withheld) ? b.withheld : 0, heldNow = b.hold === "held";
     /* 148.2's own line: with no row, or when more is set aside than the open rows say */
@@ -387,7 +391,10 @@
     }
     return h;
   }
-  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", test: "+", spent: "−", sent: "−", held: "−" };
+  /* section 155.1 (P148): a second look's four rows. aside and back carry no sign: nothing moved; `held` and `returned`
+     here are the guarantee's (138.4), not these */
+  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", test: "+", spent: "−", sent: "−", held: "−", aside: "", back: "", gone: "−", part: "+" };
+  var LOOK = { aside: 1, back: 1, gone: 1, part: 1 };
   /* 138.11: a transfer the ledger has not shown yet: on its way, with the network, or not sent and why */
   var WHY = { dropped: 1, dead: 1, form: 1, id: 1, key: 1, clock: 1, late: 1, replaced: 1, repeat: 1, to: 1, own: 1, over: 1, full: 1, held: 1, move: 1, other: 1 };
   function fate(r) {
@@ -397,14 +404,14 @@
     return "";
   }
   function rowHTML(r, i) {
-    if (!r || !SIGN[r.kind] || !isFig(r.credits)) return "";
+    if (!r || typeof r.kind !== "string" || !Object.prototype.hasOwnProperty.call(SIGN, r.kind) || !isFig(r.credits)) return "";
     var dayRow = r.kind === "earned" || r.kind === "spent", peer = typeof r.peer === "string" && /^[0-9a-f]{40}$/.test(r.peer) ? r.peer : "";
     var whatH = r.kind === "sent" || r.kind === "received" ? (peer ? fill("cr.h." + r.kind, { id: idShort(peer) }) : esc(t("cr.h." + r.kind + "0"))) : esc(t("cr.h." + r.kind));
     var whatT = r.kind === "sent" || r.kind === "received" ? (peer ? plain("cr.h." + r.kind, { id: peer.slice(0, 4) + " " + peer.slice(-4) }) : t("cr.h." + r.kind + "0")) : t("cr.h." + r.kind);
     var d = day(r.t, dayRow), ing = r.state === "confirming" && r.until > 0;
     var f8 = fate(r), failed = r.state === "failed";
     var fig = (failed ? "" : SIGN[r.kind]) + (dayRow ? shown(r.credits) : exact(r.credits));   /* a transfer that was not sent moved nothing: no sign */
-    var forW = dayRow ? t("cr.h." + r.kind + "for") : "";   /* section 150.1 (P147): what a day's total was for, in a person's words; a row names no piece of work */
+    var forW = dayRow || LOOK[r.kind] ? t("cr.h." + r.kind + "for") : "";   /* section 150.1 (P147): what a day's total was for, in a person's words; a row names no piece of work. 155.1 (P148): a second look's rows say what happened the same way */
     var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []).concat(forW ? [forW.replace(/\.$/, "")] : []);
     /* the line of what it was for comes after the day's line, and last in the label: the row's first small element stays its day */
     return '<div class="cr-item" role="listitem" data-row="' + i + '" data-kind="' + esc(r.kind) + '" data-state="' + esc(String(r.state || "")) + '" tabindex="-1" aria-label="' + esc(label.join(". ")) + '"><div class="cr-what"><b>' + whatH + "</b>" +

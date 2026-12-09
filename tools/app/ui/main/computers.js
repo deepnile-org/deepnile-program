@@ -98,6 +98,9 @@
     }
     var wl = wordsLine(d);
     var chk = !gone && d.check === "held" ? t("dv.chk") : "";   /* section 148.3 (P146): a second look at this computer's work is open; no amount here */
+    /* section 155.2 (P148): kept out until a day: that line in the other's place, never both (PV-I8); a day that passed says nothing */
+    if (!gone && typeof d.out_until === "number" && d.out_until * 1000 > Date.now())
+      chk = plain("dv.out", { day: new Intl.DateTimeFormat(ar() ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(d.out_until * 1000)) });
     var words = [label(d), stateWords(d)].concat(d.home ? [t("dv.home")] : [], d.system ? [d.system] : [], gone ? [] : partsWords(d), wl ? [wl] : [], chk ? [chk] : []);
     var h = '<div class="dv-row' + (on(d) ? "" : " is-off") + (gone ? " is-gone" : "") + '" data-id="' + id + '" role="group" aria-label="' + esc(words.join(". ")) + '">';
     h += '<dn-icon name="computer"></dn-icon><div class="dv-body">';

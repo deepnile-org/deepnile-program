@@ -11,7 +11,8 @@ static const char* const RP_PLACES[] = {   // release-profile-spec 4.2: the clos
     "ports", "layout", "cuts", "tail", "prompt_file", "status_file", "log_file", "friends_file", "card_out",   // card_out: section 56's LA-R1
     "head_ngl", "cpu_only", "modelhex",
     "exam_share", "local_cards", "files",
-    "own_keys_file"};   // own_keys_file: section 146 (P146), the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)   // files: section 98.2 (P98), the release's data files' folder (a Mac bundle's Resources)   // section 81 (P69; the network's G.36 (c)): head-serve's exam share, the local cards' folder   // modelhex: section 72 (UT-E2, the network's E.17 (a))   // decision 232 (the network's rounds 407 and 409, a29f55f): filled empty until the owner's switch (E.16 (d))
+    "own_keys_file",
+    "key_ages_file", "proven_file"};   // section 157 (P148): the member's MT_BLOCK_KEY_AGES (the node's own ages file) and head-serve's MT_BLOCK_PROVEN_FILE (its own file in the data folder)   // own_keys_file: section 146 (P146), the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)   // files: section 98.2 (P98), the release's data files' folder (a Mac bundle's Resources)   // section 81 (P69; the network's G.36 (c)): head-serve's exam share, the local cards' folder   // modelhex: section 72 (UT-E2, the network's E.17 (a))   // decision 232 (the network's rounds 407 and 409, a29f55f): filled empty until the owner's switch (E.16 (d))
 static const char* const RP_ACTIONS[] = {"again", "refused", "repair", "stop", "end", "end-failed", "end-unavailable"};
 static const char* const RP_ONESHOT[] = {"--selftest", "--make-keys", "--protect-keys", "--show-keys", "--router-kind",
                                           "--make-invite", "--advice", "--check-head"};   // 4.4.4
@@ -276,8 +277,8 @@ static int member_port(const string& key) {    // a run's door: drawn once, kept
     auto it = g_member_ports.find(key);
     if (it != g_member_ports.end()) return it->second;
     int p = dnos::free_loopback_port();
-    for (int i = 0; i < 20 && p && (member_port_kept(p) || p == g_node_ctl); i++) p = dnos::free_loopback_port();   // PORTS-E3
-    if (!p || member_port_kept(p) || p == g_node_ctl) return 0;
+    for (int i = 0; i < 20 && p && (member_port_kept(p) || p == g_node_ctl || p == g_store_port.load()); i++) p = dnos::free_loopback_port();   // PORTS-E3; 156.2: never the store's door
+    if (!p || member_port_kept(p) || p == g_node_ctl || p == g_store_port.load()) return 0;
     g_member_ports[key] = p;
     save_state(false);
     return p;
@@ -348,6 +349,7 @@ static std::map<string, string> member_values(Child& c) {   // 4.2's values for 
     v["part_layers"] = v["first"] + ":" + v["end"];   // a run's file holds only its layers
     v["ngl"] = std::to_string(c.ngl);
     v["own_keys_file"] = own_keys_value(); c.own_keys = !v["own_keys_file"].empty();   // section 146 (OK-I3): none without an owner
+    v["key_ages_file"] = v["data"] + "/D/ages";   // section 157 (P148): the file this computer's node writes beside its weights (directory-spec 10.16); read only
     v["cpu_only"] = g_use_card.load() ? "" : "1";   // section 67 (CK-E2): decision 232's, "1" while the owner keeps his card, else left out
     { string mh = c.run.model.substr(0, 32); for (auto& ch : mh) ch = (char)tolower((unsigned char)ch); v["modelhex"] = mh; }   // section 72 (UT-E2)
     // section 56 (LA-R1, release-profile-spec 4.2 since round 389): its hand-over card, none for a member for asking whose
@@ -848,8 +850,8 @@ static bool member_may_start(Child& c) {
 // its exit 4 (block-layer-spec 8i): the door is the only port the engine names; a new one, kept; the node gets it at its look
 static void member_door_held(Child& c) {
     int old = g_member_ports.count(c.run.key) ? g_member_ports[c.run.key] : 0, n = 0;
-    for (int i = 0; i < 20 && (!n || n == old || member_port_kept(n)); i++) n = dnos::free_loopback_port();
-    if (!n || n == old || member_port_kept(n)) { LOG.line("PORT", c.name + ": its door held (exit 4); no other free port now"); return; }
+    for (int i = 0; i < 20 && (!n || n == old || member_port_kept(n) || n == g_store_port.load()); i++) n = dnos::free_loopback_port();
+    if (!n || n == old || member_port_kept(n) || n == g_store_port.load()) { LOG.line("PORT", c.name + ": its door held (exit 4); no other free port now"); return; }
     g_member_ports[c.run.key] = n;
     save_state(false);
     LOG.line("PORT", c.name + ": its door " + std::to_string(old) + " held by another program (exit 4); " + std::to_string(n) + " drawn, kept");

@@ -90,7 +90,7 @@ def wd5():
     hits, n = [], 0
     for f, d in texts().items():
         for k, (en, ar) in d.items():
-            if not (k.startswith("cr.p.") or k == "dv.chk"):
+            if not (k.startswith("cr.p.") or k in ("dv.chk", "dv.out")):   # dv.out: section 155.2 (P148)
                 continue
             n += 1
             hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)]
@@ -123,6 +123,39 @@ def wd6():
 
 
 TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4, "WD5": wd5, "WD6": wd6}
+
+# sections 155 and 158.1 (round P148): the lines of a second look that the node's own forms asked for, and the honest
+# form of a day of confirmation
+P148_KEYS = ["cr.p.ahp", "cr.p.ohp", "cr.h.aside", "cr.h.asidefor", "cr.h.back", "cr.h.backfor", "cr.h.gone", "cr.h.gonefor", "cr.h.part", "cr.h.partfor", "dv.out"]
+P148_HOLES = {"cr.p.ahp": ["{name}", "{n}"], "cr.p.ohp": ["{name}"], "dv.out": ["{day}"]}
+P148_DAYS = ["cr.b.ing", "cr.b.ing1", "cr.b.ings", "cr.b.ings1", "cr.b.last", "cr.h.ing"]   # 158.1
+
+
+def wd7():
+    """the eleven lines of section 155 exist in both languages, hold no word of the protocol and none that accuses, and
+    keep their name, figure or day; a record past its day names no day; every line that names a day of confirmation
+    says it is the earliest"""
+    allk = {}
+    for d in texts().values():
+        allk.update(d)
+    miss = [k for k in P148_KEYS + P148_DAYS if k not in allk or len(allk[k]) != 2 or not allk[k][0] or not allk[k][1]]
+    hits, holes = [], []
+    for k in P148_KEYS:
+        if k not in allk:
+            continue
+        en, ar = allk[k]
+        hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)] + [f"{k}: {x}" for x in PV_AR if x in ar]
+        hits += [f"{k}: {x}" for x in P147_EN if x in en.lower()]
+        holes += [f"{k}: {h}" for h in P148_HOLES.get(k, []) for t in (en, ar) if h not in t]
+    dated = [k for k in ("cr.p.ahp", "cr.p.ohp") if k in allk and any("{day}" in t for t in allk[k])]
+    early = [k for k in P148_DAYS if k in allk and ("{day} at the earliest" not in allk[k][0] or "{day} على أقرب تقدير" not in allk[k][1])]
+    report("WD7", not miss and not hits and not holes and not dated and not early,
+           f"{len(P148_KEYS)} lines of section 155 and {len(P148_DAYS)} of 158.1; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; "
+           f"a line that lost its name, figure or day: {holes or 'none'}; a record past its day that names a day: {dated or 'none'}; a day of confirmation not said as the earliest: {early or 'none'}")
+
+
+TESTS.update({"WD7": wd7})
+
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))
