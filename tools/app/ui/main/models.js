@@ -13,6 +13,13 @@
     var d = new Date(iso); if (isNaN(d)) return "";
     return new Intl.DateTimeFormat(ar() ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(d);
   }
+  function netLine(m) {   /* section 160 (P149): the node's word of this model on the network; nothing while it is available or not known */
+    if (m.net === "slow") return t("mo.net.slow");
+    if (m.net === "at_risk") return t("mo.net.risk");
+    if (m.net === "unknown") return t("mo.net.unknown");
+    if (m.net !== "not_available") return "";
+    return t("mo.net.off") + (m.net_last ? " " + t("mo.net.last").replace("{when}", when(m.net_last * 1000)) : "");
+  }
   var S = { list: null, plans: {}, ask: null, sub: false, err: null };
 
   function load() {
@@ -28,6 +35,7 @@
     if (!S.sub && DNE.state === "up") {   /* the jobs' progress, once for this engine */
       S.sub = true;
       DNE.watch("model.watch", function (ev, d) {
+        if (ev === "model.net") { load(); return; }   /* section 160 (P149): a model's state on the network changed */
         if (ev !== "model.progress" || !S.list) return;
         S.list.forEach(function (x) {
           if (x.id !== d.model) return;
@@ -44,6 +52,7 @@
     h += '<div class="mo-head"><dn-icon name="layers"></dn-icon><b>' + bdi(m.name) + "</b></div>";
     h += '<dn-parts count="' + K + '" on="' + held.join(",") + '"' + (halfK !== null ? ' half="' + halfK + '"' : "") + ' label="' + esc(fill("mo.parts", { n: held.length, p: K }).replace(/<\/?bdi>/g, "")) + '"></dn-parts>';
     if (m.ask_mb) h += '<span class="mo-line mo-ask">' + esc(m.can_ask ? t("mo.askok") : t("mo.askneed").replace("{g}", m.ask_gb)) + "</span>";   /* section 78 (AK) */
+    if (netLine(m)) h += '<span class="mo-line mo-net">' + esc(netLine(m)) + "</span>";   /* section 160 (P149) */
     var unitMb = (m.units || []).reduce(function (a, u) { return Math.max(a, u.mb); }, 0);
     if (j && j.state !== "DONE") {
       var x = bdi(size(j.done_mb || 0)), y = bdi(size(j.total_mb || 0));

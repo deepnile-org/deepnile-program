@@ -58,7 +58,10 @@ A link from outside (sections 137, 140 and 142; `application:openURLs:` in `dn_s
 `deepnile://credits/<40 hexadecimal characters>` (the address is in no log). One link is held for a page that is not
 there yet, the newest of any kind, for two minutes; the log says by its kind alone when the page took it and when it
 was dropped. With `--test`, the environment's `DN_TEST_LINK_HOLD_MS` (200 to 120000) is that hold for a suite. The
-address link, the hold's timer and these log lines were written in round P145 (frame 0.1.12, never compiled).
+address link, the hold's timer and these log lines were written in round P145 (frame 0.1.12, never compiled). Each
+held link has a number (the message's `n`, from 1) that the page's `link_taken` names back: the frame forgets a link
+only at an answer with that link's number, or with no number at all (an older page); an answer for another link is
+left and logged once (section 159, round P149; frame 0.1.13, never compiled).
 
 M4: the signed bundle, the installer, the updates' hand-over, the start
 at sign-in. Section 77 names each, and the page messages M4 needs are answered "not done" meanwhile.

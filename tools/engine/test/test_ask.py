@@ -1902,5 +1902,80 @@ def as65():
 TESTS.update({"AS65": as65})
 
 
+# ---------------------------------------------------------------- sections 160 and 162 (P149): written, not run
+def net_status(e, state, last=0, age=0):
+    """the node's own file of the models' states (directory-spec 12.4), as the node writes it; None: taken away"""
+    dd = os.path.join(e.data, "D"); os.makedirs(dd, exist_ok=True)
+    p = os.path.join(dd, "models.status")
+    with open(p + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"model": HEXM, "state": state, "since": 1700000000, "last_available": last, "blocks": [[1, 4, 0, 0, 0, 0, 0]]}) + "\n")
+    os.replace(p + ".tmp", p)
+    if age:
+        t = time.time() - age; os.utime(p, (t, t))
+
+
+def as66():
+    """160.2 (MS-I2, MS-I3): a model whose answer needs other computers (one unit of three held here) and the node's
+    word `NOT_AVAILABLE`: the quote says fits false, why netoff, and a send with an older quote is refused
+    not_available, why netoff, with no head started; `AT_RISK` and an old file refuse nothing; a model held whole here
+    is never refused by the node's word"""
+    e, c, conv = partly_held()
+    try:
+        fits = ready(c, conv)
+        q0 = quote(c, conv, "q")
+        n0 = len(heads(e))
+        net_status(e, "NOT_AVAILABLE", 1700000100)
+        q = wait_for(lambda: (lambda x: x if x.get("why") == "netoff" else None)(quote(c, conv, "q")), 10, 0.3) or {}
+        r = c.call("ask.send", {"conv": conv, "text": "q", "quote": q0.get("quote")})
+        err = r.get("err") or {}
+        refused = not r.get("ok") and err.get("code") == "not_available" and (err.get("d") or {}).get("why") == "netoff"
+        no_head = len(heads(e)) == n0
+        net_status(e, "AT_RISK")
+        back = wait_for(lambda: quote(c, conv, "q").get("fits"), 10, 0.3)
+        net_status(e, "NOT_AVAILABLE", 1700000100, age=400)
+        time.sleep(5)
+        old = quote(c, conv, "q").get("fits")
+        report("AS66", bool(fits) and q.get("fits") is False and refused and no_head and bool(back) and bool(old),
+               f"ready {bool(fits)}; not available: the quote fits {q.get('fits')} why {q.get('why')}; the send {err.get('code')} why {(err.get('d') or {}).get('why')}, no head started {no_head}; "
+               f"at risk: fits {bool(back)}; a file 400 s old: fits {bool(old)}")
+    finally:
+        c.close(); e.close()
+    e, c, conv = setup()   # every slice held here: the node's word refuses nothing (MS-I3)
+    try:
+        ok_ready = ready(c, conv)
+        net_status(e, "NOT_AVAILABLE", 1700000100)
+        time.sleep(5)
+        r, sub = send(c, conv, "mine")
+        evs = collect(c, sub)
+        done = bool(ends(evs)) and ends(evs)[0]["reason"] == "done"
+        report("AS66b", bool(ok_ready) and r.get("ok") and done, f"a model held whole here with the node's word not available: asked {r.get('ok')}, answered {done}")
+    finally:
+        c.close(); e.close()
+
+
+def as67():
+    """162.1 (the network's G.36 (s)): the close the engine sends a head after 600 s without a turn (x 0.02) carries
+    "why":"idle"; the close of the engine's stop carries the op alone"""
+    e, c, conv = setup(scale=0.02, head_start_s=150)
+    try:
+        ready(c, conv)
+        r, sub = send(c, conv, "first")
+        collect(c, sub)
+        closed = wait_for(lambda: list(stops(e).values()) == ["close"], 25)
+        idle = [o for o in head_ops(e) if o.get("op") == "close"]
+        r2, s2 = send(c, conv, "second")
+        collect(c, s2)
+        n_heads = len(heads(e))
+    finally:
+        c.close(); e.close()   # the engine's own stop: the second head's close
+    wait_for(lambda: len(stops(e)) >= 2, 15)
+    last = [o for o in head_ops(e) if o.get("op") == "close"][len(idle):]   # the files in their time's order: the second head's
+    ok = bool(closed) and n_heads == 2 and idle == [{"op": "close", "why": "idle"}] and last == [{"op": "close"}]
+    report("AS67", ok, f"closed after its idle time {bool(closed)}; that close {idle}; the close at the engine's stop {last}")
+
+
+TESTS.update({"AS66": as66, "AS67": as67})
+
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

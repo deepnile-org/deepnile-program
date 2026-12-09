@@ -749,11 +749,25 @@ inline int64_t link_hold_of(const char* text) {
     long v = atol(text);
     return v >= 200 && v <= LINK_HOLD_MS ? (int64_t)v : LINK_HOLD_MS;
 }
+// Section 159 (round P149; written with no Mac at hand: never compiled): every link held has a number of its own (1
+// for the frame's first, one more at each hold). The page's message carries it as "n" and the page's link_taken names
+// it back. What the frame does with an answer, by the answer's "n" (HAS_N: the answer has the key; IS_NUM: its value
+// is a number, N): nothing held: nothing; no "n" (a page from before this round): the held link is forgotten, as it
+// was; the held link's own number: forgotten; any other "n": left, the link stays held (LK-I19)
+enum LinkAnswer { LINK_NONE = 0, LINK_FORGET = 1, LINK_LEFT = 2 };
+inline LinkAnswer link_answer(bool held, uint32_t held_n, bool has_n, bool is_num, double n) {
+    if (!held) return LINK_NONE;
+    if (!has_n) return LINK_FORGET;
+    return is_num && n == (double)held_n ? LINK_FORGET : LINK_LEFT;
+}
+inline string link_left_words(const char* kind) { return string("an answer for another link was left: the held one stays (") + kind + ")"; }
 // What is held is the one reader's own output (digits; a-z and 2-7; 0-9 and a-f): plain ASCII, nothing to escape but
-// the message's own quotes. Exactly one of CODE, INVITE and TO is given unless BAD
-inline void link_msg(string& m, bool credits, bool bad, const string& code, const string& invite, const string& to) {
-    m.clear(); m.reserve(64 + dnlink::INVITE_CHARS);
+// the message's own quotes. Exactly one of CODE, INVITE and TO is given unless BAD. N: the held link's number (159),
+// ten digits at most
+inline void link_msg(string& m, uint32_t n, bool credits, bool bad, const string& code, const string& invite, const string& to) {
+    m.clear(); m.reserve(96 + dnlink::INVITE_CHARS);
     m += credits ? "{\"shell\":\"link\",\"kind\":\"credits\"," : "{\"shell\":\"link\",\"kind\":\"friend\",";
+    { char nb[24]; snprintf(nb, sizeof nb, "\"n\":%u,", (unsigned)n); m += nb; }
     if (bad) m += "\"bad\":true}";
     else if (credits) { m += "\"to\":\""; m += to; m += "\"}"; }
     else if (!invite.empty()) { m += "\"invite\":\""; m += invite; m += "\"}"; }
@@ -981,19 +995,29 @@ inline int selftest(string& report) {
         const string A = "0123456789abcdef0123456789abcdef01234567";
         string T = "kafnfuws2"; for (int i = 0; i < 12; i++) T += "ljnfuws2"; T += "pbldievf"; T += "uws2ljnf";   // link.h's made-up invite
         string m, sc; dn::J j;
-        link_msg(m, false, false, "428913705", "", "");
-        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"428913705\"}", "142: a code's link to the page");
-        link_msg(m, false, false, "", T, "");
+        link_msg(m, 1, false, false, "428913705", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"n\":1,\"code\":\"428913705\"}", "142, 159: a code's link to the page, with its number");
+        link_msg(m, 4294967295u, false, false, "", T, "");
         const char* before = m.data();
-        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"invite\":\"" + T + "\"}" && m.size() <= 64 + dnlink::INVITE_CHARS, "142: a keyed link to the page, inside the buffer reserved for it");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"n\":4294967295,\"invite\":\"" + T + "\"}" && m.size() <= 96 + dnlink::INVITE_CHARS && m.capacity() >= m.size(),
+             "142, 159: a keyed link to the page with the longest number, inside the buffer reserved for it");
         link_script(sc, m);
         c.is(sc == to_page_script(m) && sc.size() <= 2 * m.size() + 48 && m.data() == before, "142: the script that carries it is to_page's, in one buffer");
-        link_msg(m, true, false, "", "", A);
-        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"to\":\"" + A + "\"}" && dn::parse(m, j) && j.str("kind") == "credits" && j.str("to") == A && !j.get("bad"), "142: an address link to the page");
-        link_msg(m, true, true, "", "", "");
-        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"bad\":true}", "142: an address link that is not whole");
-        link_msg(m, false, true, "", "", "");
-        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}", "142: a friend's link that is not whole, as before");
+        link_msg(m, 7, true, false, "", "", A);
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"n\":7,\"to\":\"" + A + "\"}" && dn::parse(m, j) && j.str("kind") == "credits" && j.str("to") == A && !j.get("bad") && j.num("n", 0) == 7,
+             "142, 159: an address link to the page");
+        link_msg(m, 8, true, true, "", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"n\":8,\"bad\":true}", "142, 159: an address link that is not whole");
+        link_msg(m, 9, false, true, "", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"n\":9,\"bad\":true}", "142, 159: a friend's link that is not whole");
+        // 159 (LK-I19): what an answer does, by the number it names
+        c.is(link_answer(true, 2, true, true, 2) == LINK_FORGET && link_answer(true, 4294967295u, true, true, 4294967295.0) == LINK_FORGET, "159: an answer that names the held link's number forgets it");
+        c.is(link_answer(true, 2, true, true, 1) == LINK_LEFT && link_answer(true, 2, true, true, 3) == LINK_LEFT && link_answer(true, 2, true, true, 2.5) == LINK_LEFT
+             && link_answer(true, 2, true, true, 0) == LINK_LEFT && link_answer(true, 2, true, true, -2) == LINK_LEFT && link_answer(true, 2, true, false, 0) == LINK_LEFT
+             && link_answer(true, 2, true, false, 2) == LINK_LEFT, "159: an answer that names another number, or an n that is no number, leaves the held link (LK-I19)");
+        c.is(link_answer(true, 2, false, false, 0) == LINK_FORGET && link_answer(true, 1, false, true, 9) == LINK_FORGET, "159: an answer with no number (an older page) forgets what is held");
+        c.is(link_answer(false, 0, true, true, 0) == LINK_NONE && link_answer(false, 0, false, false, 0) == LINK_NONE && link_answer(false, 3, true, true, 3) == LINK_NONE, "159: nothing held: nothing done");
+        c.is(link_left_words("a credits link") == "an answer for another link was left: the held one stays (a credits link)", "159: the log's line for an answer that was left");
         c.is(string(link_kind(false, false, false)) == "a code's link" && string(link_kind(false, false, true)) == "a keyed link" && string(link_kind(true, false, false)) == "a credits link"
              && string(link_kind(false, true, false)) == "a friend's link that was not whole" && string(link_kind(true, true, false)) == "a credits link that was not whole", "142: the five kinds in the log's words");
         c.is(string(link_came_words(false, false, false)) == "a friend's link: its code goes to the page's field" && string(link_came_words(false, false, true)) == "a friend's link (keyed): its invite goes to the page"

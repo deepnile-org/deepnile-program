@@ -54,7 +54,10 @@ of more than 139 bytes is never read: a friend's invite as a code, `deepnile://f
 secret, in no log, and the frame wipes its own copies of it); the Credits place's address link,
 `deepnile://credits/<40 hexadecimal characters>` (`linka`; the address is in no log). `linkbad` and `linkabad` say
 that a friend's link or an address link was not whole. One link is held for a page that is not there yet, the newest
-of any kind, for two minutes; the log says by its kind alone when the page took it and when it was dropped. With
+of any kind, for two minutes; the log says by its kind alone when the page took it and when it was dropped. Each held
+link has a number (the message's `n`, from 1) that the page's `link_taken` names back: the frame forgets a link only
+at an answer with that link's number, or with no number at all (an older page); an answer for another link is left
+and logged once (section 159). With
 `--test`, the environment's `DN_TEST_LINK_HOLD_MS` (200 to 120000) is that hold for a suite), `flyout.inc` (the icon's flyout and
 Quit DeepNile), `tray.inc` (the StatusNotifierItem), `hook.inc` (the test hook).
 

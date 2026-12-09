@@ -1165,7 +1165,209 @@ def md36():
         close(e, c, d)
 
 
-TESTS = {"MD1": md1, "MD2": md2, "MD3": md3, "MD4": md4, "MD5": md5, "MD6": md6, "MD7": md7, "MD8": md8, "MD9": md9, "MD10": md10, "MD11": md11, "MD12": md12, "MD13": md13, "MD14": md14, "MD15": md15, "MD16": md16, "MD17": md17, "MD18": md18, "MD19": md19, "MD20": md20, "MD21": md21, "MD22": md22, "MD23": md23, "MD24": md24, "MD25": md25, "MD26": md26, "MD27": md27, "MD28": md28, "MD29": md29, "MD30": md30, "MD31": md31, "MD32": md32, "MD33": md33, "MD34": md34, "MD35": md35, "MD36": md36}
+# ---------------------------------------------------------------- sections 160 and 161 (P149): written, not run
+def node_engine(rp=None, members=False):
+    """an engine whose node is the stand-in (MD22's way): the node's marks folder, the engine, its channel, its data"""
+    marks = tempdir("dn-nmarks-")
+    p = json.load(open(os.path.join(ROOT, "tools", "release", "profile.json"), encoding="utf-8"))
+    p["release"] = "0.1.0"
+    for ch in p["children"]:
+        if ch["role"] == "node":
+            ch["argv"] = [os.path.join(HERE, "fake_node.py"), "normal", marks, ch["version"]]; ch["start_s"] = 2
+    bset = bin_set(p)
+    room = os.path.join(marks, "room.json"); json.dump({"ram_free_mb": 100000, "card_free_mb": -1, "disk_free_mb": 100000, "card_unified": False}, open(room, "w"))
+    rp = rp or fresh(bset)
+    e, c, d = engine(rp, "--profile", os.path.join(bset, "profile.json"), "--bin", bset, "--fake-sensors", room)
+    return marks, e, c, d
+
+
+def node_up(marks, timeout=30):
+    return wait_for(lambda: glob.glob(os.path.join(marks, "node-*.txt")) or glob.glob(os.path.join(marks, "*.json")), timeout)
+
+
+def status_file(e, lines, age=0):
+    """the node's own file of the models' states (directory-spec 12.4), written as the node writes it; age: seconds old"""
+    dd = os.path.join(e.data, "D"); os.makedirs(dd, exist_ok=True)
+    p = os.path.join(dd, "models.status")
+    with open(p + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(x if isinstance(x, str) else json.dumps(x) + "\n" for x in lines))
+    os.replace(p + ".tmp", p)
+    if age:
+        t = time.time() - age; os.utime(p, (t, t))
+
+
+def net_of(c):
+    return {m["id"]: (m.get("net"), m.get("net_last")) for m in c.call("model.list")["r"]}
+
+
+def md40():
+    """160.1, 160.2 (MS-I1): the node's file with each state gives model.list's net and net_last; the event model.net at
+    a change; an old file and a model with no line give null"""
+    marks, e, c, d = node_engine()
+    try:
+        c.call("model.watch"); node_up(marks)
+        h = MID[:32].lower(); seen = {}
+        for st, word in (("AVAILABLE", "available"), ("SLOW", "slow"), ("AT_RISK", "at_risk"), ("NOT_AVAILABLE", "not_available"), ("UNKNOWN", "unknown")):
+            status_file(e, [{"model": h, "state": st, "since": 1700000000, "last_available": 1700000100 if st == "NOT_AVAILABLE" else 0, "blocks": [[0, 9, 1, 1, 1, 1, 1]]}])
+            ev = c.wait_event(lambda m: m.get("ev") == "model.net" and m["d"]["model"] == MID and m["d"]["net"] == word, 10)
+            seen[st] = (net_of(c).get(MID), bool(ev))
+        good = all(seen[st][1] for st in seen) and seen["SLOW"][0] == ("slow", None) and seen["NOT_AVAILABLE"][0] == ("not_available", 1700000100) and seen["UNKNOWN"][0] == ("unknown", None)
+        status_file(e, [{"model": "ab" * 16, "state": "SLOW", "since": 1, "last_available": 0}])
+        none_line = wait_for(lambda: net_of(c).get(MID) == (None, None), 10)
+        status_file(e, [{"model": h, "state": "SLOW", "since": 1, "last_available": 0}], age=400)
+        time.sleep(5)
+        old = net_of(c).get(MID)
+        log = e.log()
+        quiet = h not in log and MID not in log.split("a model's state on the network")[-1]
+        report("MD40", good and bool(none_line) and old == (None, None) and quiet,
+               f"each state's word and event {seen}; no line for the model: null {bool(none_line)}; a file 400 s old: {old}; no hash in the state's log lines {quiet}")
+    finally:
+        close(e, c, d)
+
+
+def md41():
+    """160.1: a line that does not read among good ones is skipped alone; of two lines of one model the later counts; the
+    65th line is not read"""
+    marks, e, c, d = node_engine()
+    try:
+        node_up(marks); h = MID[:32].lower()
+        status_file(e, ["not json\n", {"model": h, "state": "AVAILABLE", "since": 1, "last_available": 1}, {"model": h.upper(), "state": "SLOW"}, {"model": h, "state": "GONE"}, {"model": h, "state": "AT_RISK", "since": 2, "last_available": 0}])
+        a = wait_for(lambda: net_of(c).get(MID) == ("at_risk", None), 10)
+        status_file(e, [{"model": "%032x" % (i + 1), "state": "SLOW"} for i in range(64)] + [{"model": h, "state": "SLOW"}])
+        b = wait_for(lambda: net_of(c).get(MID) == (None, None), 10)
+        report("MD41", bool(a) and bool(b), f"a bad line among good ones, the later of two: at_risk {bool(a)}; the model on the 65th line: not read {bool(b)}")
+    finally:
+        close(e, c, d)
+
+
+def card_bytes(model_hex32, first, last, door=None, fields=None):
+    """a card's bytes as mt-card.h's parse reads them (its structure alone: the node checks the rest before it writes a
+    view's file): DNC1 | length u16 | fields (type u8 | length u16 | value) in rising order | 64 bytes of signature"""
+    f = {1: b"k" * 32, 3: b"n" * 8 + bytes([5]), 4: bytes(8), 5: bytes(12),
+         6: bytes.fromhex(model_hex32) + first.to_bytes(2, "little") + last.to_bytes(2, "little") + bytes(4)}
+    if door is not None:
+        f[21] = door if isinstance(door, bytes) else door.to_bytes(2, "little")
+    f.update(fields or {})
+    body = b"".join(bytes([t]) + len(v).to_bytes(2, "little") + v for t, v in sorted(f.items()))
+    total = 6 + len(body) + 64
+    return b"DNC1" + total.to_bytes(2, "little") + body + b"s" * 64
+
+
+def cards_put(e, cards):
+    dd = os.path.join(e.data, "D", "cards"); os.makedirs(dd, exist_ok=True)
+    for name, b in cards.items():
+        with open(os.path.join(dd, name), "wb") as fh:
+            fh.write(b)
+
+
+def dials(marks):
+    out = []
+    for p in glob.glob(os.path.join(marks, "node-dial-*.txt")):
+        out += [json.loads(x) for x in open(p, encoding="utf-8") if x.strip()]
+    return sorted(out, key=lambda x: x["mono"])
+
+
+def dead_publisher(tag):
+    m = json.loads(json.dumps(M))
+    for f in m["files"]:
+        FILES[f["sha256"]] = entry_bytes(f)
+        f["sources"] = [{"url": "http://127.0.0.1:1/dead/model.gguf", "ranges": f["sources"][0]["ranges"]}]
+    p = os.path.join(T, "manifest-%s.json" % tag); json.dump(m, open(p, "w"))
+    return p
+
+
+def unit_layers(c, k):
+    u = [x for x in c.call("model.list")["r"] if x["id"] == MID][0]["units"][k]
+    return u["lo"], u["hi"]
+
+
+def md42():
+    """161 (PS-I1, PS-I3): the publisher dead and no holder in the manifest; a card of the node's view names the model,
+    covers the unit and carries a store door; the stand-in node's `dial ... store` answers the suite's own server: the
+    job waits in NEEDS_PEER_YES with its figure before any byte is asked, then ends DONE from the holder"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        if " " in e.data:
+            report("MD42", True, "SKIP: the data folder's path holds a space, which the node's dial line cannot name (161.3): run it where it holds none"); return
+        c.call("model.watch"); node_up(marks); reset()
+        lo, hi = unit_layers(c, 0)
+        cards_put(e, {"aa-holder.card": card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001)})
+        json.dump({"answer": "ok 127.0.0.1:%d" % PORT}, open(os.path.join(marks, "dial.json"), "w"))
+        j = c.call("model.fetch", {"model": MID, "parts": [0]})["r"]["job"]
+        w = job_done(c, j, 120)
+        asked_before = S["served"]; n_dials = len(dials(marks))
+        mb = w and w["d"].get("mb")
+        yes = c.call("model.peer_yes", {"job": j, "mb": mb})
+        end = job_done(c, j, 120)
+        log = e.log()
+        quiet = "aa-holder" not in log and ("127.0.0.1:%d" % PORT) not in log
+        ok = w and w["d"]["state"] == "NEEDS_PEER_YES" and mb and asked_before == 0 and n_dials >= 1 and yes.get("ok") and end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and quiet
+        report("MD42", ok, f"waited {w and w['d']['state']} for {mb} MB after {n_dials} dial(s), nothing taken first {asked_before == 0}; with the yes: {end and end['d']['state']} from {end and end['d']['source']}; "
+               f"no card's name and no address in the log {quiet}")
+    finally:
+        close(e, c, d)
+
+
+def md43():
+    """161.2, 161.3 (PS-I5): cards that are no holder of the file are never dialed (no field 21, port 0, a field of three
+    bytes, another model, layers that do not cover the unit, a .card.gone, a file over 1,200 bytes); of six holders four
+    are dialed; a node that does not know `store` is asked once and said once"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial2"))
+    marks, e, c, d = node_engine(rp)
+    try:
+        if " " in e.data:
+            report("MD43", True, "SKIP: the data folder's path holds a space (161.3)"); return
+        c.call("model.watch"); node_up(marks); reset()
+        h = MID[:32].lower(); lo, hi = unit_layers(c, 1)
+        bad = {"b1-nodoor.card": card_bytes(h, 0, hi + 5), "b2-port0.card": card_bytes(h, 0, hi + 5, 0), "b3-three.card": card_bytes(h, 0, hi + 5, b"\x01\x02\x03"),
+               "b4-other.card": card_bytes("cd" * 16, 0, hi + 5, 41002), "b5-gone.card.gone": card_bytes(h, 0, hi + 5, 41003), "b6-big.card": card_bytes(h, 0, hi + 5, 41004) + b"x" * 1300}
+        if lo > 0:
+            bad["b7-before.card"] = card_bytes(h, 0, lo - 1, 41005)
+        cards_put(e, bad)
+        json.dump({"answer": "err no answer from the member"}, open(os.path.join(marks, "dial.json"), "w"))
+        j = c.call("model.fetch", {"model": MID, "parts": [1]})["r"]["job"]
+        end1 = job_done(c, j, 120); none = len(dials(marks))
+        cards_put(e, {"c%d-holder.card" % i: card_bytes(h, 0, hi + 5, 42000 + i) for i in range(6)})
+        j2 = c.call("model.fetch", {"model": MID, "parts": [1]})["r"]["job"]
+        end2 = job_done(c, j2, 120)
+        named = sorted({os.path.basename(x["line"].split(" ")[1].replace("\\", "/")) for x in dials(marks)})
+        os.remove(os.path.join(marks, "dial.json"))   # the suite's own mark, outside the lab's tree: an older node from here on
+        j3 = c.call("model.fetch", {"model": MID, "parts": [1]})["r"]["job"]
+        end3 = job_done(c, j3, 120); after = [x for x in dials(marks) if x["said"].startswith("err a port")]
+        said = e.log().count("does not know a store's door")
+        ok = none == 0 and end1 and end1["d"]["state"] == "FAILED" and named == ["c0-holder.card", "c1-holder.card", "c2-holder.card", "c3-holder.card"] and end2 and end2["d"]["state"] == "FAILED" and len(after) == 1 and said == 1
+        report("MD43", ok, f"seven files that are no holder: {none} dials, the job {end1 and end1['d']['state']}; six holders: dialed {named}; an older node: asked {len(after)} time(s), said {said} time(s)")
+    finally:
+        close(e, c, d)
+
+
+def md44():
+    """161.6: the first holder answers 404 for the file (it does not hold it), the second holds it: the file comes whole
+    from the second, within the owner's yes"""
+    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial3"))
+    marks, e, c, d = node_engine(rp)
+    empty = Srv(("127.0.0.1", 0), type("H404", (http.server.BaseHTTPRequestHandler,), {"do_GET": lambda s: (s.send_response(404), s.end_headers()), "log_message": lambda s, *a: None}))
+    threading.Thread(target=empty.serve_forever, daemon=True).start()
+    try:
+        if " " in e.data:
+            report("MD44", True, "SKIP: the data folder's path holds a space (161.3)"); return
+        c.call("model.watch"); node_up(marks); reset()
+        h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
+        cards_put(e, {"a1.card": card_bytes(h, 0, hi + 5, 41001), "a2.card": card_bytes(h, 0, hi + 5, 41002)})
+        json.dump({"by_name": {"a1.card": "ok 127.0.0.1:%d" % empty.server_address[1], "a2.card": "ok 127.0.0.1:%d" % PORT}}, open(os.path.join(marks, "dial.json"), "w"))
+        j = c.call("model.fetch", {"model": MID, "parts": [0]})["r"]["job"]
+        w = job_done(c, j, 120); mb = w and w["d"].get("mb")
+        c.call("model.peer_yes", {"job": j, "mb": mb})
+        end = job_done(c, j, 240)
+        ok = w and w["d"]["state"] == "NEEDS_PEER_YES" and end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and store_ok(e, ENT[0])
+        report("MD44", ok, f"waited {w and w['d']['state']}; after a holder's 404s: {end and end['d']['state']} from {end and end['d']['source']}; the file whole in the store {bool(store_ok(e, ENT[0]))}")
+    finally:
+        empty.shutdown(); close(e, c, d)
+
+
+TESTS = {"MD40": md40, "MD41": md41, "MD42": md42, "MD43": md43, "MD44": md44,
+         "MD1": md1, "MD2": md2, "MD3": md3, "MD4": md4, "MD5": md5, "MD6": md6, "MD7": md7, "MD8": md8, "MD9": md9, "MD10": md10, "MD11": md11, "MD12": md12, "MD13": md13, "MD14": md14, "MD15": md15, "MD16": md16, "MD17": md17, "MD18": md18, "MD19": md19, "MD20": md20, "MD21": md21, "MD22": md22, "MD23": md23, "MD24": md24, "MD25": md25, "MD26": md26, "MD27": md27, "MD28": md28, "MD29": md29, "MD30": md30, "MD31": md31, "MD32": md32, "MD33": md33, "MD34": md34, "MD35": md35, "MD36": md36}
 
 if __name__ == "__main__":
     try:

@@ -12,6 +12,7 @@ static const char* const RP_PLACES[] = {   // release-profile-spec 4.2: the clos
     "head_ngl", "cpu_only", "modelhex",
     "exam_share", "local_cards", "files",
     "own_keys_file",
+    "inlog_dir",   // section 162.2 (P149): head-serve's MT_BLOCK_INLOG_DIR, the folder of its sealed spill file (chain-spec 27.10 (2)); the profile has no row for it yet
     "key_ages_file", "proven_file"};   // section 157 (P148): the member's MT_BLOCK_KEY_AGES (the node's own ages file) and head-serve's MT_BLOCK_PROVEN_FILE (its own file in the data folder)   // own_keys_file: section 146 (P146), the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)   // files: section 98.2 (P98), the release's data files' folder (a Mac bundle's Resources)   // section 81 (P69; the network's G.36 (c)): head-serve's exam share, the local cards' folder   // modelhex: section 72 (UT-E2, the network's E.17 (a))   // decision 232 (the network's rounds 407 and 409, a29f55f): filled empty until the owner's switch (E.16 (d))
 static const char* const RP_ACTIONS[] = {"again", "refused", "repair", "stop", "end", "end-failed", "end-unavailable"};
 static const char* const RP_ONESHOT[] = {"--selftest", "--make-keys", "--protect-keys", "--show-keys", "--router-kind",

@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.104";
-static const char* ROUND = "P148";
+static const char* VERSION = "0.1.105";
+static const char* ROUND = "P149";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -2741,6 +2741,236 @@ static void serve_act() {    // outside g_mu
         g_store_ask = std::async(std::launch::async, [host, port, tok, line] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\n" + line + "\n", got, 2000); return got; });
     }
 }
+// ---- section 160 (P149; open item C.13): the network's state of a model, as this computer's own node measures it. The
+// node's file D/models.status (directory-spec 12.4) is read here and never written; it is believed only while the node is
+// up and the file is fresh (MS-I1). A model the node has no line for has no state
+struct NetState { string state; double since = 0, last = 0; };
+static std::mutex g_net_mu;
+static std::map<string, NetState> g_netst;      // by the model's hash, 32 lower-case hex (under g_net_mu)
+static string g_net_stamp;                    // the file's time and size at the last read (net_look's thread alone, as the two below)
+static uint64_t g_net_next = 0;
+static bool g_net_any = false;
+static const char* net_word(const string& s) {   // the node's five words to the ops' (160.2); nullptr: none of them
+    return s == "AVAILABLE" ? "available" : s == "SLOW" ? "slow" : s == "AT_RISK" ? "at_risk" : s == "NOT_AVAILABLE" ? "not_available" : s == "UNKNOWN" ? "unknown" : nullptr;
+}
+// 160.1, pure: the file's lines. A line that does not read is skipped alone; two lines of one model: the later; 64 lines at most
+static std::map<string, NetState> net_parse(const string& text) {
+    std::map<string, NetState> out;
+    size_t at = 0; int lines = 0;
+    while (at < text.size() && lines < 64) {
+        size_t e = text.find('\n', at); if (e == string::npos) e = text.size();
+        string ln = text.substr(at, e - at); at = e + 1;
+        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+        if (ln.empty()) continue;
+        lines++;
+        J j;
+        if (!dn::parse(ln, j) || !j.is_obj()) continue;
+        const string m = j.str("model"); const char* w = net_word(j.str("state"));
+        bool hexok = m.size() == 32;
+        for (char c : m) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) hexok = false;
+        if (!hexok || !w) continue;
+        NetState s; s.state = w; s.since = j.num("since", 0); s.last = j.num("last_available", 0);
+        out[m] = s;
+    }
+    return out;
+}
+// 160.1, pure: the file is believed when it was written within 150 s of this computer's clock, either way (the node writes it every 60 s)
+static bool net_fresh(double file_time, double now) { return file_time > 0 && std::fabs(now - file_time) <= 150.0; }
+// 160.2, pure (MS-I3): only a question whose answer needs computers beyond this one is refused, and only for "not available"
+static bool net_refuses(bool needs_network, const string& state) { return needs_network && state == "not_available"; }
+static string net_hash_of(const string& model_id) {
+    string h = model_id.substr(0, 32); for (auto& c : h) c = (char)tolower((unsigned char)c);
+    return h;
+}
+static string net_state_of(const string& model_id, double& last) {   // "" while the node has no fresh line for it
+    std::lock_guard<std::mutex> g(g_net_mu);
+    auto it = g_netst.find(net_hash_of(model_id));
+    if (it == g_netst.end()) { last = 0; return ""; }
+    last = it->second.last; return it->second.state;
+}
+static void net_look() {   // the main loop's, outside g_mu; every 2 s
+    const uint64_t nowm = mono_ms();
+    if (nowm < g_net_next) return;
+    g_net_next = nowm + 2000;
+    bool up;
+    { std::lock_guard<std::mutex> g2(g_store_mu); up = g_store_node.up; }
+    std::map<string, NetState> got; bool known = false;
+    if (up) {
+        const Path d = dnos::join(P.data, DN_T("D"));
+        for (auto& e : dnos::list_dir(d)) {
+            if (e.dir || e.name != Path(DN_T("models.status"))) continue;
+            if (!net_fresh(e.mtime, unix_now()) || e.size > 262144) break;   // an old file (a node that hangs): no state, never a wrong one
+            const string stamp = std::to_string(e.mtime) + ":" + std::to_string(e.size);
+            if (g_net_any && stamp == g_net_stamp) return;                   // not written since: what is held stands
+            string t;
+            if (!read_file(dnos::join(d, DN_T("models.status")), t, 262144)) break;
+            got = net_parse(t); g_net_stamp = stamp; known = true;
+            break;
+        }
+    }
+    if (!known) g_net_stamp.clear();
+    g_net_any = known;
+    std::vector<std::pair<string, NetState>> changed;   // the hash, and its state now ("" in state: none any more)
+    {
+        std::lock_guard<std::mutex> g(g_net_mu);
+        for (auto& kv : g_netst) { auto it = got.find(kv.first); if (it == got.end()) changed.push_back({kv.first, NetState()}); }
+        for (auto& kv : got) { auto it = g_netst.find(kv.first); if (it == g_netst.end() || it->second.state != kv.second.state || it->second.last != kv.second.last) changed.push_back(kv); }
+        g_netst = got;
+    }
+    if (changed.empty()) return;
+    std::vector<std::pair<string, NetState>> tell;      // by the model's id, for the pages
+    {
+        std::lock_guard<std::mutex> g(g_md_mu);
+        for (auto& kv : g_md_cat) for (auto& ch : changed) if (net_hash_of(kv.first) == ch.first) tell.push_back({kv.first, ch.second});
+    }
+    for (auto& ch : changed) LOG.line("MODEL", string("a model's state on the network: ") + (ch.second.state.empty() ? "not known any more" : ch.second.state) + " (section 160)");   // never a name or a hash
+    std::vector<std::shared_ptr<Client>> cs;
+    { std::lock_guard<std::mutex> g(g_mu); cs = g_clients; }
+    for (auto& x : tell) {
+        J d = J::obj(); d.set("model", x.first); d.set("net", x.second.state.empty() ? J() : J(x.second.state)); d.set("net_last", x.second.last > 0 ? J(x.second.last) : J());
+        for (auto& c : cs) {
+            std::vector<double> subs;
+            { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "model") subs.push_back(s.first); }
+            for (double s : subs) c->event(s, "model.net", d);
+        }
+    }
+}
+static const char* net_selftest_fail() {
+    const string hx = "00112233445566778899aabbccddeeff", hy = "ffeeddccbbaa99887766554433221100";
+    string t = "{\"model\":\"" + hx + "\",\"state\":\"AVAILABLE\",\"since\":10,\"last_available\":10,\"blocks\":[[0,9,3,2,2,2,1]],\"states\":[\"AVAILABLE\"]}\n"
+               "not json\r\n"
+               "{\"model\":\"" + hy + "\",\"state\":\"NOT_AVAILABLE\",\"since\":50,\"last_available\":40}\r\n"
+               "{\"model\":\"XX112233445566778899aabbccddeeff\",\"state\":\"SLOW\"}\n"
+               "{\"model\":\"" + hx + "\",\"state\":\"GONE\"}\n"
+               "\n"
+               "{\"model\":\"" + hx + "\",\"state\":\"AT_RISK\",\"since\":60,\"last_available\":0}\n";
+    auto m = net_parse(t);
+    if (m.size() != 2 || m[hx].state != "at_risk" || m[hx].last != 0 || m[hy].state != "not_available" || m[hy].last != 40 || m[hy].since != 50) return "the lines' reading (a bad line skipped alone, the later of two)";
+    if (string(net_word("SLOW")) != "slow" || string(net_word("UNKNOWN")) != "unknown" || net_word("slow") || net_word("")) return "the five words";
+    string many; for (int i = 0; i < 70; i++) { char b[40]; snprintf(b, sizeof b, "%032x", i + 1); many += string("{\"model\":\"") + b + "\",\"state\":\"SLOW\"}\n"; }
+    if (net_parse(many).size() != 64 || !net_parse("").empty()) return "64 lines at most";
+    if (!net_fresh(1000, 1100) || !net_fresh(1000, 1150) || net_fresh(1000, 1151) || net_fresh(1200, 1000) || !net_fresh(1100, 1000) || net_fresh(0, 10)) return "the file's age";
+    if (!net_refuses(true, "not_available") || net_refuses(false, "not_available") || net_refuses(true, "at_risk") || net_refuses(true, "unknown") || net_refuses(true, "") || net_refuses(true, "slow")) return "the refusal's rule";
+    if (net_hash_of("00112233445566778899AABBCCDDEEFF0123") != hx) return "a model's hash from its id";
+    return nullptr;
+}
+
+// ---- section 161 (P149; open item E.3b, 147.5's part 3): a holder found by a dial. After every source the manifest names
+// was left, the cards of the node's own view (directory-spec 10.3's folder) that name this model, cover the file's layers
+// and carry a store door (link-spec 15b's field 21) are dialed through this computer's own node, `dial FILE store`; each
+// answer `ok 127.a.b.c:PORT` is one `peer` source, used only within the owner's yes (SH-I3)
+// 161.3, pure: the node's answer. 0: a mapped address (host and port set); 1: the card names no store door; 2: a node that
+// does not know `store`; 3: another refusal, or an address that is not this computer's loopback; 4: no answer
+static int dial_answer(string got, string& host, int& port) {
+    size_t e = got.find_first_of("\r\n"); if (e != string::npos) got.resize(e);
+    while (!got.empty() && got.back() == ' ') got.pop_back();
+    if (got.empty()) return 4;
+    if (got.rfind("ok ", 0) == 0) {
+        const string a = got.substr(3); const size_t c = a.rfind(':');
+        if (c == string::npos) return 3;
+        const string h = a.substr(0, c), p = a.substr(c + 1);
+        if (!dnfetch::loopback4(h) || p.empty() || p.size() > 5 || p[0] == '0') return 3;
+        int v = 0;
+        for (char ch : p) { if (ch < '0' || ch > '9') return 3; v = v * 10 + (ch - '0'); }
+        if (v < 1 || v > 65535) return 3;
+        host = h; port = v; return 0;
+    }
+    if (got.find("names no store door") != string::npos) return 1;
+    if (got.rfind("err a port 1-65535", 0) == 0 || got.rfind("err", 0) != 0) return 2;
+    return 3;
+}
+// 161.2, pure: whether a card's bytes name a holder of the file: field 6 of this model (its first 16 bytes the hash), its
+// layers covering lo..hi (any: every card of the model), field 21 two bytes naming a port above 0 (SP-I7's form)
+static bool card_holds(const string& w, const string& model16, int lo, int hi, bool any) {
+    if (w.empty() || w.size() > mtcard::CARD_MAX || model16.size() != 16) return false;
+    mtcard::Card c;
+    if (!mtcard::parse(w, c).empty()) return false;
+    const string& b = mtcard::fld(c, mtcard::F_BLOCK);
+    const string& s = mtcard::fld(c, 21);   // link-spec 15b: the store door
+    if (b.size() != 24 || b.compare(0, 16, model16) != 0) return false;
+    if (s.size() != 2 || mtcard::get(s, 0, 2) == 0) return false;
+    const int first = (int)mtcard::get(b, 16, 2), last = (int)mtcard::get(b, 18, 2);
+    return any || (first <= lo && hi <= last);
+}
+static bool g_dial_old_said = false, g_dial_space_said = false;
+static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha) {   // the models' worker, no lock held
+    std::vector<dnfetch::Src> out;
+    StoreNode sn;
+    { std::lock_guard<std::mutex> g2(g_store_mu); sn = g_store_node; }
+    string model16(16, '\0');
+    const string mh = net_hash_of(model_id);
+    if (!sn.up || !dnfetch::hex64(sha) || mh.size() != 32 || !mtid::unhex(mh, (uint8_t*)&model16[0], model16.size())) return out;
+    const Path dir = dnos::join(dnos::join(P.data, DN_T("D")), DN_T("cards"));
+    if (U(dir).find(' ') != string::npos) {   // 161.3: the node splits its line at spaces
+        if (!g_dial_space_said) { g_dial_space_said = true; LOG.line("MODEL", "no holder is asked: the data folder's path holds a space, which the node's dial line cannot name (161.3)"); }
+        return out;
+    }
+    std::vector<string> names;
+    for (auto& e : dnos::list_dir(dir)) {
+        const string n = U(e.name);
+        if (!e.dir && n.size() > 5 && n.compare(n.size() - 5, 5, ".card") == 0 && e.size <= mtcard::CARD_MAX) names.push_back(n);
+    }
+    std::sort(names.begin(), names.end());
+    int dials = 0, held = 0;
+    for (auto& n : names) {
+        if (dials >= 4 || g_stop.load()) break;   // PS-I5
+        const Path f = dnos::join(dir, W(n));
+        string w;
+        if (!dnos::read_file(f, w, mtcard::CARD_MAX) || !card_holds(w, model16, lo, hi, any)) continue;
+        held++; dials++;
+        string got, host; int port = 0;
+        dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\ndial " + U(f) + " store\n", got, 15000);
+        const int a = dial_answer(got, host, port);
+        if (a == 2) {
+            if (!g_dial_old_said) { g_dial_old_said = true; LOG.line("MODEL", "this computer's node does not know a store's door (an older node): no holder is asked (161.3)"); }
+            break;
+        }
+        if (a != 0) continue;
+        dnfetch::Src s; s.url = "http://" + host + ":" + std::to_string(port) + "/" + sha; s.peer = true; s.dial_host = host; s.allow.insert(host);
+        out.push_back(s);
+    }
+    LOG.line("MODEL", "holders of a file: " + std::to_string(held) + " card(s) with a store's door, " + std::to_string(out.size()) + " reached (section 161)");   // PS-I4: counts alone
+    return out;
+}
+static const char* holders_selftest_fail() {
+    string h; int p = 0;
+    if (dial_answer("ok 127.0.1.7:41234\n", h, p) != 0 || h != "127.0.1.7" || p != 41234) return "a mapped address";
+    if (dial_answer("ok 127.0.0.1:65535\r\n", h, p) != 0 || p != 65535) return "the port's end";
+    if (dial_answer("ok 10.0.0.5:41234\n", h, p) != 3 || dial_answer("ok 127.0.1.7:0\n", h, p) != 3 || dial_answer("ok 127.0.1.7:65536\n", h, p) != 3 || dial_answer("ok 127.0.1.7\n", h, p) != 3
+        || dial_answer("ok 127.0.1:80\n", h, p) != 3 || dial_answer("ok 127.0.1.7:08\n", h, p) != 3 || dial_answer("ok 127.0.01.7:80\n", h, p) != 3 || dial_answer("ok 127.0.1.256:80\n", h, p) != 3) return "an address that is not this computer's loopback, or no port";
+    if (dial_answer("err the card names no store door\n", h, p) != 1 || dial_answer("err a port 1-65535, or -\n", h, p) != 2 || dial_answer("?\n", h, p) != 2
+        || dial_answer("err no answer from the member\n", h, p) != 3 || dial_answer("", h, p) != 4 || dial_answer("\n", h, p) != 4) return "no door, an older node, another refusal, no answer";
+    if (!dnfetch::loopback4("127.0.0.1") || !dnfetch::loopback4("127.255.0.9") || dnfetch::loopback4("10.0.0.1") || dnfetch::loopback4("127.0.0") || dnfetch::loopback4("127.0.0.1.") || dnfetch::loopback4("127.0.0.1:80")
+        || dnfetch::loopback4("localhost") || dnfetch::loopback4("") || dnfetch::loopback4("127.0.0.-1") || dnfetch::loopback4("127.1")) return "the loopback's form";
+    {   // the gate (PS-I2): a dialed source to its own address alone; the manifest's rule unchanged
+        dnfetch::Opts o; dnfetch::Src s; s.peer = true; s.dial_host = "127.0.1.7";
+        dnfetch::Url u1, u2, u3, u4;
+        if (!dnfetch::crack("http://127.0.1.7:41234/x", u1) || !dnfetch::crack("http://127.0.1.8:41234/x", u2) || !dnfetch::crack("http://192.0.2.1/x", u3) || !dnfetch::crack("http://127.0.0.1:9/x", u4)) return "the test's own addresses";
+        if (!dnfetch::may_ask_src(u1, s, o) || dnfetch::may_ask_src(u2, s, o) || dnfetch::may_ask_src(u3, s, o) || !dnfetch::may_ask_src(u4, s, o)) return "a dialed source's gate";
+        dnfetch::Src away = s; away.dial_host = "192.0.2.1";
+        dnfetch::Src man; man.peer = true;
+        dnfetch::Src pub; pub.dial_host = "127.0.1.7";
+        if (dnfetch::may_ask_src(u3, away, o) || dnfetch::may_ask_src(u1, man, o) || dnfetch::may_ask_src(u1, pub, o) || dnfetch::may_ask(u1, true, o)) return "a far address, a manifest's source and a publisher are not admitted by a dial";
+    }
+    {   // a card taken or left by its fields
+        const string model16("\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10", 16);
+        auto card = [&](const string& model, int first, int last, const string& door) {
+            mtcard::Card c;
+            c.f[mtcard::F_KEY] = string(32, 'k'); c.f[mtcard::F_PROOF] = string(8, 'n') + string(1, (char)5); c.f[mtcard::F_SEQ] = string(8, '\0'); c.f[mtcard::F_TIME] = string(12, '\0');
+            string b = model; mtcard::put(b, (uint64_t)first, 2); mtcard::put(b, (uint64_t)last, 2); mtcard::put(b, 0, 4);
+            c.f[mtcard::F_BLOCK] = b;
+            if (!door.empty()) c.f[21] = door;
+            return mtcard::body(c) + string(64, 's');
+        };
+        const string door("\x12\xa1", 2);
+        if (!card_holds(card(model16, 0, 15, door), model16, 4, 7, false) || !card_holds(card(model16, 4, 7, door), model16, 4, 7, false)) return "a card whose layers cover the unit's";
+        if (card_holds(card(model16, 5, 15, door), model16, 4, 7, false) || card_holds(card(model16, 0, 6, door), model16, 4, 7, false) || !card_holds(card(model16, 5, 6, door), model16, 4, 7, true)) return "a unit outside the card's layers; any card for the common part";
+        if (card_holds(card(model16, 0, 15, ""), model16, 4, 7, false) || card_holds(card(model16, 0, 15, string(2, '\0')), model16, 4, 7, false) || card_holds(card(model16, 0, 15, string("\x12\xa1\x00", 3)), model16, 4, 7, false)) return "no door, port 0, a field of three bytes";
+        if (card_holds(card(string(16, 'x'), 0, 15, door), model16, 4, 7, true) || card_holds("not a card", model16, 4, 7, true) || card_holds(string(1300, 'c'), model16, 4, 7, true) || card_holds(card(model16, 0, 15, door), "short", 4, 7, true)) return "another model's card, bytes that are no card";
+    }
+    return nullptr;
+}
+
 static const char* store_tell_selftest_fail() {
     if (store_answer("ok 50123\n") != 0 || store_answer("ok -\n") != 1 || store_answer("?\n") != 2 || store_answer("bad: what\n") != 2 || store_answer("") != 5 || store_answer("\n") != 5) return "admitted, closed, an older node, no answer";
     if (store_answer("err port 50123 is one of the open ports (a member's door)\n") != 3 || store_answer("err port 50123 is this node's own control port\r\n") != 3 || store_answer("err port 50123 is this node's own status port\n") != 3) return "the three refusals that ask for another port";
@@ -2797,6 +3027,14 @@ static int selftest() {
             check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
             const char* pw = cr_pen_selftest_fail();
             check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
+        {   // sections 160 to 162 (P149): a model's state on the network, a holder found by a dial, the idle close's word
+            const char* n9 = net_selftest_fail();
+            check(!n9, n9 ? (string("160: a model's state on the network: ") + n9).c_str() : "160: the node's file read (five states, a line that does not read skipped alone, the later of two, 64 lines at most); believed within 150 s of this computer's clock either way; only a question that needs other computers refused, and only for not available; a model's hash from its id");
+            const char* h9 = holders_selftest_fail();
+            check(!h9, h9 ? (string("161: a holder found by a dial: ") + h9).c_str() : "161: the node's answers to a dial read (a mapped loopback address, no store door, an older node, another refusal, no answer); the loopback's form; a dialed source asked at its own address alone, a manifest's source and a publisher not admitted by a dial; a card taken by its model, its layers and its store door, left for port 0, a field of another size or another model");
+            const char* c9 = close_word_selftest_fail();
+            check(!c9, c9 ? (string("162: the idle close's word: ") + c9).c_str() : "162: the close after 600 s without a turn says why (idle), every other close says the op alone; the head's folder for its kept input in the profile's names");
         }
         {   // sections 154 and 156 (P148): the forms of mt-node v9.8x
             const char* x8 = crn_p148_selftest_fail();
@@ -3163,6 +3401,7 @@ int main(int argc, char** argv) {
         devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers
         serve_act();       // section 147 (P146): the store's door opened or closed (never under g_mu)
         md_later_look();   // E.15 (e): a file its reader kept, removed once free (the models' lock, never under g_mu)
+        net_look();        // section 160 (P149): the node's file of the models' states, read every 2 s (never under g_mu)
         if (mono_ms() >= next_rotate) { rotate_logs(); next_rotate = mono_ms() + 3600 * 1000; }
     }
 

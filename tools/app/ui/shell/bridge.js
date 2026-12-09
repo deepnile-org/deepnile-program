@@ -64,7 +64,10 @@
     if (m.shell === "links") { syslinks = Array.isArray(m.system) ? m.system.filter(function (x) { return typeof x === "string"; }) : []; return; }   /* section 83 */
     if (m.shell === "platform") { if (["windows", "linux", "macos"].indexOf(m.os) >= 0) sysos = m.os; return; }   /* section 130 (frame.js keeps its own handler) */
     if (m.shell === "link") {                    /* section 137.4: nine digits or the fact of a link that is not whole, never an address (LK-I4); answered, so the frame forgets it */
-      wv.postMessage({ shell: "link_taken" });
+      /* section 159 (LK-I19): the answer names the number the frame gave this link, so that an answer for a link the
+         frame has replaced meanwhile never makes it forget the newer one; a frame from before round P149 gives no
+         number and gets the plain answer */
+      wv.postMessage(typeof m.n === "number" ? { shell: "link_taken", n: m.n } : { shell: "link_taken" });
       if (m.kind === "credits") {                /* section 142.4 (AL-I3): forty lower-case hexadecimal characters, checked again here, or the fact of one that is not whole */
         var lc = { kind: "credits", to: m.bad !== true && typeof m.to === "string" && /^[0-9a-f]{40}$/.test(m.to) ? m.to : null };
         if (linkfns.length) linkfns.forEach(function (f) { f(lc); }); else linkheld = lc;

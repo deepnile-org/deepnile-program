@@ -32,7 +32,7 @@
   function loadModels() {
     return Promise.all([DNE.call("model.list"), loadMembers()]).then(function (r) {
       var list = [], seen = {};
-      if (r[0].ok) (r[0].r || []).forEach(function (x) { if (!seen[x.id]) { seen[x.id] = 1; list.push({ id: x.id, name: x.name, advised: !!(x.advised && x.advised.length), ask_mb: x.ask_mb, can_ask: x.can_ask !== false, ask_gb: x.ask_gb }); } });
+      if (r[0].ok) (r[0].r || []).forEach(function (x) { if (!seen[x.id]) { seen[x.id] = 1; list.push({ id: x.id, name: x.name, advised: !!(x.advised && x.advised.length), ask_mb: x.ask_mb, can_ask: x.can_ask !== false, ask_gb: x.ask_gb, net: x.net || null, net_last: x.net_last || 0 }); } });   /* net: section 160 (P149) */
       S.members.forEach(function (x) { if (!seen[x.model_id]) { seen[x.model_id] = 1; list.push({ id: x.model_id, name: x.model }); } });
       S.models = list;
       if (!S.model || !seen[S.model]) {
@@ -614,7 +614,7 @@
       } else { S.why = q.err && q.err.code === "not_ready" ? "owner" : "profile"; S.loads = false; }
       clearTimeout(S.poll);
       /* what changes by itself: the members starting (and with them the models this computer serves), the memory, a head */
-      if (S.shown && (["members", "memory", "busy", "model"].indexOf(S.why) >= 0 || S.loads)) S.poll = setTimeout(function () { (S.loads && !S.why ? loadMembers() : loadModels()).then(function () { side(); quote(); }); }, 2000);
+      if (S.shown && (["members", "memory", "busy", "model", "netoff"].indexOf(S.why) >= 0 || S.loads)) S.poll = setTimeout(function () { (S.loads && !S.why ? loadMembers() : loadModels()).then(function () { side(); quote(); }); }, 2000);
       if (S.shown && (!S.cur || !pathOf().length) && !S.live) render(); else { side(); input(); }
     });
   }
@@ -761,9 +761,23 @@
         go: function () { S.reach = k; if (S.cur) S.cur = S.cur; quote(); side(); } };
     }));
   }
+  function netLine(m) {   /* section 160 (P149): the node's word of this model on the network; nothing while it is available or not known */
+    if (m.net === "slow") return t("mo.net.slow");
+    if (m.net === "at_risk") return t("mo.net.risk");
+    if (m.net === "unknown") return t("mo.net.unknown");
+    if (m.net !== "not_available") return undefined;
+    var s = t("mo.net.off");
+    if (m.net_last) s += " " + t("mo.net.last").replace("{when}", new Intl.DateTimeFormat(document.documentElement.lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(m.net_last * 1000)));
+    return s;
+  }
+  function netWatch() {   /* section 160 (P149): a model's state on the network changed: the list read again, once for this engine */
+    if (S.netsub || DNE.state !== "up") return;
+    S.netsub = true;
+    DNE.watch("model.watch", function (ev) { if (ev === "model.net" && S.shown) loadModels().then(function () { render(); quote(); }); }).then(function (r) { if (!r.ok) S.netsub = false; });
+  }
   function modelMenu(b) {
     pop(b, t("tk.model"), S.models.map(function (m) {
-      return { name: m.name, on: S.model === m.id, rec: !!m.advised, line: m.ask_mb && !m.can_ask ? t("mo.askneed").replace("{g}", m.ask_gb) : undefined, go: function () {   /* section 78 */ if (S.cur && S.model !== m.id) { S.model = m.id; fresh(); } else { S.model = m.id; quote(); side(); } } };
+      return { name: m.name, on: S.model === m.id, rec: !!m.advised, line: m.ask_mb && !m.can_ask ? t("mo.askneed").replace("{g}", m.ask_gb) : netLine(m), off: m.net === "not_available" && S.model !== m.id, go: function () {   /* section 78; 160.3: the network's state, a model that is not available greyed */ if (S.cur && S.model !== m.id) { S.model = m.id; fresh(); } else { S.model = m.id; quote(); side(); } } };
     }));
   }
   function speedMenu(b) {
@@ -794,12 +808,13 @@
   }
 
   window.DNTalk = {
-    show: function () { var was = S.shown; S.shown = true; if (!was) loadModels().then(function () { render(); quote(); }); else render(); },
+    show: function () { var was = S.shown; S.shown = true; netWatch(); if (!was) loadModels().then(function () { render(); quote(); }); else render(); },
     hide: function () { S.shown = false; clearTimeout(S.poll); rows(); },
     render: function () { if (S.shown) { render(); grow(); } else rows(); },   /* grow: the input's height again in the new language's font */
     engine: function (s) {
       S.engine = s;
-      if (s === "up") { loadList(); if (S.shown) loadModels().then(function () { render(); quote(); }); }
+      if (s !== "up") S.netsub = false;   /* section 160: watched again on the next engine */
+      if (s === "up") { loadList(); if (S.shown) netWatch(); if (S.shown) loadModels().then(function () { render(); quote(); }); }
       else { S.convs = []; S.live = null; S.watchSub = 0; S.liveSub = 0; S.sending = false; rows(); }
     },
     title: function () { return S.cur ? (S.title || t("tk.new")) : S.openProject && projectOf(S.openProject) ? projectOf(S.openProject).name : t("tk.new"); },

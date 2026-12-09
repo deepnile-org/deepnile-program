@@ -56,7 +56,7 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.2.23";
+static const char* VERSION = "0.2.24";
 static const char* ROUND = "P145";
 static const char* SCHEME = "deepnile";
 static const string BASE = "deepnile://app/";
@@ -230,8 +230,14 @@ static void upd_now();                       // install.inc: "Restart to update"
 // Round P145 too: a held link no page took is dropped when its two minutes are over (a timer of its own; until now
 // only when the next page asked), and the log says, by its kind alone, when the page took a link and when one was
 // dropped.
-struct LinkHeld { bool on = false, bad = false, credits = false; string code, invite, to; int64_t at = 0; };
+// Section 159 (round P149): every link held has a number of its own (1 for the frame's first, one more at each
+// hold; a link that replaces a held one gets a new number). The page's message carries it as "n" and the page's
+// link_taken names it back; the frame forgets its link only at an answer that names the held link's number, so an
+// answer for a link that was replaced meanwhile never makes the frame forget the newer one (LK-I19). An answer with
+// no number is a page from before this round: it forgets what is held, as it did.
+struct LinkHeld { bool on = false, bad = false, credits = false, left = false; string code, invite, to; int64_t at = 0; uint32_t n = 0; };
 static LinkHeld g_link;
+static uint32_t g_link_n = 0;                // 159: the number of the last link held by this frame
 static int64_t g_link_hold_ms = 120000;      // a test switch makes it shorter (DN_TEST_LINK_HOLD_MS, with --test only)
 static guint g_link_src = 0;                 // the timer of a held link's two minutes
 static void link_wipe() {
@@ -269,7 +275,7 @@ static void link_arm() {                     // the timer for what is left of th
 // page's message needs no escaping. Anything else is held as a link that is not whole.
 static void link_hold(dnlink::Outside kind, const string& code, const string& invite, const string& to) {
     link_wipe();
-    g_link.on = true; g_link.at = mono_ms();
+    g_link.on = true; g_link.at = mono_ms(); g_link.n = ++g_link_n;   // 159: a new number at every hold
     g_link.credits = kind == dnlink::CREDITS || kind == dnlink::CREDITS_BAD;
     if (kind == dnlink::FRIEND && dnlink::nine_digits(code)) g_link.code = code;
     else if (kind == dnlink::INVITE && dnlink::invite_text(invite, g_link.invite)) { }
@@ -278,9 +284,19 @@ static void link_hold(dnlink::Outside kind, const string& code, const string& in
     link_arm();
 }
 // the page answered link_taken: the frame forgets what it held. Nothing held (a second answer, or one that came
-// after the drop): no line
-static void link_taken() {
+// after the drop): no line.
+// Section 159 (LK-I19): an answer that names a number forgets the held link only when the number is the held link's.
+// Any other "n" (an older link's, or one that is no number) changes nothing: the link stays held and its two minutes
+// run on. The log says so once for a held link, by the held link's kind alone. No "n" at all: a page from before
+// round P149, which forgets what is held as it always did
+static void link_taken(const J& m) {
     if (!g_link.on) return;
+    if (const J* n = m.get("n")) {
+        if (!n->is_num() || n->n != (double)g_link.n) {
+            if (!g_link.left) { g_link.left = true; log_line("LINK", string("an answer for another link was left: the held one stays (") + link_kind() + ")"); }
+            return;
+        }
+    }
     string kind = link_kind();
     link_wipe();
     log_line("LINK", "the page took the link (" + kind + "): the frame forgot it");
@@ -474,7 +490,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tray_tell(); links_tell(); link_tell(); }   // section 83; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken(m);   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12); 159: only the link the answer names (LK-I19)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") {
             string d = m.str("do");

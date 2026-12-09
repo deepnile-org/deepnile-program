@@ -61,7 +61,7 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.12";
+static const char* VERSION = "0.1.13";
 static const char* ROUND = "P145";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
@@ -279,8 +279,13 @@ static void window_do(const string& d) {          // the page's own three button
 // only when the next page asked), and the log says, by its kind alone, when the page took a link and when one was
 // dropped. The messages and the log's words are shell_pure.h's (dnmac::link_msg and its neighbours), so the cases
 // that need no window check them. Written with no Mac at hand: never compiled.
-struct LinkHeld { bool on = false, bad = false, credits = false; string code, invite, to; int64_t at = 0; };
+// Section 159 (round P149; never compiled): every link held has a number of its own (1 for the frame's first, one
+// more at each hold; a link that replaces a held one gets a new number). The page's message carries it as "n" and the
+// page's link_taken names it back; the frame forgets its link only at an answer that names the held link's number
+// (LK-I19; the rule is dnmac::link_answer). g_link_serial below is another count, the timer's own.
+struct LinkHeld { bool on = false, bad = false, credits = false, left = false; string code, invite, to; int64_t at = 0; uint32_t n = 0; };
 static LinkHeld g_link;
+static uint32_t g_link_n = 0;                 // 159: the number of the last link held by this frame
 static int64_t g_link_hold_ms = dnmac::LINK_HOLD_MS;   // a test switch makes it shorter (DN_TEST_LINK_HOLD_MS, with --test only)
 static uint64_t g_link_serial = 0;            // counts every hold and every forgetting: a timer's block knows its own link by it
 static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link.to.clear(); g_link = LinkHeld(); g_link_serial++; }
@@ -306,7 +311,7 @@ static void link_arm() {                          // on the main queue: the bloc
 static void link_tell() {
     if (!g_link.on || link_due()) return;
     string m;
-    dnmac::link_msg(m, g_link.credits, g_link.bad, g_link.code, g_link.invite, g_link.to);
+    dnmac::link_msg(m, g_link.n, g_link.credits, g_link.bad, g_link.code, g_link.invite, g_link.to);   // 159: with the held link's number
     if (g_view) {                                 // as to_page's script (dnmac::to_page_script), built in one buffer so that it can be wiped
         string script;
         dnmac::link_script(script, m);
@@ -317,9 +322,19 @@ static void link_tell() {
     dnlink::wipe(m);
 }
 // the page answered link_taken: the frame forgets what it held. Nothing held (a second answer, or one that came
-// after the drop): no line
-static void link_taken() {
-    if (!g_link.on) return;
+// after the drop): no line.
+// Section 159 (LK-I19; never compiled): an answer that names a number forgets the held link only when the number is
+// the held link's. Any other "n" changes nothing: the link stays held and its two minutes run on; the log says so
+// once for a held link, by the held link's kind alone. No "n" at all: a page from before round P149, which forgets
+// what is held as it always did
+static void link_taken(const J& m) {
+    const J* n = m.get("n");
+    dnmac::LinkAnswer a = dnmac::link_answer(g_link.on, g_link.n, n != nullptr, n && n->is_num(), n && n->is_num() ? n->n : 0);
+    if (a == dnmac::LINK_NONE) return;
+    if (a == dnmac::LINK_LEFT) {
+        if (!g_link.left) { g_link.left = true; log_line("LINK", dnmac::link_left_words(link_kind())); }
+        return;
+    }
     string kind = link_kind();
     link_wipe();
     log_line("LINK", dnmac::link_taken_words(kind.c_str()));
@@ -330,7 +345,7 @@ static void link_from_outside(const string& address) {   // on the main thread
     // the dropped line keeps its words of section 137 for every address that is neither kind of link
     if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return; }
     link_wipe();
-    g_link.on = true; g_link.at = mono_ms();
+    g_link.on = true; g_link.at = mono_ms(); g_link.n = ++g_link_n;   // 159: a new number at every hold
     g_link.credits = kind == dnlink::CREDITS || kind == dnlink::CREDITS_BAD;
     // held: the reader's own output and nothing else (digits, an invite's text or an address, each read once more)
     if (kind == dnlink::FRIEND && dnlink::nine_digits(code)) g_link.code = code;
@@ -352,7 +367,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); links_tell(); link_tell(); }   // 83: its system links (none); 137.4: a link that waits for a page
-        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken(m);   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12); 159: only the link the answer names (LK-I19)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") window_do(m.str("do"));
         else if (what == "size") {                // the first run's small window, or the main one (section 29), centred

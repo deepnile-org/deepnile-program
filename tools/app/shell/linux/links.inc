@@ -18,8 +18,9 @@ static int g_links_opened = 0;
 // and the page's own.
 static void link_tell() {
     if (!g_link.on || link_due()) return;
-    string m; m.reserve(64 + dnlink::INVITE_CHARS);
+    string m; m.reserve(96 + dnlink::INVITE_CHARS);
     m += g_link.credits ? "{\"shell\":\"link\",\"kind\":\"credits\"," : "{\"shell\":\"link\",\"kind\":\"friend\",";
+    { char nb[24]; snprintf(nb, sizeof nb, "\"n\":%u,", (unsigned)g_link.n); m += nb; }   // 159: the held link's number, ten digits at most
     if (g_link.bad) m += "\"bad\":true}";
     else if (!g_link.to.empty()) { m += "\"to\":\""; m += g_link.to; m += "\"}"; }
     else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }

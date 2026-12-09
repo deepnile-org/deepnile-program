@@ -299,6 +299,12 @@ window.DN_WORDS = {
   "mo.big": ["{p} parts of about {g} each. This computer can hold {n} of them.", "{p} أجزاء، كل منها نحو {g}. يستطيع هذا الجهاز حمل {n} منها."], "mo.big2": ["2 parts of about {g} each. This computer can hold {n} of them.", "جزءان، كل منهما نحو {g}. يستطيع هذا الجهاز حمل {n} منهما."], "mo.bigm": ["{p} parts of about {g} each. This computer can hold {n} of them.", "{p} جزءًا، كل منها نحو {g}. يستطيع هذا الجهاز حمل {n} منها."],
   "mo.askok": ["You can talk to it from this computer.", "تستطيع محادثته من هذا الجهاز."],   /* section 78 (AK) */
   "mo.askneed": ["Talking to it from this computer needs {g} GB of unused memory.", "محادثته من هذا الجهاز تحتاج إلى {g} جيجابايت من الذاكرة المتاحة."],
+  /* section 160 (P149): the model's state on the network, as this computer's node measures it; "available" shows no line */
+  "mo.net.slow": ["Available, but the computers that hold it are far or slow right now.", "متاح، لكن الأجهزة التي تحمله بعيدة أو بطيئة الآن."],
+  "mo.net.risk": ["Working now, but one of its parts is on a single computer. If that computer leaves, the model stops until another joins.", "يعمل الآن، لكن أحد أجزائه على جهاز واحد فقط. إذا غادر هذا الجهاز توقف النموذج حتى ينضم جهاز آخر."],
+  "mo.net.off": ["Not available now: no computer on the network holds one of its parts.", "غير متاح الآن: لا يوجد على الشبكة جهاز يحمل أحد أجزائه."],
+  "mo.net.last": ["It last worked on {when}.", "آخر مرة عمل فيها: {when}."],
+  "mo.net.unknown": ["DeepNile can't tell yet whether it is available.", "لم يتضح بعد هل هو متاح أم لا."],
   "mo.hold1": ["Hold a part", "احمل جزءًا"], "mo.holdn": ["Hold {n} parts", "احمل {n} أجزاء"], "mo.holdn2": ["Hold 2 parts", "احمل جزأين"], "mo.holdnm": ["Hold {n} parts", "احمل {n} جزءًا"],
   "mo.cant": ["This computer can't hold a part of it now: {why}.", "لا يستطيع هذا الجهاز حمل جزء منه الآن: {why}."],
   "mo.why.memory": ["there isn't enough free memory", "لا تكفي الذاكرة المتاحة"], "mo.why.disk": ["your disk limit is reached", "بلغتَ حدّ القرص الذي وضعته"],
@@ -388,6 +394,7 @@ window.DN_WORDS = {
   "tk.why.busy": ["Another conversation is answering. Wait for it to end.", "محادثة أخرى تجيب الآن. انتظر حتى تنتهي."],
   "tk.why.positions": ["This conversation is full. Start a new one.", "امتلأت هذه المحادثة. ابدأ محادثة جديدة."],
   "tk.why.reach": ["The network opens in a later version.", "تُفتح الشبكة في إصدار لاحق."],
+  "tk.why.netoff": ["This model isn't available right now: no computer on the network holds one of its parts. Your question was not sent. The model comes back by itself when such a computer joins.", "هذا النموذج غير متاح الآن: لا يوجد على الشبكة جهاز يحمل أحد أجزائه. لم يُرسل سؤالك. يعود النموذج وحده عندما ينضم جهاز يحمل هذا الجزء."],   /* section 160 (P149) */
   "tk.f.start": ["The answer couldn't start.", "تعذّر بدء الإجابة."],
   "tk.f.not_available": ["The model isn't available now.", "النموذج غير متاح الآن."],
   "tk.f.lost": ["The chain of computers broke. Ask again.", "انقطعت سلسلة الأجهزة. اسأل مرة أخرى."],

@@ -139,6 +139,8 @@ def serve(c):
                 c.sendall(f"ok {0 if lst == '-' else len(lst.split(','))}\n".encode())
         elif cmd == b"store-port" or cmd.startswith(b"store-port "):   # program-spec 156 (P148): link-spec 15a's line, as MARKDIR/store.json scripts it
             c.sendall(store(cmd.decode("utf-8", "replace")).encode())
+        elif cmd.startswith(b"dial "):   # program-spec 161 (P149): link-spec 15b's `dial CARDFILE store`, as MARKDIR/dial.json scripts it
+            c.sendall(dial(cmd.decode("utf-8", "replace")).encode())
         elif cmd.startswith(b"dir friend "):   # program-spec 133 (P135): directory-spec 3b.10's lines, as MARKDIR/friends.json scripts them
             c.sendall(friend(cmd.decode("utf-8", "replace")).encode())
         elif cmd.startswith(b"pake ") and cmd.split()[-2:] in ([b"friend", b"sign"], [b"cancel", b"friend"], [b"status", b"friend"]):   # the friend's slot (3b.10)
@@ -329,6 +331,32 @@ def pay_time(sc, name):
 
 
 STOREP = {"refused": 0}
+
+
+def dial(line):
+    """`dial CARDFILE store` (link-spec 15b; program-spec 161.8). Every line is kept in MARKDIR/node-dial-<pid>.txt with
+    its answer and the time. Without MARKDIR/dial.json the node is one before v9.8y: `err a port 1-65535, or -`. With
+    it: "by_name": {the card file's bare name: a whole answer line}, else "answer" (a whole line), else
+    `err the card names no store door`; "silent": true -> nothing is answered. A dial that names a port or `-` is not
+    this stand-in's: `err not played`"""
+    try:
+        with open(os.path.join(mark, "dial.json"), encoding="utf-8") as f:
+            sc = json.load(f)
+    except (OSError, ValueError):
+        sc = None
+    w = line.split(" ")
+    if len(w) != 3 or w[2] != "store":
+        out = "err not played"
+    elif sc is None:
+        out = "err a port 1-65535, or -"
+    elif sc.get("silent"):
+        out = ""
+    else:
+        name = os.path.basename(w[1].replace("\\", "/"))
+        out = sc.get("by_name", {}).get(name, sc.get("answer", "err the card names no store door"))
+    with open(os.path.join(mark, f"node-dial-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
+    return out + "\n" if out else ""
 
 
 def store(line):

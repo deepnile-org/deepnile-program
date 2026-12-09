@@ -2431,8 +2431,11 @@ L_CODE = "613470952"                             # the suite's own digits: the c
 # A made-up invite's text: its form is right (the letter k and 120 base32 characters; the form byte 1) and no home
 # ever made it. It is the reader's own selftest value (tools/engine/link.h).
 L_INVITE = "k" + "afnfuws2" + "ljnfuws2" * 12 + "pbldievf" + "uws2ljnf"
-LINK_SPY = """() => { window.__raw = []; window.__lk = [];
-    chrome.webview.addEventListener('message', ev => { const m = ev.data; if (m && m.shell === 'link') window.__raw.push(m); });
+# round P149 (program-spec 159): a frame's link message also carries the link's number, "n". The spies keep it apart
+# (window.__ns, one for each message of window.__raw, null when a frame gave none), so that every case before SH43
+# goes on comparing the message's other names exactly, with a frame of this round and with an older one
+LINK_SPY = """() => { window.__raw = []; window.__lk = []; window.__ns = [];
+    chrome.webview.addEventListener('message', ev => { const m = ev.data; if (m && m.shell === 'link') { const c = Object.assign({}, m); delete c.n; window.__raw.push(c); window.__ns.push(m.n === undefined ? null : m.n); } });
     DNE.onLink(l => window.__lk.push(l)); return true; }"""
 LINK_TOOK = "a friend's link: its code goes to the page's field"
 LINK_KEYED = "a friend's link (keyed): its invite goes to the page"
@@ -3276,7 +3279,7 @@ HOLD_PAGE = """<!doctype html>
 """
 HOLD_JS = """window.__raw = [];
 (function () {
-  function keep(m) { if (m && m.shell === "link") window.__raw.push(m); }
+  function keep(m) { if (m && m.shell === "link") { var c = Object.assign({}, m); delete c.n; window.__raw.push(c); (window.__ns = window.__ns || []).push(m.n === undefined ? null : m.n); } }   /* 159: the link's number kept apart */
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", function (ev) { keep(ev.data); });
     window.__say = function (m) { window.chrome.webview.postMessage(m); };
@@ -3563,11 +3566,252 @@ def sh42():
         e.close()
 
 
+# ---- round P149 (program-spec 159; the frame 0.1.13, never compiled): the number of a held link, and the answer that
+# names it (LK-I19). Written on the PC with no Mac at hand, as the cases above: not run.
+LINK_LEFT = "an answer for another link was left: the held one stays (%s)"
+LEFT_ANY = "an answer for another link was left"
+HOLD_LONG_MS = 60000                              # a hold these cases never reach: the clock drops nothing meanwhile
+NEEDS_149 = "(needs a frame of round P149 or later, named by DN_SHELL)"
+
+
+def link_ns(sh):
+    """the numbers of the link messages the page has had (159's "n"), one for each message of window.__raw; None
+    where a frame gave none"""
+    return sh.page.evaluate("window.__ns || []")
+
+
+def hold_say(sh, *texts):
+    """the hold's page sends its frame each message, in order; TEXTS are JavaScript object texts"""
+    sh.page.evaluate("() => { %s return true; }" % " ".join("window.__say(%s);" % t for t in texts))
+
+
+def hold_more(sh, n):
+    """a hello_state from the hold's page: true when the frame answered it with a link message beyond the N the page
+    had (the frame still holds a link), false when none came in a second"""
+    hold_say(sh, "{shell: 'hello_state'}")
+    return bool(wait_for(lambda: sh.page.evaluate("window.__raw.length") > n, 1.0))
+
+
+def sh43():
+    """159 (LK-I19), an answer for an older link. The page is the suite's own and answers nothing by itself; the hold
+    is a minute, so the clock drops nothing here. A code's link, then an address link before any answer (the hook's
+    word `link`): the page gets both, numbered 1 and 2 (a frame's first link is 1; a link that replaces a held one
+    gets a new number). The answer for the first, {"shell":"link_taken","n":1}, sent twice: the address link stays
+    held (a hello_state brings it again, with the number 2), the log says once, by the held link's kind alone, that
+    an answer for another link was left, and never that the page took a link. Answers that name no link held (a
+    number not given yet, a number with a fraction, the number as text, null) leave it too, with no second line. The
+    answer with the number 2 then forgets it: the log says the page took a credits link, and a hello_state brings
+    nothing. The log and the frames' output have no piece of the code and no run of the address"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        g1 = link_give(s, LINK + L_CODE)
+        if g1 is None:
+            report("SH43", False, NO_LINK_145)
+            return
+        wait_for(lambda: s.page.evaluate("window.__raw.length") >= 1, 5)
+        g2 = link_give(s, CLINK + L_ADDR)
+        wait_for(lambda: s.page.evaluate("window.__raw.length") >= 2, 5)
+        raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+        given = raw == [CODE_MSG, CREDITS_MSG] and ns == [1, 2]
+        hold_say(s, "{shell: 'link_taken', n: 1}", "{shell: 'link_taken', n: 1}")
+        left = bool(wait_for(lambda: s.log().count(LINK_LEFT % K_CREDITS) == 1, 3))
+        held = hold_more(s, 2)
+        hold_say(s, "{shell: 'link_taken', n: 3}", "{shell: 'link_taken', n: 2.5}", "{shell: 'link_taken', n: '2'}", "{shell: 'link_taken', n: null}")
+        time.sleep(0.5)
+        held2 = hold_more(s, 3)
+        raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+        again = raw[2:] == [CREDITS_MSG, CREDITS_MSG] and ns[2:] == [2, 2]
+        log = s.log()
+        once = log.count(LEFT_ANY) == 1 and "the page took the link" not in log
+        hold_say(s, "{shell: 'link_taken', n: 2}")
+        took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % K_CREDITS) == 1, 3))
+        gone = not hold_more(s, 4)
+        log = s.log()
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = code_pieces(log) + ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        ok = bool(g1) and bool(g2) and given and left and held and held2 and again and once and took and gone and lines == (1, 1, 0) and not leak and still
+        report("SH43", ok, f"a code's link then an address link, no answer between: given {(g1, g2)}, the page got both, numbered {ns[:2]} {given}; the first link's answer, twice: "
+                           f"the log said once that it was left, by the held link's kind {left}, and a hello_state brought the address link again {held}; four answers that name no "
+                           f"link held: still held {held2}, the same message with the number 2 each time {again}, one line in all and no taking {once}; the answer with the number "
+                           f"2: the page took a credits link {took} and a hello_state brought nothing {gone}; the log's lines (left, taken, dropped) {lines}; of the code or the "
+                           f"address in it and the frames' output: {leak or 'nothing'}; the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh44():
+    """159, the answer with the held link's number forgets it, and the numbers go on. Three links one after the other
+    to a frame whose page is the suite's own (a code's link, a keyed one, an address link that is not whole), each
+    answered by the suite with the number its message carried: the numbers are 1, 2 and 3; after each answer the log
+    says the page took a link of that kind, once, and a hello_state brings nothing. No answer was left, nothing was
+    dropped by the clock, and the log and the frames' output have no piece of the code, the invite's text or the
+    address"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        gives = [(K_CODE, LINK + L_CODE, CODE_MSG), (K_KEYED, LINK + L_INVITE, KEYED_MSG), (K_CBAD, CLINK + L_ADDR[:39], CREDITS_BAD_MSG)]
+        rows = []
+        for i, (kind, address, msg) in enumerate(gives):
+            g = link_give(s, address)
+            if g is None:
+                report("SH44", False, NO_LINK_145)
+                return
+            wait_for(lambda: s.page.evaluate("window.__raw.length") >= i + 1, 5)
+            raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+            got = len(raw) == i + 1 and raw[-1] == msg and len(ns) == i + 1 and ns[-1] == i + 1
+            hold_say(s, "{shell: 'link_taken', n: %d}" % (i + 1))
+            took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % kind) == 1, 3))
+            gone = not hold_more(s, i + 1)
+            rows.append((kind, bool(g), got, took, gone))
+        log = s.log()
+        ns = link_ns(s)
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = code_pieces(log) + ["an invite's run"] * bool(invite_pieces(log) + invite_pieces(frames_out())) + \
+            ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        bad = [f"{k}: given {g}, the page got it with its number {gt}, the log said it was taken {t}, nothing at a later hello_state {a}" for k, g, gt, t, a in rows
+               if not (g and gt and t and a)]
+        ok = not bad and ns == [1, 2, 3] and lines == (0, 3, 0) and not leak and still
+        report("SH44", ok, "three links, each answered with the number its message carried: " + ("each forgotten at its answer, the log naming its kind" if not bad else " | ".join(bad)) +
+                           f"; the numbers the page was given {ns}; the log's lines (left, taken, dropped) {lines}; of the code, the invite or the address in it and the frames' "
+                           f"output: {leak or 'nothing'}; the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh45():
+    """159, an answer with no number (a page from before round P149) forgets what is held, as it always did: a code's
+    link answered {"shell":"link_taken"}, then an address link answered the same way. After each the log says the page
+    took a link of that kind and a hello_state brings nothing; no answer was left; the links were numbered 1 and 2
+    all the same. (The other way round, a page of this round on an older frame, is the bridge's: a message with no
+    "n" is answered with none; the pages' suite judges it)"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        gives = [(K_CODE, LINK + L_CODE, CODE_MSG), (K_CREDITS, CLINK + L_ADDR, CREDITS_MSG)]
+        rows = []
+        for i, (kind, address, msg) in enumerate(gives):
+            g = link_give(s, address)
+            if g is None:
+                report("SH45", False, NO_LINK_145)
+                return
+            wait_for(lambda: s.page.evaluate("window.__raw.length") >= i + 1, 5)
+            raw = s.page.evaluate("window.__raw")
+            got = len(raw) == i + 1 and raw[-1] == msg
+            hold_say(s, "{shell: 'link_taken'}")
+            took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % kind) == 1, 3))
+            gone = not hold_more(s, i + 1)
+            rows.append((kind, bool(g), got, took, gone))
+        log = s.log()
+        ns = link_ns(s)
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = code_pieces(log) + ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        bad = [f"{k}: given {g}, the page got it {gt}, the log said it was taken {t}, nothing at a later hello_state {a}" for k, g, gt, t, a in rows if not (g and gt and t and a)]
+        ok = not bad and ns == [1, 2] and lines == (0, 2, 0) and not leak and still
+        report("SH45", ok, "two links, each answered with no number, as an older page answers: " + ("each forgotten at its answer, the log naming its kind" if not bad else " | ".join(bad)) +
+                           f"; the numbers the page was given {ns}; the log's lines (left, taken, dropped) {lines}; of the code or the address in it and the frames' output: "
+                           f"{leak or 'nothing'}; the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+# ---- 143.8, 124 (round P145's pages; the case written in round P149, not run): the flyout's line by the copy's
+# update word. The frame's fly_version says who can replace this copy (`self`, `place`, `owner`); with a version ready
+# the tray page shows 124's sentence and no button for `place` and `owner`.
+FLY_UP_PLACE = "Version 0.2.0 is ready, but DeepNile can't install it from where it is. Move DeepNile to the Applications folder and open it from there."
+FLY_UP_OWNER = "Version 0.2.0 is ready, but only an administrator of this Mac can install it."
+FLY_UP_READY = "Version 0.2.0 is ready"
+
+
+def shm14():
+    """143.8 (124; 139.6), the flyout's update line by the frame's word for this copy. The flyout's page is the real
+    one in the real flyout (reached by the hook, `view: fly`). Two stand-ins, both named: the engine's answer to
+    update.get is the case's own (a version 0.2.0 staged: the engine's own STAGED is the update suite's), and the
+    frame's fly_version is given through window.__dnFrame as status.inc gives it, with each word in turn (the frame's
+    own word for the copy under test is one of them and cannot be chosen by a suite). With `place` and with `owner`:
+    124's sentence for that word and no button, in ask mode too. With `self`, with no word and with a word the page
+    does not know: "Version 0.2.0 is ready" and the button (Restart to update; Install and restart in ask mode). With
+    no version ready the line is hidden whatever the word. The version beside Quit stays the one the message gave.
+    Not checked here: the Arabic sentences in the flyout (the page's language follows the engine's prefs; the words
+    themselves are test_words.py's), and the frame's own word (hook.inc's status does not say it: said below as not
+    read)"""
+    e, c = agreed_engine()
+    c.close()
+    s = None
+    out, ok = [], True
+    try:
+        s = bg_frame(e)
+        up(s)
+        opened = fly_open(s)
+        ver = (fly_js(s, "return document.getElementById('t-ver').textContent") or "").strip()
+        fly_js(s, """const real = DNE.call.bind(DNE);
+            window.__up = {state: "STAGED", current: "0.1.0", available: {version: "0.2.0"}, mode: "auto", checked: null, why: null};
+            DNE.call = function (op, a) { return op === "update.get" ? Promise.resolve({ok: true, r: window.__up}) : real(op, a); };
+            return true""")
+
+        def says(word, mode="auto", state="STAGED"):
+            m = {"shell": "fly_version", "version": ver}
+            if word is not None:
+                m["update"] = word
+            avail = "{version: '0.2.0'}" if state == "STAGED" else "null"
+            fly_js(s, f"window.__up = Object.assign({{}}, window.__up, {{state: '{state}', mode: '{mode}', available: {avail}}}); "
+                      f"window.__dnFrame({json.dumps(json.dumps(m))}); window.__dnFrame({json.dumps(json.dumps({'shell': 'fly_open'}))}); return true")
+            time.sleep(0.6)
+            r = fly_js(s, """const u = document.getElementById('t-upd'), b = document.getElementById('t-updgo');
+                return [!u.hidden, document.getElementById('t-updline').textContent.trim(), !u.hidden && !b.hidden, b.textContent.trim(), document.getElementById('t-ver').textContent.trim()]""")
+            return r or [None, "", None, "", ""]
+
+        place = says("place")
+        a = place[0] is True and place[1] == FLY_UP_PLACE and place[2] is False
+        owner = says("owner")
+        b = owner[0] is True and owner[1] == FLY_UP_OWNER and owner[2] is False
+        owner_ask = says("owner", mode="ask")
+        d = owner_ask[0] is True and owner_ask[1] == FLY_UP_OWNER and owner_ask[2] is False
+        self_ask = says("self", mode="ask")
+        f = self_ask[0] is True and self_ask[1] == FLY_UP_READY and self_ask[2] is True and self_ask[3] == "Install and restart"
+        self_auto = says("self")
+        g = self_auto[0] is True and self_auto[1] == FLY_UP_READY and self_auto[2] is True and self_auto[3] == "Restart to update"
+        says("place")                                  # so that the next two are a change of the word
+        none = says(None)
+        h = none[0] is True and none[1] == FLY_UP_READY and none[2] is True and none[3] == "Restart to update"
+        says("owner")
+        unknown = says("later")
+        i = unknown[0] is True and unknown[1] == FLY_UP_READY and unknown[2] is True
+        cur = says("place", state="CURRENT")
+        j = cur[0] is False
+        kept = all(x[4] == ver for x in (place, owner, owner_ask, self_ask, self_auto, none, unknown, cur)) and bool(ver)
+        still = s.p.poll() is None and fly_shown(s)
+        ok = opened and a and b and d and f and g and h and i and j and kept and still
+        out.append(f"the flyout opened {opened}; a version ready and the word place: 124's sentence and no button {a}; owner: its sentence and no button {b}, in ask mode too {d}; "
+                   f"self in ask mode: the ready line and Install and restart {f}; self: Restart to update {g}; no word: as before {h}; a word the page does not know: as no word {i}; "
+                   f"no version ready with place: the line hidden {j}; the version beside Quit kept ({ver!r}) {kept}; the flyout still open and the frame going on {still}; "
+                   f"the frame's own word for this copy: not read (the hook does not say it); the engine's answer to update.get was the case's stand-in")
+        if not ok:
+            out.append("the lines: " + " | ".join(f"{x[1][:90]!r} button {x[2]} {x[3]!r}" for x in (place, owner, owner_ask, self_ask, self_auto, none, unknown, cur)))
+        report("SHM14", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH6": sh6, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
          "SH15": sh15, "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH22": sh22, "SH23": sh23, "SH24": sh24, "SH26": sh26, "SH27": sh27, "SH28": sh28,
-         "SH33": sh33, "SH35": sh35, "SH36": sh36, "SH37": sh37, "SH39": sh39, "SH41": sh41, "SH42": sh42, "SHL2": shl2, "SHL3": shl3, "SHL4": shl4,
+         "SH33": sh33, "SH35": sh35, "SH36": sh36, "SH37": sh37, "SH39": sh39, "SH41": sh41, "SH42": sh42, "SH43": sh43, "SH44": sh44, "SH45": sh45, "SHL2": shl2, "SHL3": shl3, "SHL4": shl4,
          "SHL5": shl5, "SHMBAR": shmbar, "SHM1": shm1, "SHM2": shm2, "SHM3": shm3, "SHM4": shm4, "SHM5": shm5, "SHM6": shm6,
-         "SHM9": shm9, "SHM10": shm10, "SHM11": shm11, "SHM12": shm12, "SHM13": shm13, "SHM7": shm7}
+         "SHM9": shm9, "SHM10": shm10, "SHM11": shm11, "SHM12": shm12, "SHM13": shm13, "SHM14": shm14, "SHM7": shm7}
 BY_HAND = {"SHM8": shm8}        # said at the end of a whole run, or when named; no PASS or FAIL
 ALIAS = {"SHM-BAR": "SHMBAR"}   # the notes' name; the Mac's control port passes letters and digits only (shmbar)
 

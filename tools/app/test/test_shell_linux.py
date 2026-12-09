@@ -3088,8 +3088,11 @@ def sh28():
 LINK = "deepnile://friend/"
 L_CODE, L_CODE2, L_CODE3 = "613470952", "135792468", "908172635"   # the suite's own digits: the code of no node
 L_GROUPED = " ".join(L_CODE[i:i + 3] for i in range(0, 9, 3))
-LINK_SPY = """() => { window.__raw = []; window.__lk = [];
-    chrome.webview.addEventListener('message', ev => { const m = ev.data; if (m && m.shell === 'link') window.__raw.push(m); });
+# round P149 (program-spec 159): a frame's link message also carries the link's number, "n". The spies keep it apart
+# (window.__ns, one for each message of window.__raw, null when a frame gave none), so that every case before SH43
+# goes on comparing the message's other names exactly, with a frame of this round and with an older one
+LINK_SPY = """() => { window.__raw = []; window.__lk = []; window.__ns = [];
+    chrome.webview.addEventListener('message', ev => { const m = ev.data; if (m && m.shell === 'link') { const c = Object.assign({}, m); delete c.n; window.__raw.push(c); window.__ns.push(m.n === undefined ? null : m.n); } });
     DNE.onLink(l => window.__lk.push(l)); return true; }"""
 LINK_HAVE = """() => { const c = document.getElementById('fr-card'); if (!c) return null;
     const v = f => { const e = c.querySelector('[data-f=' + f + ']'); return e ? e.value : null; }, go = c.querySelector('[data-f=go]');
@@ -3560,7 +3563,7 @@ SPY_PAGE = """<!doctype html>
 """
 SPY_JS = """window.__raw = []; window.__lk = [];
 (function () {
-  function keep(m) { if (m && m.shell === "link") window.__raw.push(m); }
+  function keep(m) { if (m && m.shell === "link") { var c = Object.assign({}, m); delete c.n; window.__raw.push(c); (window.__ns = window.__ns || []).push(m.n === undefined ? null : m.n); } }   /* 159: the link's number kept apart */
   if (window.chrome && window.chrome.webview) { window.chrome.webview.addEventListener("message", function (ev) { keep(ev.data); }); return; }
   var d = EventTarget.prototype.dispatchEvent;   /* Linux and the Mac: bridge.js makes chrome.webview and dispatches on it */
   EventTarget.prototype.dispatchEvent = function (ev) { try { if (ev && ev.type === "message") keep(ev.data); } catch (x) { } return d.call(this, ev); };
@@ -3885,7 +3888,7 @@ HOLD_PAGE = """<!doctype html>
 """
 HOLD_JS = """window.__raw = [];
 (function () {
-  function keep(m) { if (m && m.shell === "link") window.__raw.push(m); }
+  function keep(m) { if (m && m.shell === "link") { var c = Object.assign({}, m); delete c.n; window.__raw.push(c); (window.__ns = window.__ns || []).push(m.n === undefined ? null : m.n); } }   /* 159: the link's number kept apart */
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", function (ev) { keep(ev.data); });
     window.__say = function (m) { window.chrome.webview.postMessage(m); };
@@ -4303,10 +4306,161 @@ def shl25():
         e.close()
 
 
+# ---- round P149 (program-spec 159; the frame 0.2.24): the number of a held link, and the answer that names it (LK-I19)
+LINK_LEFT = "an answer for another link was left: the held one stays (%s)"
+LEFT_ANY = "an answer for another link was left"
+HOLD_LONG_MS = 60000                              # a hold these cases never reach: the clock drops nothing meanwhile
+NEEDS_149 = "(needs a frame of round P149 or later, named by DN_SHELL)"
+
+
+def link_ns(sh):
+    """the numbers of the link messages the page has had (159's "n"), one for each message of window.__raw; None
+    where a frame gave none"""
+    return sh.page.evaluate("window.__ns || []")
+
+
+def hold_say(sh, *texts):
+    """the hold's page sends its frame each message, in order; TEXTS are JavaScript object texts"""
+    sh.page.evaluate("() => { %s return true; }" % " ".join("window.__say(%s);" % t for t in texts))
+
+
+def hold_more(sh, n):
+    """a hello_state from the hold's page: true when the frame answered it with a link message beyond the N the page
+    had (the frame still holds a link), false when none came in a second"""
+    hold_say(sh, "{shell: 'hello_state'}")
+    return bool(wait_for(lambda: sh.page.evaluate("window.__raw.length") > n, 1.0))
+
+
+def sh43():
+    """159 (LK-I19), an answer for an older link. The page is the suite's own and answers nothing by itself; the hold
+    is a minute, so the clock drops nothing here. A code's link, then an address link before any answer: the page
+    gets both, numbered 1 and 2 (a frame's first link is 1; a link that replaces a held one gets a new number). The
+    answer for the first, {"shell":"link_taken","n":1}, sent twice: the address link stays held (a hello_state brings
+    it again, with the number 2), the log says once, by the held link's kind alone, that an answer for another link
+    was left, and never that the page took a link. Answers that name no link held (a number not given yet, a number
+    with a fraction, the number as text, null) leave it too, with no second line. The answer with the number 2 then
+    forgets it: the log says the page took a credits link, and a hello_state brings nothing. The log and the frames'
+    output have no piece of the code and no run of the address"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        rc1, _ = link_start(e.data, ["--link", LINK + L_CODE])
+        wait_for(lambda: s.page.evaluate("window.__raw.length") >= 1, 5)
+        rc2, _ = link_start(e.data, ["--link", CLINK + L_ADDR])
+        wait_for(lambda: s.page.evaluate("window.__raw.length") >= 2, 5)
+        raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+        given = raw == [CODE_MSG, CREDITS_MSG] and ns == [1, 2]
+        hold_say(s, "{shell: 'link_taken', n: 1}", "{shell: 'link_taken', n: 1}")
+        left = bool(wait_for(lambda: s.log().count(LINK_LEFT % K_CREDITS) == 1, 3))
+        held = hold_more(s, 2)
+        hold_say(s, "{shell: 'link_taken', n: 3}", "{shell: 'link_taken', n: 2.5}", "{shell: 'link_taken', n: '2'}", "{shell: 'link_taken', n: null}")
+        time.sleep(0.5)
+        held2 = hold_more(s, 3)
+        raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+        again = raw[2:] == [CREDITS_MSG, CREDITS_MSG] and ns[2:] == [2, 2]
+        log = s.log()
+        once = log.count(LEFT_ANY) == 1 and "the page took the link" not in log
+        hold_say(s, "{shell: 'link_taken', n: 2}")
+        took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % K_CREDITS) == 1, 3))
+        gone = not hold_more(s, 4)
+        log = s.log()
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = link_pieces(log, L_CODE) + ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        ok = rc1 == 0 and rc2 == 0 and given and left and held and held2 and again and once and took and gone and lines == (1, 1, 0) and not leak and still
+        report("SH43", ok, f"a code's link then an address link, no answer between: the starts ended {(rc1, rc2)}, the page got both, numbered {ns[:2]} {given}; the first link's answer, twice: "
+               f"the log said once that it was left, by the held link's kind {left}, and a hello_state brought the address link again {held}; four answers that name no link held: still held "
+               f"{held2}, the same message with the number 2 each time {again}, one line in all and no taking {once}; the answer with the number 2: the page took a credits link {took} and a "
+               f"hello_state brought nothing {gone}; the log's lines (left, taken, dropped) {lines}; of the code or the address in it and the frames' output: {leak or 'nothing'}; "
+               f"the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh44():
+    """159, the answer with the held link's number forgets it, and the numbers go on. Three links one after the other
+    to a frame whose page is the suite's own (a code's link, a keyed one, an address link that is not whole), each
+    answered by the suite with the number its message carried: the numbers are 1, 2 and 3; after each answer the log
+    says the page took a link of that kind, once, and a hello_state brings nothing. No answer was left, nothing was
+    dropped by the clock, and the log and the frames' output have no piece of the code, the invite's text or the
+    address"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        gives = [(K_CODE, LINK + L_CODE, CODE_MSG), (K_KEYED, LINK + L_INVITE, KEYED_MSG), (K_CBAD, CLINK + L_ADDR[:39], CREDITS_BAD_MSG)]
+        rows = []
+        for i, (kind, address, msg) in enumerate(gives):
+            rc, _ = link_start(e.data, ["--link", address])
+            wait_for(lambda: s.page.evaluate("window.__raw.length") >= i + 1, 5)
+            raw, ns = s.page.evaluate("window.__raw"), link_ns(s)
+            got = len(raw) == i + 1 and raw[-1] == msg and len(ns) == i + 1 and ns[-1] == i + 1
+            hold_say(s, "{shell: 'link_taken', n: %d}" % (i + 1))
+            took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % kind) == 1, 3))
+            gone = not hold_more(s, i + 1)
+            rows.append((kind, rc, got, took, gone))
+        log = s.log()
+        ns = link_ns(s)
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = link_pieces(log, L_CODE) + ["an invite's run"] * bool(invite_pieces(log) + invite_pieces(frames_out())) + \
+            ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        bad = [f"{k}: start ended {rc}, the page got it with its number {g}, the log said it was taken {t}, nothing at a later hello_state {a}" for k, rc, g, t, a in rows
+               if rc != 0 or not (g and t and a)]
+        ok = not bad and ns == [1, 2, 3] and lines == (0, 3, 0) and not leak and still
+        report("SH44", ok, "three links, each answered with the number its message carried: " + ("each forgotten at its answer, the log naming its kind" if not bad else " | ".join(bad)) +
+               f"; the numbers the page was given {ns}; the log's lines (left, taken, dropped) {lines}; of the code, the invite or the address in it and the frames' output: "
+               f"{leak or 'nothing'}; the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh45():
+    """159, an answer with no number (a page from before round P149) forgets what is held, as it always did: a code's
+    link answered {"shell":"link_taken"}, then an address link answered the same way. After each the log says the page
+    took a link of that kind and a hello_state brings nothing; no answer was left; the links were numbered 1 and 2
+    all the same. (The other way round, a page of this round on an older frame, is the bridge's: a message with no
+    "n" is answered with none; the pages' suite judges it)"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_LONG_MS)
+        gives = [(K_CODE, LINK + L_CODE, CODE_MSG), (K_CREDITS, CLINK + L_ADDR, CREDITS_MSG)]
+        rows = []
+        for i, (kind, address, msg) in enumerate(gives):
+            rc, _ = link_start(e.data, ["--link", address])
+            wait_for(lambda: s.page.evaluate("window.__raw.length") >= i + 1, 5)
+            raw = s.page.evaluate("window.__raw")
+            got = len(raw) == i + 1 and raw[-1] == msg
+            hold_say(s, "{shell: 'link_taken'}")
+            took = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % kind) == 1, 3))
+            gone = not hold_more(s, i + 1)
+            rows.append((kind, rc, got, took, gone))
+        log = s.log()
+        ns = link_ns(s)
+        lines = (log.count(LEFT_ANY), log.count("the page took the link"), log.count("was dropped after"))
+        leak = link_pieces(log, L_CODE) + ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        bad = [f"{k}: start ended {rc}, the page got it {g}, the log said it was taken {t}, nothing at a later hello_state {a}" for k, rc, g, t, a in rows if rc != 0 or not (g and t and a)]
+        ok = not bad and ns == [1, 2] and lines == (0, 2, 0) and not leak and still
+        report("SH45", ok, "two links, each answered with no number, as an older page answers: " + ("each forgotten at its answer, the log naming its kind" if not bad else " | ".join(bad)) +
+               f"; the numbers the page was given {ns}; the log's lines (left, taken, dropped) {lines}; of the code or the address in it and the frames' output: {leak or 'nothing'}; "
+               f"the frame goes on {still} {NEEDS_149}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
          "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28,
          "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32, "SH33": sh33, "SH34": sh34, "SH35": sh35, "SH36": sh36,
-         "SH37": sh37, "SH38": sh38, "SH39": sh39, "SH40": sh40, "SH41": sh41, "SH42": sh42, "SHL23": shl23, "SHL24": shl24, "SHL25": shl25, "SHL1": shl1, "SHL2": shl2,
+         "SH37": sh37, "SH38": sh38, "SH39": sh39, "SH40": sh40, "SH41": sh41, "SH42": sh42, "SH43": sh43, "SH44": sh44, "SH45": sh45, "SHL23": shl23, "SHL24": shl24, "SHL25": shl25, "SHL1": shl1, "SHL2": shl2,
          "SHL3": shl3, "SHL4": shl4, "SHL5": shl5, "SHL6": shl6, "SHL7": shl7, "SHL8": shl8, "SHL9": shl9, "SHL10": shl10,
          "SHL11": shl11, "SHL12": shl12, "SHL13": shl13, "SHL14": shl14, "SHL15": shl15, "SHL16": shl16, "SHL17": shl17, "SHL18": shl18, "SHL19": shl19, "SHL20": shl20, "SHL21": shl21, "SHL22": shl22,
          "SB1": sb1, "SB2": sb2, "SB3": sb3, "SB4": sb4, "SB6": sb6}

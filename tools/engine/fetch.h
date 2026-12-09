@@ -41,7 +41,8 @@ struct Stopped {};                               // the caller asked to stop (a 
 struct NeedsYes { uint64_t mb; string why; };   // 6c: a holder could send the rest, which needs the owner's yes
 
 struct Range { uint64_t off = 0, len = 0; };
-struct Src { string url; std::vector<Range> ranges; std::set<string> allow; bool peer = false; bool no_range = false; string validator; };
+struct Src { string url; std::vector<Range> ranges; std::set<string> allow; bool peer = false; bool no_range = false; string validator;
+             string dial_host; };                // section 161 (P149): the loopback address this download's own dial returned for a holder, "" for a manifest's source
 struct Entry { string path, sha; uint64_t size = 0, chunk = 0; std::vector<string> chunks; std::vector<Src> sources; };
 struct Manifest { string version; std::vector<Entry> files; };
 struct Opts {
@@ -52,6 +53,7 @@ struct Opts {
     std::atomic<bool>* stop = nullptr;           // the engine's pause: checked at every chunk's edge (program-spec 46)
     std::function<void(uint64_t done, uint64_t size, bool peer)> progress;   // after each verified chunk, and at a resume
     std::function<void(const string&)> say = [](const string& s) { fputs((s + "\n").c_str(), stdout); fflush(stdout); };
+    std::function<std::vector<Src>(const string& sha)> holders;   // section 161 (P149): asked once a file, after every source of the manifest was left: the holders a dial reached
 };
 
 // ---------------------------------------------------------------- small helpers
@@ -110,6 +112,25 @@ inline bool crack(const string& u8, Url& u) { return dnos::url_parts(u8, u); }
 // an address this downloader may ask: https; http only to 127.0.0.1 for a holder, or to this computer's loopback in a test (spec 45)
 // (a test may use any loopback address, 127.x: the suite's second host stands for a CDN a source allows)
 inline bool may_ask(const Url& u, bool peer, const Opts& o) { return u.https || (u.host == "127.0.0.1" && peer) || (o.test && u.host.rfind("127.", 0) == 0); }
+// section 161 (P149, PS-I2): an address inside 127.0.0.0/8, written as four numbers (127.a.b.c, each 0 to 255, no sign, no leading zero)
+inline bool loopback4(const string& h) {
+    int parts = 0; size_t i = 0;
+    while (i < h.size()) {
+        size_t j = i; int v = 0;
+        while (j < h.size() && h[j] >= '0' && h[j] <= '9' && j - i < 3) { v = v * 10 + (h[j] - '0'); j++; }
+        if (j == i || v > 255 || (h[i] == '0' && j - i > 1)) return false;
+        if (parts == 0 && v != 127) return false;
+        parts++;
+        if (j == h.size()) break;
+        if (h[j] != '.' || j + 1 == h.size()) return false;
+        i = j + 1;
+    }
+    return parts == 4;
+}
+// ... and a source's own gate: the manifest's rule, or a holder's address this download's own dial returned (never outside the loopback)
+inline bool may_ask_src(const Url& u, const Src& src, const Opts& o) {
+    return may_ask(u, src.peer, o) || (src.peer && !u.https && !src.dial_host.empty() && u.host == src.dial_host && loopback4(u.host));
+}
 
 inline bool load_manifest(const string& text, const Opts& o, Manifest& m, string& why) {
     J j;
@@ -177,7 +198,7 @@ struct Req {                                     // one request on os.h's client
 static const dnos::Limits LIMITS = {5000, 5000, 20000};   // 42.1's rule 1 to reach a source; 20 s to talk, as before
 inline int get(Src& src, const string& url, const Range* rng, Req& q, const Opts& o, int hops = 0) {
     Url u;
-    if (!crack(url, u) || !src.allow.count(u.host) || !may_ask(u, src.peer, o)) throw Refused{"a source may not send us elsewhere (" + (u.host.empty() ? url : u.host) + ")"};
+    if (!crack(url, u) || !src.allow.count(u.host) || !may_ask_src(u, src, o)) throw Refused{"a source may not send us elsewhere (" + (u.host.empty() ? url : u.host) + ")"};
     q.close();
     string h = "Accept-Encoding: identity\r\n";
     if (rng) h += fmt("Range: bytes=%llu-%llu\r\n", (unsigned long long)rng->off, (unsigned long long)(rng->off + rng->len - 1));
@@ -294,7 +315,15 @@ inline Path fetch_entry(const Entry& e, const Opts& o, uint64_t& asked, bool ver
     std::vector<Src> srcs;                       // 6c: holders last
     for (auto& s : e.sources) if (!s.peer) srcs.push_back(s);
     for (auto& s : e.sources) if (s.peer) srcs.push_back(s);
-    for (size_t si = 0; si < srcs.size() && done < n; si++) {
+    bool dialed = false;                         // section 161 (PS-I1, PS-I5): the holders asked for once, after the manifest's sources
+    for (size_t si = 0; done < n; si++) {
+        if (si >= srcs.size()) {
+            if (dialed || !o.holders) break;
+            dialed = true;
+            for (auto& s : o.holders(e.sha)) if (s.peer && !s.dial_host.empty() && srcs.size() < e.sources.size() + 4) srcs.push_back(s);
+            if (si >= srcs.size()) break;
+            if (o.stop && o.stop->load()) throw Stopped{};
+        }
         Src& src = srcs[si];
         if (src.peer) {                          // 6c: only after the publisher failed, and only within the owner's yes (SH-I3)
             uint64_t owed = e.size - upto(done);

@@ -156,6 +156,33 @@ def wd7():
 
 TESTS.update({"WD7": wd7})
 
+# section 160 (round P149): a model's state on the network, as the person reads it
+P149_KEYS = ["mo.net.slow", "mo.net.risk", "mo.net.off", "mo.net.last", "mo.net.unknown", "tk.why.netoff"]
+P149_EN = ["node", "block", "replica", "at_risk", "not_available", "status", "directory", "peer"]   # the protocol's words, never the person's
+
+
+def wd8():
+    """the six lines of section 160 exist in both languages, hold no word of the protocol, keep the time's place, and the
+    refusal says the question was not sent"""
+    allk = {}
+    for d in texts().values():
+        allk.update(d)
+    miss = [k for k in P149_KEYS if k not in allk or len(allk[k]) != 2 or not allk[k][0] or not allk[k][1]]
+    hits = []
+    for k in P149_KEYS:
+        if k not in allk:
+            continue
+        en, ar = allk[k]
+        hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)] + [f"{k}: {x}" for x in PV_AR if x in ar]
+        hits += [f"{k}: {x}" for x in P149_EN if re.search(r"\b" + x + r"s?\b", en, re.I)]
+    when = "mo.net.last" in allk and all("{when}" in t for t in allk["mo.net.last"])
+    sent = "tk.why.netoff" in allk and "was not sent" in allk["tk.why.netoff"][0] and "لم يُرسل" in allk["tk.why.netoff"][1]
+    report("WD8", not miss and not hits and when and sent,
+           f"{len(P149_KEYS)} lines of section 160; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; the time kept {when}; the refusal says the question was not sent {sent}")
+
+
+TESTS.update({"WD8": wd8})
+
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -33,7 +33,10 @@ dn-shell [--data DIR] [--ui DIR] [--engine PATH] [--page PATH]
   - the Credits place's address link, `deepnile://credits/<40 hexadecimal characters>`: the window gets the address
     in lower case, for the page to fill its send form; the address is in no log.
   Nothing is accepted or sent by a link. One link is held for a page that is not there yet, the newest of any kind,
-  for two minutes; the log says by its kind alone when the page took it and when it was dropped.
+  for two minutes; the log says by its kind alone when the page took it and when it was dropped. Each held link has
+  a number (the message's `n`, from 1) that the page's `link_taken` names back: the frame forgets a link only at an
+  answer with that link's number, or with no number at all (an older page); an answer for another link is left and
+  logged once (section 159).
 - `DN_TEST_LINK_DATA` (the environment, for the suite only): the data folder of a link start, which turns `--test` on
   for it; beside it `DN_TEST_LINK_PORT` names the remote-debugging port of that start's web view (1024 to 65535), so
   that a suite can read a page a link started. With `--test`, `DN_TEST_LINK_HOLD_MS` (200 to 120000) is how long a

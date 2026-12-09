@@ -14728,7 +14728,8 @@ picker lists, not only the wanted ones: either wants for every listed model (the
 search for each, are the network's to decide) or one answer from the directory with the counts per model; (2) words
 and a look for the fifth state, UNKNOWN, which the item's four do not name; (3) the picker's greyed row with "when it
 was last available", and the refusal of a question at once, are new elements of approved screens and wait for (1).
-Nothing is built until (1) is decided.
+Nothing is built until (1) is decided. *(Round P149: built for the models the node measures today, the fifth state
+worded: section 160; (1) stays the node's, named in 160.6.)*
 
 ### 143.12 Which card the engine plans for (open item A.20)
 One rule on Windows, Linux and macOS, made by one function (`planned_card`): of the hardware cards the system lists,
@@ -14828,7 +14829,8 @@ place of the form).
 - Test code, not run: `test_shell.py` and `test_shell_linux.py` **SH37-SH42** (SH40 the link under an installer's
   window, SH41 the two-minute drop by the test's clock, SH42 the page started by a link, read through the port),
   **SHL25**; SH30 and SH34 use the port. **Named:** an older race stays (a `link_taken` that answers the link before
-  the newest one forgets the newest): closing it needs a sequence number in the page's answer.
+  the newest one forgets the newest): closing it needs a sequence number in the page's answer. *(Round P149: the
+  number is built: section 159.)*
 
 ### 145.2 Linux: a per-user install learns the scheme with no tool (137.4, 137.8)
 A desktop without `update-desktop-database` and without `xdg-mime` did not learn that `deepnile:` addresses open
@@ -15019,6 +15021,7 @@ The door is reachable on this computer alone. For a far computer to fetch from a
    in the program: the engine asks its node for a holder (`dial <card> <store door>` gives `ok 127.0.1.x:PORT`),
    adds `http://127.0.1.x:PORT/<sha256>` as a `peer` source after the publisher failed, and asks the owner's yes
    as today. `may_ask` admits `127.0.0.1` alone for a peer: it would admit the dial's address.
+   *(Round P149: built against link-spec 15b's text: section 161.)*
 Nothing of mt-block is needed.
 
 ### 147.6 Tests (code written, not run)
@@ -15873,3 +15876,252 @@ The lines of sections 138 and 150 that quote the older words are those sections'
 `dir pay work` and `dir pay counts` (the node's half of earning, directory-spec 3b.13) have **no reader and no
 screen**: they answer `not on` unless the node was started with `--pay-work`, which the profile does not give
 (153.3). They wait for the owner turning earning on; the events `tickets` and `work` are read past (154.6).
+
+## 159. The number of a held link (round P149; closes 145.1's named race; Windows 0.1.26, Linux 0.2.24, the Mac 0.1.13, never compiled)
+
+*Built; the Windows and the Linux frame compiled, nothing ran. Every trial is owed to the end.*
+
+145.1 left a race: the page's `link_taken` named no link, so an answer for a link the frame had already replaced
+made the frame forget the newer one before any page had it.
+
+- **Each held link has a number.** A frame counts the links it holds: 1 for its first, one more at each hold; a link
+  that replaces a held one gets a new number. The count is the frame's own, in memory, and starts again with the frame.
+- **The page's message carries it** as `n`, after `kind`: `{"shell":"link","kind":"friend","n":3,"code":"..."}`, and
+  the same for `invite`, `to` and `bad`. A link given again at a `hello_state` carries the same number.
+- **The page names it back**: `{"shell":"link_taken","n":3}` (bridge.js). A message with no `n` (a frame from before
+  this round) is answered `{"shell":"link_taken"}`.
+- **The frame forgets its held link only at an answer whose `n` is the held link's number.** Any other `n` (an older
+  link's, a number not given yet, a value that is no number) changes nothing: the link stays held and its two
+  minutes run on. The log says so once for a held link, by the held link's kind alone: "LINK an answer for another
+  link was left: the held one stays (KIND)". No character of a code, a text or an address is in the line (LK-I12,
+  AL-I4).
+- **An answer with no `n`** (a page from before this round) forgets what is held, as before, so a frame and a page
+  of different rounds still work together; between those two the old race stays.
+- Nothing held (a second answer, or one after the drop): nothing, no line, as before.
+- **LK-I19** A `link_taken` that names a number never makes the frame forget a link other than the one the page was
+  given under that number.
+- The Mac's rule is `dnmac::link_answer` and its line `dnmac::link_left_words` (shell_pure.h), with five selftest
+  cases ("159: ..."); `link_msg` takes the number, and the cases of 142 carry one.
+- Test code, written, not run: `test_shell.py`, `test_shell_linux.py` and `test_shell_mac.py` **SH43** (an answer
+  for an older link, sent twice, leaves the newer one held: one log line, the page gets it again with its number;
+  four answers that name no link held leave it too; the right number then forgets it), **SH44** (three links, each
+  forgotten at the answer with its number; the numbers 1, 2, 3), **SH45** (an answer with no number forgets what is
+  held). The suites' spies keep `n` apart, so SH29-SH42 and SHL23-SHL25 compare the message's other names as
+  before. `test_shell_mac.py` **SHM14** (143.13's owed case, written): the flyout's line by the copy's update word:
+  `place` and `owner` with a version ready show 124's sentence and no button; `self`, no word and an unknown word show
+  the version and the button; no version ready shows no line. Its two stand-ins are named in the case (the page's
+  `update.get`, and `fly_version` given through the frame's test hook); the real frame's own word is not read by it.
+- **Named:** the count is 32 bits and is not kept over a restart (nothing is held over one). The bridge's two
+  answers (with and without `n`) have no case in the pages' suites.
+
+## 160. The model's states for the person (round P149; open item C.13; 143.11's point, built against what the node says today; engine 0.1.105)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+143.11 left this until the node could say a state for every listed model. The owner's word of 9 Dec: build what can
+be built now. This is the program's side against the node as it is; what the node does not say yet is named in
+160.6.
+
+### 160.1 What the engine reads
+- The node's own file `{data}/D/models.status` (directory-spec 12.4): one JSON line a model **this computer's head
+  wants** (the model being asked, and a model quoted in the last ten minutes: section 72). The engine takes four
+  things of a line: `model` (32 lower-case hex), `state`, `since`, `last_available`.
+- Read every 2 s, again only when the file's time or size changed. **Believed only while** this computer's node is
+  up **and** the file was written within the last 150 s (the node writes it again every 60 s): an older file, a node
+  that is down or a file that does not read gives **no state for any model**.
+- A line that is not JSON, a `model` that is not 32 hex, a `state` that is none of the five: that line alone is
+  skipped. At most 64 lines and 256 KB are read. Two lines of one model: the later one.
+- A listed model is matched by the first 32 characters of its id, in lower case (the hash the wants name).
+
+### 160.2 What the ops say
+- `model.list`: each model gains `net`: `"available"`, `"slow"`, `"at_risk"`, `"not_available"`, `"unknown"`, or
+  `null` when the node has no line for it; and `net_last`: the unix second it was last available, or `null` (the
+  node's 0, or no line).
+- When any model's `net` changes, clients of `model.watch` get the event `model.net` with `{"model", "net",
+  "net_last"}`. The log says the change by the state's word alone, never a model's name or hash.
+- **A question to a model the network cannot answer is refused at once.** Only when the answer needs computers
+  beyond this one (the head would cut its slices over the network's cards: section 79's `choose`) and the node says
+  `not_available`: `ask.quote` answers `fits: false` with `why` `netoff`; `ask.send` answers `not_available` with
+  `why` `netoff`, before any record is written and before any head starts. A model whose every part runs on this
+  computer is never refused by the network's state. `slow`, `at_risk` and `unknown` refuse nothing.
+- **MS-I1** No state is said of a model the node has no fresh line for. **MS-I2** A question refused for `netoff`
+  wrote no record, started no program and sent nothing. **MS-I3** The network's state never refuses a question this
+  computer answers alone.
+
+### 160.3 What the person sees (additions inside the approved picker and the Models place)
+- The model picker's row gets one line under the name when the state is not `available` (the memory line of section
+  78 comes first when both apply). A row that is `not_available` and is not the chosen model is greyed and cannot be
+  picked. The Models place's card shows the same line.
+- The conversation's box, when the quote says `netoff`: the line below in place of the input's hint, and the quote
+  is asked again every 2 s, so the box opens by itself when the model is back.
+
+| key | English | Arabic |
+|---|---|---|
+| `mo.net.slow` | Available, but the computers that hold it are far or slow right now. | متاح، لكن الأجهزة التي تحمله بعيدة أو بطيئة الآن. |
+| `mo.net.risk` | Working now, but one of its parts is on a single computer. If that computer leaves, the model stops until another joins. | يعمل الآن، لكن أحد أجزائه على جهاز واحد فقط. إذا غادر هذا الجهاز توقف النموذج حتى ينضم جهاز آخر. |
+| `mo.net.off` | Not available now: no computer on the network holds one of its parts. | غير متاح الآن: لا يوجد على الشبكة جهاز يحمل أحد أجزائه. |
+| `mo.net.last` | It last worked on {when}. | آخر مرة عمل فيها: {when}. |
+| `mo.net.unknown` | DeepNile can't tell yet whether it is available. | لم يتضح بعد هل هو متاح أم لا. |
+| `tk.why.netoff` | This model isn't available right now: no computer on the network holds one of its parts. Your question was not sent. The model comes back by itself when such a computer joins. | هذا النموذج غير متاح الآن: لا يوجد على الشبكة جهاز يحمل أحد أجزائه. لم يُرسل سؤالك. يعود النموذج وحده عندما ينضم جهاز يحمل هذا الجزء. |
+
+`mo.net.last` follows `mo.net.off` only when the node gave a time. `available` shows no line: a row says something
+only when there is something to know.
+
+### 160.4 Failure cases
+| Case | What happens |
+|---|---|
+| the node is down, or starting | no state for any model; nothing refused by it |
+| the file is older than 150 s (a node that hangs) | the same |
+| the node has no line for the model (not wanted here) | `net` null: the row shows as before |
+| the state flaps | the node's own hysteresis (directory-spec 12.3) is the only one; the engine adds none |
+| the model comes back while the box says `netoff` | the page's next quote (2 s) fits; nothing to press |
+| an answer is being written when the model drops | not this section's: the head pauses and resumes (block-layer-spec 7z); the answer's own lines say it |
+| the engine's clock is far from the file's time | the file is taken as old: no state (never a wrong one) |
+
+### 160.5 Tests (written, not run)
+The engine's `--selftest`: one line "160: ..." (the lines' reading: five states, a bad line skipped alone, the later
+of two, 64 lines; the file's age; the refusal's rule over the four cases of choose and state).
+`test/test_models.py` **MD40** (the node's file with each state: `model.list`'s `net` and `net_last`; an old file
+and a model with no line: null; the event `model.net` at a change; a node that is down is left to a later case),
+**MD41** (a bad line among good ones; 65 lines).
+`test/test_ask.py` **AS66** (a model whose slices need the network, `not_available`: the quote's `why` and the
+send's refusal, no record, no head started; the same model with every part here: asked; `at_risk`: asked).
+`tools/app/test/test_talk.py` **MW98** (the picker's line for each state in both languages, with the time it last
+worked; the greyed row, which needs a second model, and the box's line are left to a later case: AS66 holds the
+refusal itself). The Talk page watches `model.watch` for `model.net` and reads the list again. `test_words.py` holds the six keys (**WD8**). The cases write `D/models.status` themselves, as the node writes it
+(a whole file put in place at once).
+
+### 160.6 Named: what the node does not say yet
+- **A state for every model the picker lists.** Today's file holds the wanted models alone, so a model nobody here
+  asked or quoted shows no state. Needed from the node's lane, one of: (a) one control line, `dir models`, answering
+  a line a model hash the directory's cards name, with the claimed holders of its thinnest block, **from the cards
+  it already holds and no search**; or (b) wants for every listed model, past today's bound of 16 cores. With (a)
+  the engine would show "claimed" states for unwanted models and the measured ones for wanted models; nothing of
+  the page changes.
+- The item's "a question already asked is refused at once, clearly" is 160.2's refusal; "the answer stops cleanly at
+  a word and goes on by itself" is the head's pause, not built here.
+- `unknown` covers two cases the node does not tell apart for the person: its own line is down, or a block was never
+  measured. One sentence serves both.
+- The state is the node's measure from this computer; another computer may see the model otherwise.
+
+## 161. A holder found by a dial: the `peer` source the manifest did not name (round P149; open item E.3b; 147.5's part 3; link-spec 15b, mt-node v9.8y; engine 0.1.105)
+
+*Built, compiled, the selftest's line alone ran; against link-spec 15b's text and a stand-in node. Every trial is
+owed to the end.*
+
+147.5 named three missing things. The node has the first two (15a's `store-port`, 15b's card field 21 and `dial
+CARDFILE store`). This is the third: the program's downloader takes a holder as a source.
+
+### 161.1 When
+Inside the download of one file of a model (the common part, the head's part, a unit), **after every source the
+manifest names was left** (the publisher failed, and a `peer` source of the manifest too) and bytes are still owed.
+Never before: the publisher is always first (fetch-spec 6c).
+
+### 161.2 Which holders
+- The cards of `{data}/D/cards` (the node's own view: the checked cards of the blocks this computer wants,
+  directory-spec 10.3), the files whose names end in `.card`, in the order of their names. A `.card.gone` is never
+  read. The engine reads a card by `mt-card.h`'s own `parse` (its structure; the node checked its signature, proof
+  and time before it wrote the file) and takes it when all hold:
+  - field 6 is 24 bytes and names this model (its first 16 bytes are the model's hash);
+  - for a unit's file: the card's layers cover the unit's (`first <= lo` and `hi <= last`); for the common part
+    and the head's part: any card of the model;
+  - field 21 is two bytes naming a port above 0 (link-spec 15b's SP-I7: any other form is no store door).
+- At most **4 holders a file**, and a card file over 1,200 bytes is not read.
+
+### 161.3 The dial
+- For each holder, one line to this computer's own node, with its token: `dial <the card's file> store`. Up to 15 s
+  for the answer.
+- `ok 127.a.b.c:PORT` (four numbers, the first 127, the port 1 to 65535): a source
+  `http://127.a.b.c:PORT/<the file's sha256>`, marked `peer`, allowed to that address alone.
+- Anything else: that holder is left. `err the card names no store door`, `err ...` of a failed dial, no answer: the
+  next card. A node that does not know `store` (`err a port 1-65535, or -`): no card is tried again in this
+  download, said once in the log.
+- **A path with a space cannot be named** (the node splits its line at spaces): on a computer whose data folder's
+  path holds a space no holder is asked, said once in the log. Named in 161.7 with what it needs.
+
+### 161.4 The owner's yes, and the gate
+- A dialed source is a `peer` source in every rule: it is used only within the owner's yes for that many megabytes
+  (SH-I3; the job waits in NEEDS_PEER_YES with its figure and `model.peer_yes` lets it go on, as today). **The dial
+  comes before the question**, so the owner is asked only when a holder answered; no byte of the file is asked
+  before the yes.
+- The gate (`may_ask`): a `peer` source may be `http` to 127.0.0.1 (the manifest's, as before) **or to an address
+  this download's own dials returned, and only inside 127.0.0.0/8**. Nothing else changes: any other `http` address
+  is refused, and a redirect from a holder to another host is refused.
+- Every chunk is checked against the manifest as from any source; a holder that sends other bytes is left after the
+  downloader's own count of failures and the next holder is taken.
+- The Models place says "from a holder" by today's `source: "peer"`; no new word.
+
+### 161.5 Invariants
+- **PS-I1** No holder is dialed while a source the manifest names has not been tried and left.
+- **PS-I2** A dialed source's address is inside 127.0.0.0/8 and is one this download's own dial returned.
+- **PS-I3** No byte is asked of a holder beyond the owner's yes (SH-I3 holds for a dialed source).
+- **PS-I4** No card's bytes, no holder's key, no address and no hash is written to the log, a report or a page; the
+  log names counts alone.
+- **PS-I5** At most 4 dials are made for one file in one run of its download.
+
+### 161.6 Failure cases
+| Case | What happens |
+|---|---|
+| no card of the model in the folder (nothing of it is wanted here) | no holder: the download fails as today, with the publisher's reason |
+| the node is down | the same |
+| the card names a door that lapsed or moved | the dial maps, the holder's node refuses the stream: the source fails, the next holder |
+| the holder does not hold this file (a head's part at a computer that never asks) | `404`: the source is left after the downloader's failures, the next holder |
+| every holder fails | the download fails with the last reason; a retry dials again |
+| the owner says no (never answers) | the job waits; nothing was asked of any holder |
+| the engine stops in the middle | the verified chunks stay (fetch-spec F5); the dialed address is not kept: the next run dials again |
+| a holder sends slowly for ever | the downloader's own 20 s without a byte |
+
+### 161.7 Named
+- **Only what this computer already wants.** The folder holds cards of wanted blocks (the asking model's, a quoted
+  model's). A first download of a model nobody asked from here finds no card. Needed, the node's lane: cards of a
+  model's holders on request for a fetch (a want with no head behind it, or a line `dir holders HEX FIRST LAST`).
+- **A path with a space.** Needed, the node's lane: a name for a card of its own view that is no path (for example
+  the file's bare name, read inside `--dir-cards`), or a quoted path.
+- The session a dial opened is left to the node's own idle rule; the engine sends no `undial`.
+- The dial tells a holder's node that this computer reached it; it tells it no file until the owner's yes.
+- A holder is asked for the whole of what is owed; nothing splits one file over two holders.
+- The engine's own door on Linux and macOS (147.1's seam) is still code not run; the Linux engine's compile is in
+  this round's entry.
+
+### 161.8 Tests (written, not run)
+The engine's `--selftest`: one line "161: ..." (the dial's answers read; a card taken or left by its fields; the
+gate's addresses). `test/test_fetch_cpp.py` **DF19** (`dnfetch` with `--peer-host`: a dialed address admitted for
+a peer source, another 127 address and a far address refused, a redirect from it refused). `test/test_models.py`
+**MD42** (a dead publisher, a card in the folder, the stand-in node's `dial ... store` answering a real door of
+`dnfetch serve`: NEEDS_PEER_YES with its figure before any byte is asked, then `model.peer_yes` and the file whole;
+`source` is `peer`), **MD43** (no field 21; a card of another model; a unit outside the card's layers; a fifth
+holder never dialed; a node that does not know `store`: said once), **MD44** (a holder that answers 404, then one
+that holds it). `fake_node.py` answers `dial FILE store` from its marks folder's `dial.json`
+(none: a node that does not know `store`) and keeps every line it was asked.
+
+## 162. Round P149's small items
+
+### 162.1 The engine says why it closes a waiting head (the network's G.36 (s))
+The head counts how a person's pauses end, and told the engine's own close of a waiting head (600 s without a turn,
+AS-E2) from the person's by its length alone (block-layer-spec 8q: "the head reads the engine's close by its
+time"). The engine now says it: that close's op is `{"op":"close","why":"idle"}`. Every other close stays
+`{"op":"close"}`. Read in the head's code before this was written: a head reads the op's name alone, so every head
+built so far ignores the key. **Named, the block lane's:** the head's reading of `why` (a close that says `idle`
+counted as the engine's, whatever its length) is not built; until then nothing changes. Test, written, not run:
+`test_ask.py` **AS67** (the stand-in head's log of ops: the idle close carries the key, a close by a turn in another
+conversation and the stop's close do not).
+
+### 162.2 The profile's closed list learns `{inlog_dir}`
+For a head's `MT_BLOCK_INLOG_DIR` (chain-spec 27.10 (2): the folder of the sealed spill file): the placeholder
+`{inlog_dir}` = `{data}/tmp/inlog`, filled by the engine for `head-serve`, the folder made before the head starts.
+**The profile has no row for it:** a folder given turns the spill on, which is a head's default and the release
+lane's row with the owner's word; the name exists so that row can be written. `check_profile.py`'s list holds it.
+
+### 162.3 The seam's other systems
+The engine's Linux build was compiled in this round for the first time since the store's door (147.1) and the lines
+of sections 154 to 161: its outcome is in the round's entry. The Mac's bodies stay code never compiled.
+
+### 162.4 Read and left, each with its cause
+- The Mac's frame (141.11): its unsure calls were read again one by one; none can be settled without the first
+  build on a Mac; point 12 is closed by 143.8's words.
+- The Mac's installer: the bundle with the network's files and the signing script exist (98.4, `sign-app.sh`);
+  signing waits for the owner's Developer ID. Not designed anywhere and not written: a service that starts at
+  sign-in beyond 77's, the system setting for the card's memory, a power assertion while the computer works, the
+  firewall's question. `Info.plist.in` has no text for the local network's question (macOS 15): words for the owner.
+- The Linux frame: a real printer, Plasma 6's X11 session, Fedora's store, XFCE and Budgie need those machines; the
+  hidden page's suspension and KDE's mark on Wayland have no call in WebKitGTK or GDK; a Flatpak is a design round.

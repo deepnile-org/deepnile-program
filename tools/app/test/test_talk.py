@@ -862,5 +862,53 @@ def cw23():
 
 TESTS = {"CW1": cw1, "CW2": cw2, "CW3": cw3, "CW4": cw4, "CW5": cw5, "CW6": cw6, "CW7": cw7, "CW8": cw8, "CW9": cw9, "CW10": cw10, "CW11": cw11, "CW12": cw12, "CW13": cw13, "CW14": cw14, "CW15": cw15, "CW16": cw16, "CW17": cw17, "CW18": cw18, "CW19": cw19, "CW20": cw20, "CW21": cw21, "CW22": cw22, "CW23": cw23, "CW40": cw40}
 
+# ---------------------------------------------------------------- section 160 (P149): written, not run
+def net_file(t, state, last=0):
+    """the node's own file of the models' states (directory-spec 12.4), as the node writes it"""
+    dd = os.path.join(t.e.data, "D"); os.makedirs(dd, exist_ok=True)
+    p = os.path.join(dd, "models.status")
+    with open(p + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"model": TA.MODEL[:32], "state": state, "since": 1700000000, "last_available": last}) + "\n")
+    os.replace(p + ".tmp", p)
+
+
+JS_MODEL_LINES = "() => { const p = document.getElementById('t-pop'); return p.hidden ? null : [...p.querySelectorAll('.dn-pick')].map(r => (r.querySelector('small') || {}).textContent || ''); }"
+
+
+def mw98():
+    """160.3: the model picker's line under a model by the node's word, in both languages: slow, on a single computer,
+    not available with the time it last worked, not known; nothing while it is available. (The greyed row needs a second
+    model in the catalogue and the box's line a model whose answer needs other computers: test_ask.py AS66 holds the
+    refusal itself)"""
+    want = {"SLOW": ("far or slow", "بعيدة أو بطيئة"), "AT_RISK": ("on a single computer", "على جهاز واحد فقط"),
+            "NOT_AVAILABLE": ("Not available now", "غير متاح الآن"), "UNKNOWN": ("can't tell yet", "لم يتضح بعد"), "AVAILABLE": ("", "")}
+    out = []
+    t = Talk()
+    try:
+        t.ready()
+        for st, (en, ar) in want.items():
+            net_file(t, st, 1700000100 if st == "NOT_AVAILABLE" else 0)
+            word = st.lower()
+            wait_for(lambda: [m for m in t.c.call("model.list")["r"] if m.get("net") == word], 10, 0.3)
+            for lang, frag in (("en", en), ("ar", ar)):
+                t.p.evaluate(f"DNMain.look('{lang}', 'light')")
+                t.p.evaluate("DNTalk.show && DNTalk.show()")
+                t.p.wait_for_timeout(600)
+                t.p.click("#t-model")
+                lines = wait_for(lambda: t.p.evaluate(JS_MODEL_LINES), 3, 0.05) or []
+                if st == "NOT_AVAILABLE":
+                    t.shot(f"mw98-off-{lang}")
+                t.p.keyboard.press("Escape")
+                good = (lines and not any(lines)) if not frag else any(frag in x for x in lines)
+                if st == "NOT_AVAILABLE":
+                    good = good and any(("It last worked on" if lang == "en" else "آخر مرة عمل فيها") in x for x in lines)
+                out.append((f"{st} {lang}", bool(good), lines))
+    finally:
+        t.close()
+    report("MW98", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT as said'} {d}" for n, ok, d in out))
+
+
+TESTS.update({"MW98": mw98})
+
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -74,7 +74,7 @@ static void to_fly(const string& json) {      // as to_page: the page's own __dn
     if (!dnmac::utf8_valid(json)) { log_line("REFUSED", "a line that is not UTF-8 was not given to the flyout's page"); return; }
     [g_fly_view evaluateJavaScript:ns_of(dnmac::to_page_script(json)) completionHandler:nil];
 }
-// the engine's state and the frame's version; `update` is 124's word for this copy (the tray page does not read it yet)
+// the engine's state and the frame's version; `update` is 124's word for this copy (the tray page reads it: 143.8)
 static void fly_hello() {
     J s = J::obj(); s.set("shell", "engine");
     int es = g_es;

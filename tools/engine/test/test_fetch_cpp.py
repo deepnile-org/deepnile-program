@@ -269,6 +269,19 @@ try:
         rc, out = fetch(mp18, st18, in18, args=["--yes-mb", "4"])
         check("DF18", rc == 0 and "PEER" in out and open(os.path.join(st18, sh8[:2], sh8), "rb").read() == file8 and S["served"] == 0,
               "dnfetch fetched the file from dnfetch's door as a holder: exit %d, the store's file the same bytes, nothing from the suite's own server %s" % (rc, S["served"] == 0))
+        # program-spec 161 (P149; written, not run): no holder in the manifest; one given as the engine's dial would give it
+        # (--peer-host): nothing without it; with it the file comes from the door, within the yes alone (SH-I3, PS-I3)
+        m19 = json.load(open(m8)); e19 = m19["files"][0]
+        e19["sources"] = [{"url": "http://127.0.0.1:1/dead/big.gguf", "ranges": e19["sources"][0]["ranges"]}]
+        mp19 = os.path.join(T, "dial.json"); json.dump(m19, open(mp19, "w"))
+        st19, in19 = os.path.join(T, "store19"), os.path.join(T, "inst19"); reset()
+        rc_a, out_a = fetch(mp19, st19, in19, args=["--yes-mb", "4"])
+        rc_b, out_b = fetch(mp19, st19, in19, args=["--peer-host", "127.0.0.1:%d" % sport])
+        rc_c, out_c = fetch(mp19, st19, in19, args=["--peer-host", "127.0.0.1:%d" % sport, "--peer-dialed", "127.0.0.1", "--yes-mb", "4"])
+        f19 = os.path.join(st19, sh8[:2], sh8)
+        check("DF19", rc_a != 0 and rc_b != 0 and "PEER" not in out_a and rc_c == 0 and "PEER" in out_c and os.path.exists(f19) and open(f19, "rb").read() == file8 and S["served"] == 0,
+              "no holder given: exit %d; a holder and no yes: exit %d; a holder and the yes: exit %d, the store's file the same bytes %s, nothing from the suite's own server %s"
+              % (rc_a, rc_b, rc_c, os.path.exists(f19) and open(f19, "rb").read() == file8, S["served"] == 0))
     finally:
         sp.kill(); sp.wait()
 finally:

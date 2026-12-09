@@ -27,6 +27,7 @@ struct AskHead {
     string project, system;                  // section 65: its conversation's project and the instructions its open gave (PJ-I1)
     J card;                                  // section 67 (CK-E4): head-serve's `card` (ngl, card_mb, ram_mb), null before it
     bool stale = false;                      // CK-E3: started before the card switch's change: closed when it waits
+    bool idle_close = false;                 // section 162.1 (P149): its close is the engine's own after 600 s without a turn: the op says so
     int turns = 0;                           // the turns this head took (7z's turn j)
     std::map<int, string> by_turn;           // j -> the answer
     std::map<string, AskAnswer> ans;
@@ -380,14 +381,30 @@ static bool head_values(Child& c, std::map<string, string>& v, string& why) {
     v["local_cards"] = local_cards_value();   // section 81.1: the local cards it reads (decision 260)
     v["exam_share"] = exam_share_value();     // section 81.2: the release's exam share, "0" without it
     v["proven_file"] = v["data"] + "/D/proven-head.txt";   // section 157 (P148): the head's own file of the keys whose proofs it checked; never the node's own D/proven
+    v["inlog_dir"] = v["data"] + "/tmp/inlog";             // section 162.2 (P149): the folder of the head's sealed spill file; no row of the profile uses it yet
+    {   // the folder is made only for a profile that names it
+        const J* hr = g_profile.is_obj() ? profile_role("head-serve") : nullptr; const J* he = hr ? hr->get("env") : nullptr;
+        if (he && dn::dump(*he).find("{inlog_dir}") != string::npos) { dnos::make_dir(dnos::join(P.data, DN_T("tmp"))); dnos::make_dir(dnos::join(dnos::join(P.data, DN_T("tmp")), DN_T("inlog"))); }
+    }
     return true;
 }
 static void head_put(AskHead& h, const J& op) { if (h.c && h.c->in) h.c->in->put(dn::dump(op) + "\n"); }
+// section 162.1 (P149; the network's G.36 (s)), pure: the close op. The engine's own close of a waiting head (600 s without
+// a turn, AS-E2) says why; every other close is the op alone. A head reads the op's name alone, so an older one ignores the key
+static J close_op(bool idle) { J cl = J::obj(); cl.set("op", "close"); if (idle) cl.set("why", "idle"); return cl; }
+static const char* close_word_selftest_fail() {
+    if (dn::dump(close_op(false)) != "{\"op\":\"close\"}") return "a close that is not the idle one says the op alone";
+    J c = close_op(true);
+    if (c.str("op") != "close" || c.str("why") != "idle") return "the idle close's word";
+    bool has = false; for (const char* n : RP_PLACES) if (string(n) == "inlog_dir") has = true;
+    if (!has) return "the head's folder for its kept input is not in the profile's names";
+    return nullptr;
+}
 static void head_stop_ops(Child& c) {   // stop.ops: `stop` while an answer streams, then `close`, then its input's end
     AskHead* h = head_of(c);
     if (h) {
         if (!h->open.empty()) { J s = J::obj(); s.set("op", "stop"); head_put(*h, s); }
-        J cl = J::obj(); cl.set("op", "close"); head_put(*h, cl);
+        head_put(*h, close_op(h->idle_close));   // 162.1
         h->st = "CLOSING";
     }
     if (c.in) c.in->end();
@@ -659,6 +676,7 @@ static void heads_look() {
             if (!h.open.empty()) ask_fail(h, h.open, "start");
             head_close(h, "no ready");
         } else if (h.st == "WAITING" && now - h.idle_since >= scaled(600)) {   // MT_BLOCK_PARK_RAM_S: the places are gone after it
+            h.idle_close = true;   // section 162.1 (P149): the head is told this close is the engine's own
             head_close(h, "600 s without a turn");
         } else if (h.st == "WAITING" && h.stale) {   // section 67 (CK-E3)
             head_close(h, "the owner's graphics card switch changed (section 67)");
@@ -867,6 +885,7 @@ static void ask_op(const std::shared_ptr<Client>& c, const J& id, const string& 
     bool text_ok = ask_sent(a, sent);
     AskPlan p;
     bool ok = ask_plan(model, reach, p);
+    if (ok) { double nl = 0; if (net_refuses(p.choose, net_state_of(model, nl))) { ok = false; p.why = "netoff"; } }   // section 160 (P149; MS-I2, MS-I3): refused at once, before a record or a head
     AskHead* mine = nullptr; bool busy_here = false, busy_other = false;
     for (auto& h : g_heads) {
         bool busy = !h->open.empty() || !h->pending.empty();

@@ -1,6 +1,6 @@
 // dnfetch.exe: the program's own downloader (tools\engine\fetch.h, docs/program-spec.md 45) with the reference's command
 // line (tools\fetch\dn_fetch.py), for test_fetch_cpp.py. The same code the engine runs.
-//   dnfetch fetch MANIFEST [--store DIR] [--install DIR] [--max-mbps N] [--yes-mb N] [--test]
+//   dnfetch fetch MANIFEST [--store DIR] [--install DIR] [--max-mbps N] [--yes-mb N] [--test] [--peer-host HOST:PORT [--peer-dialed HOST]]
 //   dnfetch check MANIFEST --install DIR [--store DIR] [--test]
 //   dnfetch assemble MANIFEST --run A:B --out FILE [--store DIR] [--test]    (part.h, program-spec 47: dn_share.py's assemble --run)
 //   dnfetch serve [--store DIR] [--port N] [--max-kbit N]    (serve.h, program-spec 147: the reference's serve; N 0: a free port)
@@ -24,7 +24,7 @@ int main(int argc0, char** argv0) {
     Opts o;
     dnos::Path la = dnos::data_root();
     o.store = !la.empty() ? U(dnos::join(dnos::join(la, DN_T("DeepNile")), DN_T("store"))) : "store";
-    string cmd, man, run, out;
+    string cmd, man, run, out, peer_host, peer_dialed;
     int port = 0; uint64_t kbit = 0;
     for (int i = 1; i < argc; i++) {
         string a = argv[i];
@@ -34,6 +34,8 @@ int main(int argc0, char** argv0) {
         else if (a == "--max-mbps") o.max_mbps = atof(next().c_str());
         else if (a == "--yes-mb") o.yes_mb = strtoull(next().c_str(), nullptr, 10);
         else if (a == "--test") o.test = true;
+        else if (a == "--peer-host") peer_host = next();       // program-spec 161 (DF19): a holder as the engine's dial would give it, HOST:PORT
+        else if (a == "--peer-dialed") peer_dialed = next();   // ... and the address the dial returned, when the case makes it differ from the source's
         else if (a == "--run") run = next();
         else if (a == "--out") out = next();
         else if (a == "--port") port = atoi(next().c_str());
@@ -41,6 +43,13 @@ int main(int argc0, char** argv0) {
         else if (cmd.empty()) cmd = a;
         else if (man.empty()) man = a;
         else { o.say("REFUSED: an argument this program does not know: " + a); return 2; }
+    }
+    if (!peer_host.empty()) {   // program-spec 161: one holder, offered after the manifest's sources were left (the engine's own path through fetch.h)
+        const string hp = peer_host, dialed = peer_dialed.empty() ? peer_host.substr(0, peer_host.rfind(':')) : peer_dialed;
+        o.holders = [hp, dialed](const string& sha) {
+            Src s; s.url = "http://" + hp + "/" + sha; s.peer = true; s.dial_host = dialed; s.allow.insert(hp.substr(0, hp.rfind(':')));
+            return std::vector<Src>{s};
+        };
     }
     if (cmd == "serve") {   // program-spec 147.3: until it is stopped
         if (!man.empty() || port < 0 || port > 65535) { o.say("REFUSED: serve takes --store, --port and --max-kbit"); return 2; }

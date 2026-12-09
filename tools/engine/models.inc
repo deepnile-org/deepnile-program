@@ -8,6 +8,11 @@
 
 static std::mutex g_md_mu;
 static std::condition_variable g_md_cv;
+// section 160 (P149): the network's state of a model as this computer's node measures it, "" while it has no fresh line (dn_engine.cpp)
+static string net_state_of(const string& model_id, double& last);
+static bool net_refuses(bool needs_network, const string& state);   // 160.2 (MS-I3)
+// section 161 (P149): the holders of a model's file a dial reached, as `peer` sources (dn_engine.cpp); lo..hi the unit's layers, any: the common or the head's part
+static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha);
 struct MdUnit { int k = 0, lo = 0, hi = 0; size_t entry = 0; };
 struct MdModel {
     string id, name, license_url, target, manifest;   // manifest: the sha256 of its bytes (its file's name)
@@ -301,6 +306,13 @@ static void md_run(const std::shared_ptr<MdJob>& j) {
         dnfetch::Opts o;
         o.store = md_store(); o.test = g_test; o.yes_mb = j->yes_mb; o.stop = &j->stop;
         o.say = [](const string& s) { LOG.line("MODEL", s); };
+        {   // section 161 (P149): after the manifest's sources were left, the holders a dial reaches (PS-I1), within the owner's yes (SH-I3)
+            const bool any = t.first == "common" || t.first == "head";
+            const int k = any ? -1 : atoi(t.first.c_str());
+            const int lo = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].lo, hi = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].hi;
+            const string mid = m.id;
+            o.holders = [mid, lo, hi, any](const string& sha) { return store_holders(mid, lo, hi, any, sha); };
+        }
         o.progress = [&](uint64_t d, uint64_t, bool peer) {
             std::lock_guard<std::mutex> g(g_md_mu);
             j->done = base + d; j->source = peer ? "peer" : "publisher";
@@ -469,6 +481,8 @@ static J model_list() {
         o.set("ask_mb", m.ask_mb > 0 ? J(m.ask_mb) : J());
         o.set("ask_gb", m.ask_mb > 0 ? J(std::ceil(m.ask_mb / 1024.0)) : J());
         o.set("can_ask", m.ask_mb <= 0 || can_ask_mb(m.ask_mb));   // AK-I1, AK-I2: said, never refused
+        { double last = 0; const string ns = net_state_of(m.id, last);   // section 160 (P149, MS-I1): the node's word, or none
+          o.set("net", ns.empty() ? J() : J(ns)); o.set("net_last", last > 0 ? J(last) : J()); }
         a.push(o);
     }
     return a;

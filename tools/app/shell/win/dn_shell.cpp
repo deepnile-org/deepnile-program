@@ -53,7 +53,7 @@ using dn::J;
 using std::string;
 using std::wstring;
 
-static const char* VERSION = "0.1.25";
+static const char* VERSION = "0.1.26";
 static const char* ROUND = "P145";
 static const wchar_t* HOST = L"app.deepnile";
 static const UINT WM_APP_LINE = WM_APP + 1, WM_APP_STATE = WM_APP + 2, WM_APP_TRAY = WM_APP + 3;
@@ -532,7 +532,7 @@ static void from_page(const string& text) {
             else if (d == "close") PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         }
         else if (what == "hello_state") { tell_state(); links_tell(); link_tell(); }   // section 83: its system links; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken(m);   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12); 159: only the link the answer names (LK-I19)
         else if (what == "copy_secret") {
             bool ok = copy_secret(m.str("text"));
             J r = J::obj(); r.set("shell", "copied"); r.set("ok", ok);
