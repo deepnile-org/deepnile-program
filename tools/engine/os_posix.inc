@@ -467,6 +467,59 @@ inline int free_loopback_port() {
     ::close(s);
     return port;
 }
+// section 147 (P146): the loopback door (written as code; Windows' body is the one compiled in that round)
+inline bool TcpDoor::open(int port) {
+    net_init();
+    close();
+    int s = lx::socket_cx(AF_INET, true);
+    if (s < 0) return false;
+    int one = 1; ::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);   // a port just left may be taken again at once
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t n = sizeof a;
+    if (::bind(s, (sockaddr*)&a, sizeof a) != 0 || ::listen(s, 16) != 0 || ::getsockname(s, (sockaddr*)&a, &n) != 0) { ::close(s); return false; }
+    s_ = s; port_ = ntohs(a.sin_port);
+    return true;
+}
+inline intptr_t TcpDoor::accept(uint64_t timeout_ms) {
+    if (s_ < 0) return -1;
+    pollfd q{(int)s_, POLLIN, 0};
+    if (::poll(&q, 1, (int)timeout_ms) != 1) return -1;
+    int c = ::accept((int)s_, nullptr, nullptr);
+    if (c < 0) return -1;
+    int fl = ::fcntl(c, F_GETFL, 0);
+    if (fl >= 0) ::fcntl(c, F_SETFL, fl | O_NONBLOCK);
+    ::fcntl(c, F_SETFD, FD_CLOEXEC);   // no child holds a peer
+    return c;
+}
+inline void TcpDoor::close() {
+    if (s_ >= 0) ::close((int)s_);
+    s_ = -1; port_ = 0;
+}
+inline int tcp_read(intptr_t peer, char* p, size_t n, uint64_t timeout_ms) {
+    if (peer < 0) return -1;
+    pollfd q{(int)peer, POLLIN, 0};
+    int r = ::poll(&q, 1, (int)timeout_ms);
+    if (r == 0 || (r < 0 && errno == EINTR)) return -2;
+    if (r < 0) return -1;
+    ssize_t k = ::recv((int)peer, p, n > (1u << 20) ? (1u << 20) : n, 0);
+    if (k < 0) return errno == EAGAIN || errno == EINTR ? -2 : -1;
+    return (int)k;
+}
+inline int tcp_send(intptr_t peer, const char* p, size_t n, uint64_t timeout_ms) {
+    if (peer < 0 || !n) return -1;
+    pollfd q{(int)peer, POLLOUT, 0};
+    int r = ::poll(&q, 1, (int)timeout_ms);
+    if (r == 0 || (r < 0 && errno == EINTR)) return -2;
+    if (r < 0 || (q.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
+    ssize_t k = ::send((int)peer, p, n > (1u << 20) ? (1u << 20) : n, lx::SEND_FLAGS);
+    if (k < 0) return errno == EAGAIN || errno == EINTR ? -2 : -1;
+    return k > 0 ? (int)k : -1;
+}
+inline void tcp_close(intptr_t peer) {
+    if (peer < 0) return;
+    ::shutdown((int)peer, SHUT_WR);
+    ::close((int)peer);
+}
 
 // ---- the channel (step 4): a Unix socket in a 0700 folder of this user's, the peer's uid checked on each connection
 inline std::string user_id() { return std::to_string((unsigned long)::getuid()); }

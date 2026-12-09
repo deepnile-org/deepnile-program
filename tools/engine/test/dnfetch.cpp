@@ -3,12 +3,14 @@
 //   dnfetch fetch MANIFEST [--store DIR] [--install DIR] [--max-mbps N] [--yes-mb N] [--test]
 //   dnfetch check MANIFEST --install DIR [--store DIR] [--test]
 //   dnfetch assemble MANIFEST --run A:B --out FILE [--store DIR] [--test]    (part.h, program-spec 47: dn_share.py's assemble --run)
+//   dnfetch serve [--store DIR] [--port N] [--max-kbit N]    (serve.h, program-spec 147: the reference's serve; N 0: a free port)
 // --test lets a publisher be http://127.0.0.1 (the suite's own server); exit 0 done, 2 refused (one line "REFUSED: why").
 #include <cstdarg>
 #include <algorithm>
 #include "../json.h"
 #include "../fetch.h"
 #include "../part.h"
+#include "../serve.h"
 #include <fstream>
 #include <sstream>
 
@@ -23,6 +25,7 @@ int main(int argc0, char** argv0) {
     dnos::Path la = dnos::data_root();
     o.store = !la.empty() ? U(dnos::join(dnos::join(la, DN_T("DeepNile")), DN_T("store"))) : "store";
     string cmd, man, run, out;
+    int port = 0; uint64_t kbit = 0;
     for (int i = 1; i < argc; i++) {
         string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? argv[++i] : string(); };
@@ -33,11 +36,21 @@ int main(int argc0, char** argv0) {
         else if (a == "--test") o.test = true;
         else if (a == "--run") run = next();
         else if (a == "--out") out = next();
+        else if (a == "--port") port = atoi(next().c_str());
+        else if (a == "--max-kbit") kbit = strtoull(next().c_str(), nullptr, 10);
         else if (cmd.empty()) cmd = a;
         else if (man.empty()) man = a;
         else { o.say("REFUSED: an argument this program does not know: " + a); return 2; }
     }
-    if (cmd != "fetch" && cmd != "check" && cmd != "assemble") { o.say("REFUSED: fetch, check or assemble"); return 2; }
+    if (cmd == "serve") {   // program-spec 147.3: until it is stopped
+        if (!man.empty() || port < 0 || port > 65535) { o.say("REFUSED: serve takes --store, --port and --max-kbit"); return 2; }
+        dnserve::Server srv;
+        srv.limit(kbit);
+        if (!srv.start(W(o.store), port)) { o.say("REFUSED: the port could not be had"); return 2; }
+        o.say("SERVE " + o.store + " on 127.0.0.1:" + std::to_string(srv.port()));
+        for (;;) std::this_thread::sleep_for(std::chrono::seconds(3600));
+    }
+    if (cmd != "fetch" && cmd != "check" && cmd != "assemble") { o.say("REFUSED: fetch, check, assemble or serve"); return 2; }
     if (man.empty()) { o.say("REFUSED: a manifest is needed"); return 2; }
     if (cmd == "check" && o.install.empty()) { o.say("REFUSED: check needs --install"); return 2; }
     std::ifstream f(W(man), std::ios::binary);

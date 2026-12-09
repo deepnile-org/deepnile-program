@@ -19,10 +19,16 @@
 // the owner key and the ledger's domain texts stay in the node (CRD-I13, CRD-I19).
 
 struct CrRow { double t = 0, credits = 0, until = 0; string kind, state, peer, why; bool peak = false; };
+// section 148 (P146): a row of the owner's view of a check of his computer's work (economy-protocol-spec 9.11's record,
+// in the page's words: kind "out" is its level 3, "amount" its level 4; state held | returned | released)
+struct CrPen { string device, kind, state; double credits = 0, until = 0; };
 struct CrBal {
     double confirmed = 0, staked = 0, proof_age_s = 0;
     bool proven = false;
     std::vector<std::pair<double, double>> confirming;   // (the time it can be sent, the credits)
+    double withheld = 0;             // 148.2: thousandths set aside
+    string hold = "none";            // none | held | move (138.11's)
+    std::vector<CrPen> pens;         // 148.3: the stand-in's rows; the node has no line for them
 };
 
 // what the ops ask of a ledger, and all they ask (138.3)
@@ -66,6 +72,35 @@ static bool cr_whole(double n) { return n >= 1 && n <= 9e15 && n == std::floor(n
 static bool cr_kind(const string& k) {
     return k == "earned" || k == "spent" || k == "sent" || k == "received" || k == "welcome" || k == "held" || k == "returned";
 }
+// 148.3: a row built again from its closed fields; false: another form (left out, PV-I1)
+static bool cr_pen_clean(const J& x, CrPen& p) {
+    if (!x.is_obj()) return false;
+    p = CrPen();
+    p.kind = x.str("kind"); p.state = x.str("state");
+    if (p.kind != "out" && p.kind != "amount") return false;
+    if (p.state != "held" && p.state != "returned" && p.state != "released") return false;
+    const J* dj = x.get("device");
+    if (dj && !dj->is_null()) { if (!dj->is_str() || !cr_hex(dj->s, 16)) return false; p.device = dj->s; }
+    p.until = std::floor(x.num("until", 0));
+    if (p.until <= 0 || p.until > 4102444800.0) return false;
+    p.credits = x.num("credits", 0);
+    if (p.kind == "out") { if (p.credits != 0) return false; }
+    else if (!cr_whole(p.credits)) return false;
+    return true;
+}
+static J cr_pen_obj(const CrPen& p, const string& name) {
+    J o = J::obj();
+    o.set("device", p.device.empty() ? J() : J(p.device)); o.set("name", name.empty() ? J() : J(name));
+    o.set("kind", p.kind); o.set("state", p.state); o.set("credits", p.credits); o.set("until", p.until);
+    return o;
+}
+// the hold a source's reading means when it names none: held while an amount is set aside or a row is open
+static string cr_hold_of(const string& said, double withheld, const std::vector<CrPen>& pens) {
+    if (said == "held" || said == "move") return said;
+    if (withheld > 0) return "held";
+    for (auto& p : pens) if (p.state == "held") return "held";
+    return "none";
+}
 // the engine's --selftest line (138.8); nullptr: every case holds
 static const char* cr_selftest_fail() {
     unsigned char pub[32], other[32];
@@ -108,6 +143,12 @@ struct CrFile : CrLedger {
         b.proven = j.flag("proven", false); b.proof_age_s = std::max(0.0, j.num("proof_age_s", 0));
         if (const J* cj = j.get("confirming")) if (cj->is_arr())
             for (auto& x : cj->a) if (x.is_obj() && cr_whole(x.num("credits", 0)) && x.num("until", 0) > 0) b.confirming.push_back({x.num("until", 0), x.num("credits", 0)});
+        // section 148 (P146): the amount set aside and the rows of a check, as a test scripts them
+        b.withheld = j.num("withheld", 0);
+        if (!fig(b.withheld)) b.withheld = 0;
+        if (const J* pj = j.get("penalties")) if (pj->is_arr())
+            for (auto& x : pj->a) { CrPen p; if (b.pens.size() < 16 && cr_pen_clean(x, p)) b.pens.push_back(p); }
+        b.hold = cr_hold_of(j.str("hold"), b.withheld, b.pens);
         return true;
     }
     bool history(double before, int limit, std::vector<CrRow>& rows, bool& more, double& next) override {
@@ -274,7 +315,25 @@ static J cr_get_obj() {
     r.set("home", owner_exists());
     r.set("as_of", have ? J(std::floor(g_cr_as_of)) : J());
     r.set("stale", !fresh);
+    // section 148 (P146): what is set aside, the hold, and the rows of a check with each computer's name in My computers
+    r.set("withheld", have ? J(b.withheld) : J());
+    r.set("hold", have ? b.hold : string("none"));
+    J pens = J::arr();
+    if (have) for (auto& p : b.pens) {
+        string name;
+        if (!p.device.empty()) for (auto& d : g_devs) if (d.key.compare(0, 16, p.device) == 0) name = d.name;
+        pens.push(cr_pen_obj(p, name));
+    }
+    r.set("penalties", pens);
     return r;
+}
+// 148.3: My computers' row says a check is open for that computer (device.list's "check"); the stand-in's rows alone
+static bool cr_pen_held(const string& id) {
+    if (!g_cr || id.empty()) return false;
+    CrBal b;
+    if (!g_cr->balance(b)) { if (!g_cr_have) return false; b = g_cr_last; }
+    for (auto& p : b.pens) if (p.state == "held" && p.device == id) return true;
+    return false;
 }
 
 // ================================================================ 138.11 (P144): the node as the source
@@ -539,6 +598,34 @@ static const char* crn_selftest_fail() {
     return nullptr;
 }
 
+// section 148 (P146): the selftest's line: the PAY line's withheld and hold into what credits.get says; a row's closed fields
+static const char* cr_pen_selftest_fail() {
+    CrnPay h;
+    const string pre = "PAY home=1 registered=1 address=- credits=9000999 confirming=0 held=0 debt=0 ", post = " epoch=2 proven-at=9 asked-at=0 path=direct sends-waiting=0\nok\n";
+    if (crn_status(pre + "withheld=4000999 sendable=0 held-from-sending=1 hold=held" + post, h) != 1 || h.hold != "held" || crn_th(h.withheld) != 4000 || crn_th(crn_confirmed(h)) != 5000) return "an amount set aside, in thousandths, down";
+    if (crn_status(pre + "withheld=0 sendable=0 held-from-sending=1 hold=held" + post, h) != 1 || h.hold != "held" || crn_th(h.withheld) != 0 || crn_th(crn_confirmed(h)) != 9000) return "a hold with nothing set aside";
+    if (crn_status(pre + "withheld=999 sendable=9000000 held-from-sending=0 hold=none" + post, h) != 1 || h.hold != "none" || crn_th(h.withheld) != 0) return "under a thousandth: no amount said";
+    if (crn_status(pre + "sendable=0 held-from-sending=1 hold=held" + post, h) != 2) return "a PAY line with no withheld is no reading";
+    J x; CrPen p;
+    const string dev(16, 'a');
+    if (!dn::parse("{\"device\":\"" + dev + "\",\"kind\":\"amount\",\"state\":\"held\",\"credits\":4000,\"until\":1766000000.7,\"evidence\":\"x\"}", x) || !cr_pen_clean(x, p)
+        || p.device != dev || p.kind != "amount" || p.state != "held" || p.credits != 4000 || p.until != 1766000000) return "a row of an amount";
+    J o = cr_pen_obj(p, "Study PC");
+    if (o.o.size() != 6 || o.str("name") != "Study PC" || o.get("evidence")) return "a row's six names and no other";
+    if (!dn::parse("{\"kind\":\"out\",\"state\":\"returned\",\"until\":1766000000}", x) || !cr_pen_clean(x, p) || !p.device.empty() || p.credits != 0) return "a row that names no computer";
+    static const char* BAD[] = {
+        "{\"kind\":\"fine\",\"state\":\"held\",\"credits\":1,\"until\":5}", "{\"kind\":\"amount\",\"state\":\"open\",\"credits\":1,\"until\":5}",
+        "{\"kind\":\"amount\",\"state\":\"held\",\"credits\":0,\"until\":5}", "{\"kind\":\"amount\",\"state\":\"held\",\"credits\":1.5,\"until\":5}",
+        "{\"kind\":\"out\",\"state\":\"held\",\"credits\":7,\"until\":5}", "{\"kind\":\"amount\",\"state\":\"held\",\"credits\":1}",
+        "{\"kind\":\"amount\",\"state\":\"held\",\"credits\":1,\"until\":5,\"device\":\"ABCDEF0123456789\"}", "{\"kind\":\"amount\",\"state\":\"held\",\"credits\":1,\"until\":5,\"device\":7}", "[]"};
+    for (auto b : BAD) if (!dn::parse(b, x) || cr_pen_clean(x, p)) return "a row of another form is left out";
+    std::vector<CrPen> none, open(1), done(1);
+    open[0].state = "held"; done[0].state = "released";
+    if (cr_hold_of("", 0, none) != "none" || cr_hold_of("", 1, none) != "held" || cr_hold_of("", 0, open) != "held" || cr_hold_of("", 0, done) != "none"
+        || cr_hold_of("move", 0, none) != "move" || cr_hold_of("frozen", 0, none) != "none") return "the hold a reading means";
+    return nullptr;
+}
+
 static CrnPay g_crn;                          // the last PAY line of this run
 static bool g_crn_have = false;               // one was read
 static bool g_crn_answered = false;           // this node answered `dir pay status` at all
@@ -594,6 +681,8 @@ static J crn_get_obj() {
     r.set("stale", !have || stale);
     r.set("registered", have && p.registered);
     r.set("hold", have ? p.hold : string("none"));
+    r.set("withheld", have ? J(crn_th(p.withheld)) : J());   // section 148.2 (P146): thousandths set aside; the node names no computer, date or state
+    r.set("penalties", J::arr());                            // 148.3: the node has no line for the rows (148.5)
     r.set("key", have && !p.key.empty() ? J(p.key) : J());   // 144.1
     r.set("can_send", have ? J(crn_can(p, g_crn_sends, stale)) : J());
     r.set("sending", have ? J(crn_th(crn_out(g_crn_sends))) : J());
@@ -909,6 +998,8 @@ static bool cr_op(const std::shared_ptr<Client>& c, const J& id, const string& o
     }
     // credits.send: the home alone drafts and sends (CRD-I5): only the computer that holds the owner key can sign
     if (!owner_exists()) { refuse("not_available", "not_home"); return true; }
+    { CrBal hb;   // section 148 (PV-I5; CRD-I15): no draft while held, as against the node
+      if (g_cr->balance(hb) && hb.hold != "none") { LOG.line("CREDITS", "a send was refused: sending is paused for this owner"); cr_draft_end(); refuse("not_available", hb.hold == "move" ? "move" : "held"); return true; } }
     auto over = [&]() { CrBal b; J more = J::obj(); if (g_cr->balance(b)) more.set("confirmed", b.confirmed); refuse("no_credits", "over", &more); };
     if (const J* dj = a.get("draft")) {   // the second step: the draft shown is sent, once (CRD-I4, CRD-I10)
         if (!dj->is_str() || !g_cr_draft.live || dj->s != g_cr_draft.name || mono_ms() >= g_cr_draft.until) {

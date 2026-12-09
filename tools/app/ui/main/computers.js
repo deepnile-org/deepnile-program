@@ -92,7 +92,8 @@
         '</button><button type="button" class="dn-btn dn-removes dn-small" data-act="remove" data-f="remove"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.rmyes")) + "</button></div></div></div>";
     }
     var wl = wordsLine(d);
-    var words = [label(d), stateWords(d)].concat(d.home ? [t("dv.home")] : [], d.system ? [d.system] : [], gone ? [] : partsWords(d), wl ? [wl] : []);
+    var chk = !gone && d.check === "held" ? t("dv.chk") : "";   /* section 148.3 (P146): a second look at this computer's work is open; no amount here */
+    var words = [label(d), stateWords(d)].concat(d.home ? [t("dv.home")] : [], d.system ? [d.system] : [], gone ? [] : partsWords(d), wl ? [wl] : [], chk ? [chk] : []);
     var h = '<div class="dv-row' + (on(d) ? "" : " is-off") + (gone ? " is-gone" : "") + '" data-id="' + id + '" role="group" aria-label="' + esc(words.join(". ")) + '">';
     h += '<dn-icon name="computer"></dn-icon><div class="dv-body">';
     if (S.edit === d.id) {
@@ -108,6 +109,7 @@
     h += '<div class="dv-state"><i class="dn-dot' + (on(d) ? "" : " dn-not") + '"></i><span>' + esc(stateWords(d)) + "</span>" + (d.system && !gone ? '<span class="dv-sys">' + bdi(d.system) + "</span>" : "") + "</div>";
     if (!gone) partsWords(d).forEach(function (w, i) { var p = d.parts.filter(function (x) { return x.held; })[i]; h += '<small class="dv-holds">' + fill("dv.holds", { n: bdi(p.held), p: bdi(p.of), m: bdi(modelName(p.model)) }) + "</small>"; });
     if (wl) h += '<small class="dv-holds dv-words">' + esc(wl) + "</small>";
+    if (chk) h += '<small class="dv-holds dv-chk">' + esc(chk) + "</small>";
     h += "</div>";
     if (home && d.state !== "here" && !gone && S.edit !== d.id) h += '<span class="dn-ctl"><button type="button" class="dn-btn dn-quiet dn-small" data-act="ask" data-f="ask">' + esc(t("dv.rm")) + "</button></span>";
     return h + "</div>";

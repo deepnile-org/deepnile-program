@@ -159,6 +159,25 @@ bool tcp_probe(const std::string& host, int port, uint64_t timeout_ms);   // a c
 // time runs out; true when it connected and took the bytes (got: what came back). And a free loopback TCP port
 bool tcp_talk(const std::string& host, int port, const std::string& send, std::string& got, uint64_t timeout_ms);
 int free_loopback_port();                 // 0 when none could be had
+// section 147 (P146): a loopback TCP door, for a holder's serve. 127.0.0.1 alone (SV-I2). A peer is the system's own
+// number for one accepted connection, -1 none. One thread owns a door; each peer is read and written by one thread
+class TcpDoor {
+public:
+    TcpDoor() = default;
+    ~TcpDoor() { close(); }
+    TcpDoor(const TcpDoor&) = delete;
+    TcpDoor& operator=(const TcpDoor&) = delete;
+    bool open(int port);                      // 127.0.0.1:port (0: any free one); false when it could not be had
+    int port() const { return port_; }        // the port it listens on, 0 while closed
+    intptr_t accept(uint64_t timeout_ms);     // the next peer; -1 when none came in that time
+    void close();
+private:
+    intptr_t s_ = -1;
+    int port_ = 0;
+};
+int tcp_read(intptr_t peer, char* p, size_t n, uint64_t timeout_ms);          // the bytes read; 0: it closed; -1: an error; -2: none in that time
+int tcp_send(intptr_t peer, const char* p, size_t n, uint64_t timeout_ms);    // the bytes it took, one at least; -1: it ended; -2: none in that time
+void tcp_close(intptr_t peer);                                                // what was written is sent, then let go
 
 // ---- the channel (step 4): a name only this user may open; bytes here, the lines are the engine's
 std::string user_id();                                   // the user's SID (Windows), uid (elsewhere); "" when unknown

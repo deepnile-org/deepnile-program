@@ -2306,7 +2306,8 @@ codes (0, 2), the same test switches (`DN_FETCH_TEST_FREE`, `DN_FETCH_TEST_FAST`
 - redirects are followed by the downloader itself, never by WinHTTP: at most 5, only to the source's own host or one it
   names in `allow` (F4), `https` only;
 - WinHTTP (Windows' own), Windows' certificate check, the system's proxy, 20 s without a byte ends a request.
-`serve` (a holder serving its store, 6c) is not in this round: it comes with sharing's parts.
+`serve` (a holder serving its store, 6c) is not in this round: it comes with sharing's parts. *(Since round P146 it
+is section 147: the door and its rules are built; what a far computer needs to reach it is named there.)*
 
 **Who trusts the manifest.** The downloader checks every byte against the manifest it is given; it does not decide
 whether a manifest is the release's. In the program a model's manifest is a target of the signed updates' repository
@@ -13385,7 +13386,8 @@ shows is divided by 1,000 and **rounded down**; an amount the person sends is mu
 | `stale` | the node is not running; or `path=none`; or a question has been out for more than 60 s with no proof after it (`asked-at` above `proven-at`); or the node's last `pay` event was `stale` and no proof came after it |
 
 No `PAY` line read yet in this run: the nulls of 138.4. `debt` and `withheld` lower `confirmed` and are not shown by
-themselves (named: nothing produces them yet, and no words exist for them).
+themselves (named: nothing produces them yet, and no words exist for them). *(Since round P146 `withheld` is
+given and has its words: section 148. `debt` is still not shown by itself.)*
 
 **The address replaces 138.2's placeholder id.** Against the node the owner's "id" is economy-protocol-spec 14.1's
 address, read from the node (`PAY`'s `address`; the same as `dir pay address`). The window's words say **address**
@@ -14858,3 +14860,316 @@ run: `tools/installer/test/mimeapps_check.cpp` MA1-MA20 (compiled, not run), `te
   to be confirmed against the SDK's own package before a release. Windows' build now needs Python. The rpm's
   `License:` tag is unchanged. Test code, not run: `test_stage.py` LS1-LS4, `test_install.py`,
   `test_install_mac.py` IM15, `test_syspkg.py`.
+
+## 146. The member's file of its owner's keys (round P146; block-layer-spec 8s, decision 236; engine 0.1.102)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+**Why.** A member whose graphics card cannot be wiped between two people's work serves its owner's own computers
+alone (block-layer-spec 8s; mt-block v2.235). It knows them by `MT_BLOCK_OWN_KEYS`, a file of device keys. Without
+the file such a member serves this computer's own key and nothing else, so the owner's other computers could not
+use it. The engine already holds the list (My computers, section 132): it writes the file.
+
+### 146.1 The file
+- **Where:** `{data}/keys/own-keys.txt`, the placeholder `{own_keys_file}` (release-profile-spec 4.2), given to the
+  member alone as `MT_BLOCK_OWN_KEYS`.
+- **What it holds (the lane's decision):** one device key a line, 64 lowercase hex, of each of the owner's OTHER
+  computers that is not removed, as the node's list names them (132.1): the same computers the friends file takes
+  from that list, and no other key.
+  - Never this computer's own key: the member serves it without the file (8s).
+  - Never a friend's key: 8s reads no friend for this, and a friend is another person.
+  - Never a removed computer's key (DV-I2's rule: out of the file before `device.remove` answers).
+  - At most 600 keys, each once (the friends file's bound; the member refuses a file over 256 KB).
+- **No owner: no variable.** A computer that is neither a home nor joined, or one that was removed, fills
+  `{own_keys_file}` with nothing, and the profile's rule leaves the variable out (release-profile-spec 3.1). The
+  member then serves its own key alone, which is 8s's rule with no file.
+- **When it is written:** wherever the friends file is (before each start of a profile child; when the node's list
+  changes; in `device.remove` before its answer), atomically, only when its bytes change.
+- **The list not known yet (OK-I2):** before the node's first answer of a run the file is left as it is. The reason
+  is the member's own rule: it lets go of a head whose key left the file, so a file emptied for the seconds a node
+  takes to start would end the owner's own conversations on that member.
+- **A removed computer, or one with no owner any more:** the file is written empty (it is not deleted: a member
+  that still runs reads a file, and an empty one means "my own key alone").
+
+### 146.2 A member that is running
+- The member reads the file again by itself when its time or size changes (8s, with the offer's watch): a computer
+  added is served from then on; a computer removed has its head told and let go. The engine restarts nothing for
+  a change of the list.
+- **A member started before this computer had an owner (the lane's decision):** it has no variable, and mt-block
+  reads the variable once. When the owner comes (a first set-up, a join), a member that runs is started again
+  once no answer of its model is being written here, by section 67's way (CK-E3), and takes the variable. The
+  cost is named: a member on a computer that had no owner serves nobody's computers but strangers' (a normal card)
+  or nothing (a card that cannot wipe), so the restart ends at most strangers' sessions once, at the one moment a
+  computer gains an owner; the network puts them elsewhere as at any restart.
+- In the other direction nothing is restarted: the file is emptied, the member reads it, and its next start has no
+  variable.
+
+### 146.3 The closed lists
+- The engine's list of placeholders gains `own_keys_file` (`profile.inc`); so does the release tools' list
+  (`check_profile.py`'s `PLACEHOLDERS`, with a selftest case), release-profile-spec 4.2's table, 3.3's list of the
+  member's variables and section 6's audit row; `profile.json`'s member gains the variable.
+- **Named:** `tools/release/measure_ask.py` fills placeholders from its own list for its measurements and does not
+  know this one; it starts no member with it, and it is not this round's file.
+- **Named:** `MT_BLOCK_TEST_NOWIPE_OWN` (8s's test switch) is not in the profile and must not be (a test switch).
+
+### 146.4 Invariants
+- **OK-I1** the file never holds this computer's own key, a friend's key, a removed computer's key, or a line that
+  is not 64 lowercase hex.
+- **OK-I2** the file's keys do not change while the node's list is not known in this run.
+- **OK-I3** a computer with no owner, or a removed one, gives its member no `MT_BLOCK_OWN_KEYS`.
+- **OK-I4** a removed computer's key is out of the file before `device.remove` answers.
+
+### 146.5 Tests (code written, not run)
+- The engine's selftest line 146 (the file's text from a list: order kept, a key once, this computer's own left
+  out, a bad line left out, the bound).
+- `test/test_devices.py` DV15 (the file after the node's list; a removal: OK-I1, OK-I4), DV16 (no owner: no file;
+  the list not known: the bytes stay: OK-I2, OK-I3), DV17 (a member started before the owner has no variable, is
+  started again when the owner comes, and has it).
+- `test/test_profile.py` RP14, changed: the member's variables on a computer with no owner are the profile's
+  without `MT_BLOCK_OWN_KEYS` (OK-I3).
+- `tools/release/check_profile.py --selftest`: the new C8 case (the placeholder under another name).
+- Owed with the real programs: a member with `MT_BLOCK_TEST_NOWIPE_OWN` serving a second computer of the owner by
+  the engine's file, and letting it go at its removal.
+
+## 147. The program's own `serve`: a holder serves its store (round P146; fetch-spec 6c; open item E.3b)
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+Section 45 left `serve` to "sharing's parts". This is it, as far as the program alone can go: the door, its rules
+and its tool. What a far computer needs to find the door and reach it is the network's, does not exist, and is
+named in 147.5.
+
+### 147.1 What it is
+- An HTTP server inside the engine, on 127.0.0.1 alone, that gives the files of this computer's store by their
+  hash: `GET /<sha256>`, with `Range` (fetch-spec 6c; the reference is `dn_fetch.py serve`). The engine's own code
+  (`serve.inc`) on the seam's new loopback door (`os.h`: `TcpDoor`, `tcp_read`, `tcp_write`, `tcp_close`; Windows'
+  body compiled, the other systems' written as code).
+- The answers, as the reference's:
+
+  | Request | Answer |
+  |---|---|
+  | `GET /<64 lowercase hex>` of a file in the store | `200`, `Content-Length`, `ETag: "<first 16 hex>"`, the bytes |
+  | the same with `Range: bytes=A-B` or `bytes=A-` | `206`, `Content-Range: bytes A-Z/SIZE` (Z never past the end), the bytes |
+  | a `Range` that is not that form, or starts past the end | `416`, no body |
+  | any other path (a name that is not 64 lowercase hex: `..`, a `.part`, a query, a capital) | `404`, no body |
+  | a hash not in the store | `404`, no body |
+  | `HEAD` | the same line and headers, no body (the lane's addition: a fetcher may ask the size) |
+  | any other method, a request line or headers past 8 KB, a line that is not HTTP/1.0 or 1.1 | `400`, closed |
+  | a fifth request while four are being answered | `503`, closed |
+
+  HTTP/1.0: one request a connection, then it is closed. A suffix range (`bytes=-N`) and several ranges are
+  answered `416`: the program's downloader never asks them.
+- **Nothing outside the store (SV-I1):** the path is the hash and nothing else; the file opened is
+  `store/<first two hex>/<hash>`, built from the checked name. A download under way is `<hash>.part` and never
+  matches.
+
+### 147.2 When the door is open (the lane's decisions, each one's reason)
+- Open while all of these hold; closed, and every answer under way ended within a second, when one stops:
+  - the agreement is accepted (section 25);
+  - sharing is on (`share.on`) and the owner's roles hold `block`: the files are the parts a block holder holds,
+    so it goes with that role and needs no switch of its own (fewer settings; the owner who shares parts expects
+    others to be able to get them);
+  - the owner has not pressed "Stop now", and the battery rules do not stop sharing (the offer's `stop_now`):
+    "Stop now" means everything of his computer that serves others stops;
+  - the line is not marked metered (`share.metered`): a file is gigabytes, and a metered owner did not offer them.
+- **Its port:** a free loopback port the system gives at each opening; not kept between runs. Nobody outside reads
+  it from a file: the node will be told it at each opening (147.5), as it is told the members' doors.
+- **Its speed:** the owner's upload limit (`share.up_kbit`, when above 0) bounds all its answers together: a
+  second's bytes, then a wait. With no limit it sends as fast as the link takes them.
+- **The month's limit** is the node's meter (it counts what crosses the link); the engine counts nothing twice.
+- **Bounds:** four requests at once; ten seconds to send a request's head; twenty seconds for a peer that takes no
+  byte; then closed.
+- It reads and never writes: no request changes the store. A file changed on disk is served as it is; the fetcher
+  checks every chunk against the manifest and gives the source up (fetch-spec's chunk check; SH-I3 is unchanged).
+- **What a person sees today: nothing.** No setting, no line, no figure: until the network's parts exist nobody
+  can reach the door, and a line that says "you are serving files" would not be true. The log says each opening
+  and closing (`SERVE`), never a hash, a peer or an amount; the port is in the log in a test alone (the suite
+  finds the door by it).
+
+### 147.3 The tool
+`dnfetch serve --store DIR --port N [--max-kbit K]` (the test tool, the same code): prints
+`SERVE <store> on 127.0.0.1:<port>` as the reference does and serves until it is stopped. `--port 0` takes a free
+port; `--max-kbit` is the owner's upload limit.
+
+### 147.4 Invariants
+- **SV-I1** no request is answered with bytes of a file outside the store, or of a file whose name is not its hash.
+- **SV-I2** the door listens on 127.0.0.1 alone.
+- **SV-I3** the door is closed whenever sharing is off, the role `block` is not the owner's, "Stop now" holds, or
+  the line is metered; an answer under way ends within a second of that.
+- **SV-I4** no more than four requests are answered at once, and all together stay under the owner's upload limit.
+- **SV-I5** no hash, no amount and nothing about who asked is written to the log, a report or the page.
+
+### 147.5 What does not exist (named for the network's lanes; nothing here is their decision)
+The door is reachable on this computer alone. For a far computer to fetch from a holder, three things are missing:
+1. **The holder's node must admit the door.** A far session reaches only the ports of the node's `open-ports` list
+   (link-spec 15: at most 16, today the members' doors). The engine does NOT add the serve door to that list in
+   this round: the list's 16 are the members', and a door nobody can find gains nothing. Needed: either the door
+   as one more entry of `open-ports` (the engine's side is one line, `members_open_ports`), or a line of its own,
+   `store-port N|-`, so that it never takes a member's place.
+2. **The fetching computer must learn who holds a file and at which door.** `dial <card> <port>` takes the port
+   from the dialer (the member's door is its card's field 18). There is no field for a store door and no record
+   "this computer holds this file". Needed: a field of the member's card for the store door (the holder of layers
+   A to B holds the units of those layers: its card already says which), or a record of holders by hash.
+3. **The engine's fetch must take a source it was not given by the manifest.** Today a `peer` source is written in
+   the manifest (fetch-spec 6c) and `model.peer_yes` (SH-I3) is the owner's yes for it. Needed once 1 and 2 exist,
+   in the program: the engine asks its node for a holder (`dial <card> <store door>` gives `ok 127.0.1.x:PORT`),
+   adds `http://127.0.1.x:PORT/<sha256>` as a `peer` source after the publisher failed, and asks the owner's yes
+   as today. `may_ask` admits `127.0.0.1` alone for a peer: it would admit the dial's address.
+Nothing of mt-block is needed.
+
+### 147.6 Tests (code written, not run)
+- The engine's selftest line 147: the request line and the `Range` read (each row of 147.1's table by the pure
+  functions), the pacing's arithmetic.
+- `test/test_fetch_cpp.py` DF15 to DF18 against `dnfetch serve`: DF15 the reference's line, a whole file, a
+  range, a range cut at the end, an open range, five ranges answered 416; DF16 ten paths that are not a hash of
+  the store (a `.part` beside the file, `..`, a capital, a folder), `HEAD`, another method, a head past 8 KB; DF17
+  a fifth request while four are being answered; DF18 the program's own downloader fetching a file from the door
+  as a `peer` source with `--yes-mb`, after a dead publisher.
+- `test/test_serve.py` SV1 to SV5 against the engine: SV1 closed before the agreement, open after it, a file by
+  its hash, no hash in the log; SV2 sharing off and on again; SV3 the owner's pause; SV4 `metered`, and roles
+  without `block`; SV5 an answer under way ends when the door closes (timing: counted after ten passes).
+- Owed with the network's parts: everything of 147.5.
+
+## 148. The owner's view of a penalty (round P146; economy-protocol-spec 9.11; open item G.32 (7))
+
+*Built, compiled, the selftest's line alone ran. Every trial is owed to the end.*
+
+Economy-protocol-spec 9.11 decides that an owner whose computer was penalized is told, and what he is told. This
+section is the program's half: where, in which words, and from what. Nothing produces a penalty yet, and the node
+says two things only (138.11's PAY line: `withheld=` and `hold=`). So there are two views: the one built against
+the node today (148.2), and the full one, designed here and built behind the stand-in source alone (148.3), with
+the node's line it waits for (148.5).
+
+### 148.1 The words' rules
+Section 136.2's, and for this subject:
+- Nobody is accused. The words say what the network is doing ("looking again at work"), never what the owner did.
+  A wrong answer is most often a fault (memory, a hot card).
+- The cost is said plainly, with its figure and its date, before anything else.
+- It is said that the check runs by itself and that there is nothing to prove or to send.
+- What he can do is said last, as things he may do, not must: look at that computer (Help's check-up is the
+  program's own test of it), or pause sharing on it. *(9.11 says "Stop now"; the program's control is named
+  "Pause", so the line says "pause sharing".)*
+- A figure stands without the word "credits" after it, as the card's other lines ("{n} held as a guarantee..."):
+  no counted forms are needed, in either language.
+- No word of the protocol: no "penalty", "level", "appeal", "evidence", "exam", "slashed", "stake".
+- Shown on the owner's own computers only, and never on a conversation (9.11; H-R7).
+
+### 148.2 What is built against the node today
+The node's PAY line gives the sum set aside (`withheld`, millionths) and whether sending is held (`hold=held`: a
+record is open, or `withheld` is above 0). It names no computer, no date and no state. `credits.get` gains:
+
+```
+"withheld": 4000        thousandths set aside, rounded down; 0 when none; null when there is no reading
+```
+
+and keeps `hold`. The Credits place, in the card of the balance, under the line of credits kept as a deposit:
+
+| What the node says | The line (id `cr-pen`) |
+|---|---|
+| `hold=held`, `withheld` above 0 | `cr.p.amt`: "{n} set aside while the network looks again at work one of your computers did. It is not counted above." / «{n} موضوعة جانبًا ريثما تراجع الشبكة عملًا قام به أحد أجهزتك. ليست محسوبة في الرقم أعلاه.» |
+| `hold=held`, `withheld` 0 | `cr.p.none`: "The network is looking again at work one of your computers did. Nothing is set aside." / «تراجع الشبكة عملًا قام به أحد أجهزتك. لم يوضع شيء من رصيدك جانبًا.» |
+| `hold=none`, `withheld` above 0 (a later node's case) | the first line |
+| anything else (`hold=move` too: 138.11's own words) | no line |
+
+Under it, in each case, two lines (ids `cr-pen-self`, `cr-pen-do`):
+- `cr.p.self`: "This runs by itself: there is nothing you need to send or prove." / «يجري هذا تلقائيًا: لا شيء عليك
+  إرساله أو إثباته.»
+- `cr.p.do`: "What you can do: look at that computer (a fault is the usual cause, and Help has a check-up), or pause
+  sharing on it." / «ما يمكنك فعله: افحص ذلك الجهاز (السبب في العادة عطل، وفي المساعدة فحص للجهاز)، أو أوقف المشاركة
+  عليه مؤقتًا.»
+
+- **Sending while held** is section 138.11's (CRD-I15, the owner's decision of 9 Dec 2026): the send card says so
+  in words and shows no form. Its words are unchanged.
+- **Hidden, because the node gives no source for them:** which computer, the date, whether a check ended, and what
+  became of the amount. The line does not guess any of them. My computers shows nothing.
+- **Named:** a check that ended leaves no trace today: when `hold` goes back to `none` the line goes away without
+  a word, whether the amount came back or not. The history has no row for it either (the node's history gives
+  sends, receipts and test credits alone). That is 148.5's to mend.
+
+### 148.3 The full view (designed; built behind the stand-in source)
+`credits.get` may carry `penalties`: rows the engine builds again from closed fields, the newest first, 16 at most:
+
+```
+{"device": "a1b2c3d4e5f60718" | null,   the computer's id (132: its key's first 16 hex) when the engine knows it
+ "name": "Study PC" | null,             its name in My computers, when it is in the list
+ "kind": "out" | "amount",              9.11's level 3 (kept out for a time) or 4 (an amount set aside)
+ "state": "held" | "returned" | "released",
+ "credits": 4000,                       thousandths; 0 for "out"
+ "until": 1766000000}                   unix seconds: the day the check ends
+```
+
+A row of any other form is left out. Against the node the list is always empty (it has no line for it). The
+stand-in file (`--test --credits-source`) gives the rows as `penalties`, and `withheld`, so the page's code has a
+test. **The three states are 9.11's, whose names read backwards in plain speech, so the words do not use them:**
+RETURNED means the amount went to the network's pool; RELEASED means it came back to the owner.
+
+**Credits place**, a line a row under the balance (ids `cr-pen-0`...), `{name}` being the computer's name, or "one
+of your computers" when the row names none:
+
+| Row | English | Arabic |
+|---|---|---|
+| `amount`, `held` (`cr.p.ah`) | The network is looking again at work {name} did. {n} set aside until {day}. If the work is found right, it comes back before then. | تراجع الشبكة عملًا قام به {name}. {n} موضوعة جانبًا حتى {day}. إن تبيّن أن العمل صحيح عادت إليك قبل ذلك. |
+| `out`, `held` (`cr.p.oh`) | The network is looking again at work {name} did. Until {day} it gives that computer no work. Nothing is set aside. | تراجع الشبكة عملًا قام به {name}. لن تسند إليه عملًا حتى {day}. لم يوضع شيء من رصيدك جانبًا. |
+| `amount`, `released` (`cr.p.al`) | The work {name} did was found right. The {n} that was set aside is back in your balance. | تبيّن أن العمل الذي قام به {name} صحيح. عاد ما وُضع جانبًا ({n}) إلى رصيدك. |
+| `out`, `released` (`cr.p.ol`) | The work {name} did was found right. The network gives that computer work again. | تبيّن أن العمل الذي قام به {name} صحيح. عادت الشبكة تسند إليه عملًا. |
+| `amount`, `returned` (`cr.p.ar`) | The second look at work {name} did ended on {day}. The {n} that was set aside went back to the network. | انتهت مراجعة العمل الذي قام به {name} في {day}. ذهب ما وُضع جانبًا ({n}) إلى الشبكة. |
+| `out`, `returned` (`cr.p.or`) | The second look at work {name} did ended on {day}. The network gives that computer work again. | انتهت مراجعة العمل الذي قام به {name} في {day}. عادت الشبكة تسند إليه عملًا. |
+
+- Under the rows, once, while any row is `held` or the reading says held: the two lines of 148.2 (`cr.p.self`,
+  `cr.p.do`).
+- With rows, 148.2's own line is not shown (the rows say it with more), unless `withheld` is above the held rows'
+  sum: then the first line of 148.2 is shown above them, with the whole figure.
+- The stand-in refuses a draft while its reading says held, as the node's path does (PV-I5).
+- A `released` or `returned` row is shown while the ledger keeps the record (30 of its days after the change:
+  9.11); the page keeps no memory of its own.
+- **My computers**, on the named computer's row and nowhere else, while its row is `held`: "The network is looking
+  again at work this computer did. Credits has the details." / «تراجع الشبكة عملًا قام به هذا الجهاز. التفاصيل في
+  «الرصيد».» (`dv.chk`; `device.list`'s row carries `"check": "held"`; no amount there: figures stay in Credits.) No tag, no colour of alarm: a line as the row's other lines.
+- Nothing in a conversation, in the tray, or as a notice: 9.11 says a day late at the earliest, and a person who
+  opens Credits or My computers finds it.
+
+### 148.4 Invariants
+- **PV-I1** the page shows of a check only what its source said: no computer, date, state or amount is guessed.
+- **PV-I2** no word of 148.1's list of protocol words is in any line a person reads.
+- **PV-I3** nothing of a check is shown outside the Credits place and My computers, and nothing on a computer that
+  is not the owner's (the ops' `not_ready` without an owner: CRD-I1).
+- **PV-I4** no amount and no computer's id of a check is written to the log, a report or the diagnostics file
+  (CRD-I7's rule).
+- **PV-I5** while `hold` is `held` no draft is made (CRD-I15, unchanged).
+
+### 148.5 The node's line this view needs (named for the node's lane; its form is that lane's to decide)
+The ledger's record (9.11: device key hash, level, epoch applied, until, withheld, state) reaches the owner's node
+with its payee's state. The program needs it said. A form that would fit the engine's readers of `dir pay`:
+
+```
+PAY ... penalties=N                     the count of records held, in `dir pay status`
+dir pay penalties                       ->
+PEN device=<64 hex | -> level=3|4 state=held|returned|released withheld=<millionths> until=<unix s> applied=<epoch> changed=<epoch>
+...
+ok
+```
+
+- `device`: the device key the record's hash names, which the node can tell (it holds its owner's computers'
+  keys); `-` when it matches none (a computer removed since).
+- `until` in seconds, so the program needs no rule of epochs.
+- The event `pay` with `what` `balance` already says when to ask again.
+- Then the engine reads the lines into 148.3's rows (the reader is not written before the line's form is fixed),
+  and the history may gain 9.11's rows. The stand-in's rows are then replaced by the node's.
+
+### 148.6 Tests (code written, not run)
+- The engine's selftest line 148: `withheld` and `hold` from PAY lines into what `credits.get` says; a row's
+  closed fields (a bad kind, state, id or figure left out; 16 at most).
+- `test/test_credits.py` CRD30 (fake_node.py plays `withheld` and `hold`, as it did: the four cases of 148.2's
+  table, no row, nothing of it in the log) and CRD31 (the stand-in's rows: three of eight kept, each of its six
+  names alone, the computer's name; the hold they mean and no draft; My computers' `check`; its end). CRD2's list
+  of `credits.get`'s names gains `withheld`, `hold`, `penalties` (and 142.2's `link`, which it lacked).
+- `tools/app/test/test_credits_ui.py` MW82 (148.2's amount, both languages, gone with the hold), MW83 (a hold with
+  nothing set aside; no line with no hold or a hold of the other kind), MW84 (148.3's six lines in both
+  languages), MW85 (more set aside than the rows say; ended rows alone), MW86 (My computers' line, on the named
+  row alone, in both languages, and its end).
+- `test_words.py` WD5 (this one ran: it reads the words file alone): the twelve lines of this section hold none of
+  148.1's words, in either language; WD2 holds (the same names in both languages).
+- **Named:** My computers' row reads the stand-in at each `device.list`; the list's watchers are told of a row's
+  `check` at the list's next change, not at the moment a check opens or ends (with a real source the node's `pay`
+  event would be the moment: 148.5).
+- Owed with the ledger and the node: economy-protocol-spec EP1 to EP4 seen in the program.

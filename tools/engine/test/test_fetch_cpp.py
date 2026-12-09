@@ -7,7 +7,7 @@ tools/fetch (make_manifest.py, dn_fetch.py) are used as they are, never changed.
 
     python tools/engine/test/test_fetch_cpp.py
 """
-import atexit, hashlib, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
+import atexit, hashlib, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -217,6 +217,60 @@ try:
     k2 = kill_after([EXE, "fetch", m1, "--store", sd, "--install", os.path.join(T, "instD"), "--test"], os.path.join(sd, h1[:2], h1 + ".state"), 3)
     reset(); rc2, o2 = fetch(m1, sd, os.path.join(T, "instD"), ref=True); x2 = rc2 == 0 and "RESUME" in o2 and abs(S["served"] - (len(d1) - k2 * MB)) <= MB
     check("DF14", same and x1 and x2, "the same store file and %d = %d bytes asked: %s; begun by the reference, ended here: %s; begun here, ended by the reference: %s" % (served_a, served_b, same, x1, x2))
+    # DF15-DF18 (program-spec 147, round P146): dnfetch's `serve`, the engine's own door over a store (fetch-spec 6c)
+    def http(port, head, hold=False):
+        s = socket.create_connection(("127.0.0.1", port), timeout=20); s.sendall(head)
+        if hold: return s
+        data = b""
+        try:
+            while True:
+                b = s.recv(65536)
+                if not b: break
+                data += b
+        except OSError: pass
+        s.close(); h, _, body = data.partition(b"\r\n\r\n"); return h.decode("latin-1"), body
+    def req(port, path, rng=None, method="GET"):
+        return http(port, ("%s %s HTTP/1.0\r\n%s\r\n" % (method, path, "Range: %s\r\n" % rng if rng else "")).encode())
+    def serve(store, *more):
+        p = subprocess.Popen([EXE, "serve", "--store", store, "--port", "0"] + list(more), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env())
+        line = p.stdout.readline().strip()
+        return p, (int(line.rsplit(":", 1)[1]) if line.startswith("SERVE ") else 0), line
+    file8 = open(os.path.join(sb, sh8[:2], sh8), "rb").read(); n8 = len(file8)
+    open(os.path.join(sb, sh8[:2], sh8 + ".part"), "wb").write(b"half a file")   # a download under way beside it: never served
+    open(os.path.join(T, "outside.txt"), "wb").write(b"outside the store")
+    sp, sport, sline = serve(sb)
+    try:
+        h, body = req(sport, "/" + sh8)
+        whole = h.startswith("HTTP/1.0 200") and ("Content-Length: %d" % n8) in h and ('ETag: "%s"' % sh8[:16]) in h and body == file8
+        h, body = req(sport, "/" + sh8, "bytes=5-9"); part = h.startswith("HTTP/1.0 206") and ("Content-Range: bytes 5-9/%d" % n8) in h and body == file8[5:10]
+        h, body = req(sport, "/" + sh8, "bytes=%d-%d" % (n8 - 3, n8 + 50)); cut = h.startswith("HTTP/1.0 206") and body == file8[-3:]
+        h, body = req(sport, "/" + sh8, "bytes=%d-" % (n8 - 7)); opened = h.startswith("HTTP/1.0 206") and body == file8[-7:]
+        past = [req(sport, "/" + sh8, r)[0][:12] for r in ("bytes=%d-%d" % (n8, n8 + 5), "bytes=9-5", "bytes=-3", "bytes=0-1,4-5", "lines=0-1")]
+        check("DF15", sline == "SERVE %s on 127.0.0.1:%d" % (sb, sport) and whole and part and cut and opened and all(x == "HTTP/1.0 416" for x in past),
+              "the reference's line %s; a whole file with its length and ETag %s; a range %s; a range cut at the end %s; an open range %s; five ranges answered 416: %s" % (sline.startswith("SERVE "), whole, part, cut, opened, past))
+        outside = ["/", "/../outside.txt", "/..%2foutside.txt", "/" + sh8 + ".part", "/" + sh8.upper(), "/" + sh8[:2] + "/" + sh8, "//" + sh8, "/" + sh8 + "?x=1", "/" + sh8[:63], "/" + "0" * 64]
+        got = [(req(sport, p)[0][:12], len(req(sport, p)[1])) for p in outside]
+        h, body = req(sport, "/" + sh8, method="HEAD"); head = h.startswith("HTTP/1.0 200") and ("Content-Length: %d" % n8) in h and body == b""
+        post = req(sport, "/" + sh8, method="POST")[0][:12]
+        long_ = http(sport, b"GET /" + sh8.encode() + b" HTTP/1.0\r\nX: " + b"a" * 9000 + b"\r\n\r\n")[0][:12]
+        check("DF16", all(g == ("HTTP/1.0 404", 0) for g in got) and head and post == "HTTP/1.0 400" and long_ == "HTTP/1.0 400",
+              "%d paths that are not a hash of the store, each 404 with no body: %s; HEAD the headers alone %s; POST %s; a head past 8 KB %s (SV-I1)" % (len(outside), all(g == ("HTTP/1.0 404", 0) for g in got), head, post, long_))
+        # four requests whose heads are not finished hold the four places; a fifth is told 503; a place freed serves again
+        held = [http(sport, b"GET /" + sh8.encode() + b" HTTP/1.0\r\n", hold=True) for _ in range(4)]
+        time.sleep(0.5); fifth = req(sport, "/" + sh8)[0][:12]
+        for s in held: s.close()
+        time.sleep(1.0); after = req(sport, "/" + sh8)[0][:12]
+        check("DF17", fifth == "HTTP/1.0 503" and after == "HTTP/1.0 200", "a fifth request while four are being answered: %s; after they ended: %s (SV-I4)" % (fifth, after))
+        # the program's own downloader takes the file from the door as a holder, after a dead publisher, with the owner's yes (SH-I3)
+        m18 = json.load(open(m8)); e18 = m18["files"][0]
+        e18["sources"] = [{"url": "http://127.0.0.1:1/dead/big.gguf", "ranges": e18["sources"][0]["ranges"]}, {"url": "http://127.0.0.1:%d/%s" % (sport, sh8), "peer": "ab" * 32}]
+        mp18 = os.path.join(T, "door.json"); json.dump(m18, open(mp18, "w"))
+        st18, in18 = os.path.join(T, "store18"), os.path.join(T, "inst18"); reset()
+        rc, out = fetch(mp18, st18, in18, args=["--yes-mb", "4"])
+        check("DF18", rc == 0 and "PEER" in out and open(os.path.join(st18, sh8[:2], sh8), "rb").read() == file8 and S["served"] == 0,
+              "dnfetch fetched the file from dnfetch's door as a holder: exit %d, the store's file the same bytes, nothing from the suite's own server %s" % (rc, S["served"] == 0))
+    finally:
+        sp.kill(); sp.wait()
 finally:
     for s in servers:
         if s: s.shutdown()   # None: the Mac's missing 127.0.0.2 (P82c)

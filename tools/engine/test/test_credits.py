@@ -173,7 +173,7 @@ def crd2():
         idok = id_ok(r.get("id") or "") and r.get("id") != JOINED_ID
         fresh = isinstance(r.get("as_of"), (int, float)) and abs(r["as_of"] - time.time()) < 30
         whole = all(isinstance(r.get(k), (int, float)) and r[k] == int(r[k]) for k in ("confirmed", "confirming_total", "staked"))
-        names = sorted(r) == sorted(list(want) + ["id", "as_of"])
+        names = sorted(r) == sorted(list(want) + ["id", "as_of", "link", "withheld", "hold", "penalties"])   # link: 142.2; the last three: section 148 (P146)
         ok = ok_up and same and idok and fresh and whole and names
         report("CRD2", ok, f"up {ok_up}; the figures and the two entries, the earliest first, their sum 19000 {same}; an id of 40 characters that checks {idok}; as_of now {fresh}; "
                f"whole numbers {whole}; no other field {names} (138.4)")
@@ -1059,7 +1059,70 @@ def crd29():
     report("CRD29", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (144.3; named: a node with no pay path says no such word)")
 
 
-TESTS = {"CRD1": crd1, "CRD2": crd2, "CRD3": crd3, "CRD4": crd4, "CRD5": crd5, "CRD6": crd6, "CRD7": crd7, "CRD8": crd8, "CRD9": crd9, "CRD10": crd10,
+def crd30():
+    """148.2: the sum set aside and the hold, from the PAY line, in each of the node's cases; no row, no amount in the log"""
+    out = []
+    for name, kw, want in (("an amount set aside", {"hold": "held", "withheld": 4321987}, ("held", 4321, 43000)),
+                           ("a hold with nothing set aside", {"hold": "held", "withheld": 0}, ("held", 0, 47321)),
+                           ("no hold", {}, ("none", 0, 47321)),
+                           ("an amount and no hold (a later node)", {"hold": "none", "withheld": 2468000}, ("none", 2468, 44853))):
+        e, c, ok_up = node_home(**kw)
+        try:
+            there(c)
+            r = read(c, lambda x: x.get("confirmed") is not None)
+            lines = [x for x in e.log().splitlines() if "CREDITS" in x]
+            quiet = not any("4321" in x or "2468" in x or "withheld" in x for x in lines)
+            got = (r.get("hold"), r.get("withheld"), r.get("confirmed"))
+            out.append((name, ok_up and got == want and r.get("penalties") == [] and quiet, f"hold, withheld, confirmed {got} (expected {want}); rows {r.get('penalties')}; nothing of it in the log {quiet}"))
+            c.close()
+        finally:
+            e.close()
+    report("CRD30", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (148.2, PV-I1, PV-I4)")
+
+
+def crd31():
+    """148.3: the stand-in's rows: each built again from its closed fields with the computer's name, another form left
+    out; the hold they mean and no draft; My computers' row says a check is open, with no amount; its end"""
+    rows = [{"device": NEWK[:16], "kind": "amount", "state": "held", "credits": 4000, "until": D0 + 7 * DAY + 0.5, "evidence": ["x"], "level": 4},
+            {"device": "f" * 16, "kind": "out", "state": "returned", "until": D0 + DAY},
+            {"kind": "amount", "state": "released", "credits": 1500, "until": D0 + 2 * DAY},
+            {"kind": "fine", "state": "held", "credits": 1, "until": D0}, {"kind": "amount", "state": "held", "credits": 0.5, "until": D0},
+            {"kind": "out", "state": "held", "credits": 3, "until": D0}, {"kind": "amount", "state": "held", "credits": 5, "until": D0, "device": "NOT-AN-ID"}, "text"]
+    want = [{"device": NEWK[:16], "name": "Laptop", "kind": "amount", "state": "held", "credits": 4000, "until": D0 + 7 * DAY},
+            {"device": "f" * 16, "name": None, "kind": "out", "state": "returned", "credits": 0, "until": D0 + DAY},
+            {"device": None, "name": None, "kind": "amount", "state": "released", "credits": 1500, "until": D0 + 2 * DAY}]
+
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(NEWK, "Laptop", "Linux", up_=1, seen=0)])
+        script(e, withheld=4000, penalties=rows)
+        e.extra += ["--credits-source", source(e)]
+    e, c, ok_up = up(True, pre)
+    try:
+        rowof = lambda: {x.get("id"): x for x in (c.call("device.list").get("r") or {}).get("devices", [])}   # noqa: E731
+        wait_for(lambda: len(rowof()) == 2, 10)
+        r = get(c)
+        d = c.call("credits.send", {"to": PEER, "credits": 1000})
+        why = ((d.get("err") or {}).get("d") or {}).get("why")
+        rw = rowof()
+        chk = rw.get(NEWK[:16], {}).get("check") == "held" and "check" not in rw.get(SELF[:16], {"check": 1}) and "4000" not in json.dumps(rw)
+        script(e, withheld=0, penalties=[dict(rows[0], state="released")])
+        r2 = get(c)
+        gone = wait_for(lambda: "check" not in rowof().get(NEWK[:16], {"check": 1}), 10)
+        d2 = c.call("credits.send", {"to": PEER, "credits": 1000})
+        lines = [x for x in e.log().splitlines() if "CREDITS" in x]
+        quiet = not any("4000" in x or NEWK[:16] in x for x in lines)
+        ok = (ok_up and r.get("penalties") == want and r.get("withheld") == 4000 and r.get("hold") == "held" and code(d) == "not_available" and why == "held" and not asked(e) and chk
+              and r2.get("hold") == "none" and r2.get("withheld") == 0 and (r2.get("penalties") or [{}])[0].get("state") == "released" and bool(gone) and bool((d2.get("r") or {}).get("draft")) and quiet)
+        report("CRD31", ok, f"three rows of eight, each of its six names alone {r.get('penalties') == want}; withheld {r.get('withheld')}, hold {r.get('hold')!r}; a draft: {code(d)} {why!r}; "
+               f"My computers' row of that computer says a check is open and holds no amount {chk}; after its end: hold {r2.get('hold')!r}, the row's line gone {bool(gone)}, a draft made "
+               f"{bool((d2.get('r') or {}).get('draft'))}; no amount and no id in the log {quiet} (148.3, PV-I1, PV-I4, PV-I5)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"CRD30": crd30, "CRD31": crd31, "CRD1": crd1, "CRD2": crd2, "CRD3": crd3, "CRD4": crd4, "CRD5": crd5, "CRD6": crd6, "CRD7": crd7, "CRD8": crd8, "CRD9": crd9, "CRD10": crd10,
          "CRD11": crd11, "CRD12": crd12, "CRD13": crd13, "CRD14": crd14, "CRD15": crd15,
          "CRD16": crd16, "CRD17": crd17, "CRD18": crd18, "CRD19": crd19, "CRD20": crd20, "CRD21": crd21, "CRD22": crd22, "CRD23": crd23, "CRD24": crd24, "CRD25": crd25,
          "CRD26": crd26, "CRD27": crd27, "CRD28": crd28, "CRD29": crd29}

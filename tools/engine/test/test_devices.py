@@ -469,7 +469,102 @@ def dv14():
     report("DV14", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
 
 
-TESTS = {"DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
+def own_keys(e):
+    """section 146: the member's file of its owner's keys, its lines; None when there is no file"""
+    try:
+        with open(os.path.join(e.data, "keys", "own-keys.txt"), encoding="utf-8") as f:
+            return f.read().split()
+    except OSError:
+        return None
+
+
+def dv15():
+    """146.1: the file after the node's list: the owner's other computers that are not removed, never this one's own
+    key; a removal takes its key out before the answer (OK-I1, OK-I4)"""
+    lines = THREE + [dev(NEWK, "Gone", "Linux", revoked=1765000300, gone=1, since=1765000010)]
+    e, c, ok_up = home(lines)
+    try:
+        known(c, 4)
+        first = wait_for(lambda: sorted(own_keys(e) or []) == sorted([MAC, LAP]), 10)
+        got = own_keys(e)
+        r = c.call("device.remove", {"id": MAC[:16]})
+        at_answer = own_keys(e)
+        fr = friends(e)
+        ok = (ok_up and bool(first) and SELF not in (got or []) and NEWK not in (got or []) and r.get("ok") and at_answer == [LAP] and fr is not None and SELF in fr)
+        report("DV15", ok, f"the file holds the two other computers {bool(first)}, not this computer's own key {SELF not in (got or [])}, not the removed one's {NEWK not in (got or [])}; "
+               f"after device.remove the removed key is out at the answer {at_answer == [LAP]} (146.1, OK-I1, OK-I4)")
+        c.close()
+    finally:
+        e.close()
+
+
+def dv16():
+    """146.1: no owner: no file is made (OK-I3); the list not known: the file's bytes stay (OK-I2)"""
+    e, _ = engine("normal", start=False)
+    home_keys(e)
+    e.start()
+    try:
+        c = e.chan()
+        agree(c)
+        wait_for(lambda: node_state(c) == "up", 15)
+        wait_for(lambda: False, 1.0)
+        none = own_keys(e) is None
+        c.close()
+    finally:
+        e.close()
+
+    def pre(e):
+        home_keys(e)
+        os.makedirs(os.path.join(e.data, "keys"), exist_ok=True)
+        with open(os.path.join(e.data, "keys", "own-keys.txt"), "w", encoding="ascii", newline="\n") as f:
+            f.write(MAC + "\n")
+        script(e, raw="")       # a node that answers nothing to the list
+    e, c, ok_up = up(True, pre)
+    try:
+        wait_for(lambda: False, 1.5)
+        kept = own_keys(e) == [MAC] and lst(c).get("known") is False
+        script(e, lines=[dev(SELF, home=1, self_=1, up_=1, seen=0), dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=0)])
+        c.call("device.rename", {"id": SELF[:16], "name": "x"})   # (refused or not: the list is asked again)
+        now = wait_for(lambda: own_keys(e) == [LAP], 40 * e.scale + 10)
+        c.close()
+    finally:
+        e.close()
+    report("DV16", none and ok_up and kept and bool(now), f"a computer with no owner: no file {none}; the node silent: the file's key kept {kept}; the list known: the file is the list's {bool(now)} (OK-I2, OK-I3)")
+
+
+def dv17():
+    """146.2: a member started before this computer had an owner has no MT_BLOCK_OWN_KEYS; when the owner comes it is
+    started again and has it, naming the file"""
+    import test_profile as TP
+    e, p = engine("normal", member="normal", start=False)
+    home_keys(e)
+    script(e, lines=[dev(SELF, home=1, self_=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=0)])
+    e.start()
+    try:
+        c = e.chan()
+        wait_for(lambda: node_state(c) == "up", 15)
+        agree(c)
+        wait_for(lambda: TP.member_up(c), 30)
+        env = lambda m: {TP.norm(k): v for k, v in m["env"].items()}   # noqa: E731
+        before = TP.mstarts(e)
+        none = bool(before) and all(TP.norm("MT_BLOCK_OWN_KEYS") not in env(m) for m in before)
+        r = c.call("id.owner.new")
+        again = wait_for(lambda: any(TP.norm("MT_BLOCK_OWN_KEYS") in env(m) for m in TP.mstarts(e)), 40)
+        last = env(TP.mstarts(e)[-1])
+        path = last.get(TP.norm("MT_BLOCK_OWN_KEYS"), "")
+        want = os.path.join(e.data, "keys", "own-keys.txt")
+        same = bool(path) and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(want))
+        held = wait_for(lambda: own_keys(e) == [MAC], 15)
+        said = "its owner's keys file" in e.log()
+        ok = none and r.get("ok") and bool(again) and same and bool(held) and said
+        report("DV17", ok, f"before the owner: {len(before)} member start(s), none with the variable {none}; after id.owner.new a member start has it {bool(again)}, naming keys/own-keys.txt {same}; "
+               f"the file holds the other computer {bool(held)}; the log says why it was started again {said} (146.2)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"DV15": dv15, "DV16": dv16, "DV17": dv17, "DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -444,7 +444,7 @@ def rp14():
         env = {norm(k): v for k, v in m["env"].items()}
         role = next(ch for ch in p["children"] if ch["role"] == "member")
         be = p["base_env"][SYS]
-        want = {norm(n) for n in be["pass"] if n in os.environ} | {norm(n) for n in be.get("set", {})} | {norm(n) for n in role["env"] if n != "MT_BLOCK_CPU_ONLY"}   # decision 232's, left out while the card is used (a29f55f)
+        want = {norm(n) for n in be["pass"] if n in os.environ} | {norm(n) for n in be.get("set", {})} | {norm(n) for n in role["env"] if n not in ("MT_BLOCK_CPU_ONLY", "MT_BLOCK_OWN_KEYS")}   # decision 232's, left out while the card is used (a29f55f); MT_BLOCK_OWN_KEYS left out on a computer with no owner (section 146, OK-I3: this engine has none)
         names_ok = set(env) == want
         last_node = nodes[-1] if nodes else {"argv": []}
         ctl = opt_of(last_node, "--ctl")

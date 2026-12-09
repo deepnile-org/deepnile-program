@@ -299,9 +299,39 @@
     }
     if (isFig(b.sending) && b.sending > 0) rows += '<p id="cr-sending">' + fill(ck("cr.b.sending", b.sending), { n: "<b>" + bdi(exact(b.sending)) + "</b>" }) + "</p>";
     if (isFig(b.staked) && b.staked > 0) rows += '<p id="cr-held">' + fill("cr.b.held", { n: figure(b.staked) }) + "</p>";
+    rows += penHTML(b);   /* section 148 */
     if (b.stale) rows += '<p class="cr-off" id="cr-stale" role="status"><i class="dn-dot pr-warn"></i>' + fill("cr.b.stale", { ago: bdi(ago(typeof b.as_of === "number" ? Date.now() / 1000 - b.as_of : 0)) }) + "</p>";
     else if (b.proven && typeof b.proof_age_s === "number") rows += '<p id="cr-proof">' + fill("cr.b.proof", { ago: bdi(ago(b.proof_age_s)) }) + "</p>";
     return h + (rows ? '<div class="cr-rows">' + rows + "</div>" : "");
+  }
+  /* section 148 (P146): the owner's view of a second look at his computer's work, under the balance. What its source
+     said and nothing else (PV-I1): against the node the sum set aside and the hold (148.2); a row of the full view when
+     a source gives rows (148.3: the stand-in today). No word accuses, and none is the protocol's. */
+  function penRows(b) {
+    var a = Array.isArray(b.penalties) ? b.penalties : [], out = [];
+    for (var i = 0; i < a.length && out.length < 16; i++) {
+      var p = a[i];
+      if (!p || (p.kind !== "amount" && p.kind !== "out") || (p.state !== "held" && p.state !== "returned" && p.state !== "released")) continue;
+      if (typeof p.until !== "number" || !(p.until > 0) || (p.kind === "amount" && !(isFig(p.credits) && p.credits > 0))) continue;
+      out.push(p);
+    }
+    return out;
+  }
+  function penHTML(b) {
+    var rows = penRows(b), h = "", open = false, sum = 0;
+    rows.forEach(function (p, i) {
+      var key = "cr.p." + (p.kind === "amount" ? "a" : "o") + (p.state === "held" ? "h" : p.state === "released" ? "l" : "r");
+      var who = typeof p.name === "string" && p.name ? '<bdi class="pr-name">' + esc(p.name) + "</bdi>" : esc(t("cr.p.one"));
+      if (p.state === "held") { open = true; if (p.kind === "amount") sum += p.credits; }
+      h += '<p class="cr-pen" id="cr-pen-' + i + '" data-state="' + p.state + '">' + fill(key, { name: who, n: p.kind === "amount" ? figure(p.credits) : "", day: bdi(day(p.until)) }) + "</p>";
+    });
+    var w = isFig(b.withheld) ? b.withheld : 0, heldNow = b.hold === "held";
+    /* 148.2's own line: with no row, or when more is set aside than the open rows say */
+    if (w > sum) h = '<p class="cr-pen" id="cr-pen">' + fill("cr.p.amt", { n: figure(w) }) + "</p>" + h;
+    else if (heldNow && !open && w === 0) h = '<p class="cr-pen" id="cr-pen">' + esc(t("cr.p.none")) + "</p>" + h;
+    if (!h) return "";
+    if (open || heldNow || w > 0) h += '<p class="cr-pen-say" id="cr-pen-self">' + esc(t("cr.p.self")) + '</p><p class="cr-pen-say" id="cr-pen-do">' + esc(t("cr.p.do")) + "</p>";
+    return '<div class="cr-pens" id="cr-pens">' + h + "</div>";
   }
   function failP(at, id) { return S.fail && S.fail.at === at ? '<p class="m-bad" role="alert" id="' + id + '">' + (S.fail.o ? fill(S.fail.key, S.fail.o) : esc(t(S.fail.key))) + "</p>" : ""; }
   function sendHTML(b) {

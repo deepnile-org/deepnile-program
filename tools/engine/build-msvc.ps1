@@ -6,7 +6,7 @@ param([Parameter(Mandatory = $true)][string]$Name)
 $ErrorActionPreference = 'Stop'
 # section 51, step 6 (OS-I1): the core names no Windows header and no Windows call; only os_win.inc does, behind os.h.
 # The build stops (exit 3) and names each line otherwise. os.h is the seam itself; the network's headers are theirs.
-$core = @("dn_engine.cpp", "json.h", "tuf.h", "tufhttp.h", "fetch.h", "part.h", "history.h", "histseal.h", "link.h") +
+$core = @("dn_engine.cpp", "json.h", "tuf.h", "tufhttp.h", "fetch.h", "part.h", "history.h", "histseal.h", "link.h", "serve.h") +
         @(Get-ChildItem -Path $PSScriptRoot -Filter "*.inc" | Where-Object { $_.Name -notin @("os_win.inc", "os_linux.inc") } | ForEach-Object { $_.Name })
 $winre = '#\s*include\s*<(windows|winsock2|ws2tcpip|bcrypt|sddl|shlobj|shellapi|dxgi\w*|shlwapi|wincrypt|winhttp|netlistmgr|wrl\w*|io|direct|objbase|winreg|winbase|winuser)\.h>' +
          '|#\s*pragma\s+comment|\b(wstring|wchar_t|HANDLE|DWORD|SecureZeroMemory|GetTickCount64|CreateFileW|CreateDirectoryW|DeleteFileW|' +

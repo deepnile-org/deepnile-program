@@ -810,7 +810,169 @@ def mw81():
     report("MW81", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (144.1, CRD-I20)")
 
 
-TESTS = {"MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
+# ---- section 148 (round P146): the owner's view of a second look at his computer's work. Written, not run; they need
+# dn-engine-p146.exe (DN_ENGINE) and a frame that carries this round's pages
+PEN = """() => { const q = s => [...document.querySelectorAll(s)], g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  box: !!g('cr-pens'), own: tx('cr-pen'), n: (document.querySelector('#cr-pen b') || {}).textContent || null, self: tx('cr-pen-self'), todo: tx('cr-pen-do'),
+  rows: q('#cr-pens [data-state]').map(p => ({ state: p.getAttribute('data-state'), text: p.textContent, n: (p.querySelector('b') || {}).textContent || '',
+    name: (p.querySelector('.pr-name') || {}).textContent || '' })),
+  all: g('cr-pens') ? g('cr-pens').textContent : '' }; }"""
+NOT_SAID = ["penalt", "level", "appeal", "evidence", "exam", "slash", "stake", "cheat", "fraud", "punish"]   # 148.1: no word of the protocol, none that accuses
+
+
+def mw82():
+    """148.2 against the node: an amount set aside, in both languages; the two lines under it; no form; gone with the hold"""
+    w = node_win(hold="held", withheld=4321987)
+    try:
+        p = w.p
+        got = place(w)
+        a = p.evaluate(PEN)
+        b = p.evaluate(NODEBAL)
+        en = (a["own"] == w.w("cr.p.amt").replace("{n}", "4.3") and a["n"] == "4.3" and a["self"] == w.w("cr.p.self") and a["todo"] == w.w("cr.p.do") and not a["rows"]
+              and not any(x in a["all"].lower() for x in NOT_SAID))
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && !!document.getElementById('cr-pen')", 8000)
+        r = p.evaluate(PEN)
+        ar = r["own"] == w.w("cr.p.amt", True).replace("{n}", "4.3") and r["self"] == w.w("cr.p.self", True) and r["todo"] == w.w("cr.p.do", True)
+        iso = p.evaluate("!!document.querySelector('#cr-pen b bdi')")
+        p.evaluate("DNMain.look('en')")
+        pay_script(w.e, hold="none", withheld=0, sendable=47321999)
+        gone = bool(waitj(p, "!document.getElementById('cr-pens') && !!document.getElementById('cr-to')", 20000))
+        ok = w.node_ok and got and en and ar and iso and b["hold"] == w.w("cr.s.held") and not b["form"] and gone
+        report("MW82", ok, f"\"{a['own']}\"; \"{a['self']}\"; \"{a['todo']}\"; no row {not a['rows']}; in Arabic the three lines {ar}, the figure isolated {iso}; "
+               f"the send card's words and no form {b['hold'] == w.w('cr.s.held') and not b['form']}; with the hold gone the lines go and the form is back {gone} (148.2, PV-I1, PV-I2)")
+    finally:
+        w.close()
+
+
+def mw83():
+    """148.2 against the node: a hold with nothing set aside; no line with no hold"""
+    w = node_win(hold="held", withheld=0)
+    try:
+        p = w.p
+        got = place(w)
+        a = p.evaluate(PEN)
+        ok1 = got and a["own"] == w.w("cr.p.none") and a["n"] is None and a["self"] == w.w("cr.p.self") and a["todo"] == w.w("cr.p.do")
+    finally:
+        w.close()
+    w = node_win()
+    try:
+        got2 = place(w)
+        a2 = w.p.evaluate(PEN)
+        ok2 = got2 and not a2["box"]
+    finally:
+        w.close()
+    w = node_win(hold="move")
+    try:
+        got3 = place(w)
+        a3 = w.p.evaluate(PEN)
+        ok3 = got3 and not a3["box"]
+    finally:
+        w.close()
+    report("MW83", ok1 and ok2 and ok3, f"held with nothing set aside: \"{a['own']}\" and the two lines {ok1}; no hold: no line {ok2}; a hold of the other kind: no line of this section {ok3} (148.2)")
+
+
+PENS = [{"device": NEWK[:16], "kind": "amount", "state": "held", "credits": 4000, "until": D0 + 7 * DAY},
+        {"device": "f" * 16, "kind": "out", "state": "held", "until": D0 + 3 * DAY},
+        {"device": NEWK[:16], "kind": "amount", "state": "released", "credits": 1500, "until": D0 + 2 * DAY},
+        {"kind": "out", "state": "released", "until": D0 + 2 * DAY},
+        {"device": NEWK[:16], "kind": "amount", "state": "returned", "credits": 2500, "until": D0 + DAY},
+        {"kind": "out", "state": "returned", "until": D0 + DAY}]
+PEN_KEYS = ["cr.p.ah", "cr.p.oh", "cr.p.al", "cr.p.ol", "cr.p.ar", "cr.p.or"]
+PEN_N = ["4.0", "", "1.5", "", "2.5", ""]   # a figure under 10 credits keeps one decimal, rounded down (the card's own rule)
+
+
+def pens_win(pens, withheld):
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(NEWK, "Study laptop", "Windows 11", up_=1, seen=0)])
+        script(e, withheld=withheld, penalties=pens)
+        e.extra += ["--credits-source", source(e)]
+    return Win("home", pre=pre)
+
+
+def mw84():
+    """148.3 on the stand-in's rows: each of the six lines in both languages, the computer's name or "one of your
+    computers", the figure and the day; 148.2's own line not shown beside rows that say the whole sum; no form"""
+    w = pens_win(PENS, 4000)
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-pens [data-state]').length === 6", 8000)
+
+        def want(ar):
+            out = []
+            for i, row in enumerate(PENS):
+                who = "Study laptop" if row.get("device") == NEWK[:16] else w.w("cr.p.one", ar)
+                out.append(w.w(PEN_KEYS[i], ar).replace("{name}", who).replace("{n}", PEN_N[i]).replace("{day}", pday(w, row["until"], ar=ar)))
+            return out
+        a = p.evaluate(PEN)
+        en = [x["text"] for x in a["rows"]] == want(False)
+        clean = not any(x in a["all"].lower() for x in NOT_SAID) and a["own"] is None and a["self"] == w.w("cr.p.self") and a["todo"] == w.w("cr.p.do")
+        s = p.evaluate(SEND)
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-pens [data-state]').length === 6", 8000)
+        r = p.evaluate(PEN)
+        ar = [x["text"] for x in r["rows"]] == want(True)
+        ok = w.node_ok and got and en and ar and clean and not s["fields"]
+        report("MW84", ok, f"six rows, each its own line in English {en} and in Arabic {ar}: \"{(a['rows'] or [{'text': ''}])[0]['text']}\"; the sum's own line not repeated {a['own'] is None}; "
+               f"the two lines under them, no word of the protocol {clean}; no form while held {not s['fields']} (148.3, PV-I1, PV-I2, PV-I5)")
+    finally:
+        w.close()
+
+
+def mw85():
+    """148.3: more set aside than the open rows say: 148.2's own line above them with the whole figure; only ended rows:
+    no line of advice; a row of another form: not shown"""
+    w = pens_win([PENS[0], {"kind": "fine", "state": "held", "credits": 9, "until": D0}, {"kind": "amount", "state": "held", "credits": 0, "until": D0}], 6000)
+    try:
+        got = place(w)
+        a = w.p.evaluate(PEN)
+        ok1 = got and a["own"] == w.w("cr.p.amt").replace("{n}", "6.0") and len(a["rows"]) == 1 and a["rows"][0]["n"] == "4.0"
+    finally:
+        w.close()
+    w = pens_win([PENS[2], PENS[5]], 0)
+    try:
+        got2 = place(w)
+        a2 = w.p.evaluate(PEN)
+        s2 = w.p.evaluate(SEND)
+        ok2 = got2 and len(a2["rows"]) == 2 and a2["own"] is None and a2["self"] is None and a2["todo"] is None and s2["fields"]
+    finally:
+        w.close()
+    report("MW85", ok1 and ok2, f"6 set aside, one open row of 4: the sum's own line \"{a['own']}\" above one row {ok1}; two ended rows: their lines, no advice, the form there {ok2} (148.3)")
+
+
+def mw86():
+    """148.3, My computers: the named computer's row says a second look is open, with no amount; no other row; in
+    Arabic; gone when it ends"""
+    w = pens_win([PENS[0]], 4000)
+    try:
+        p = w.p
+        p.evaluate("DNMain.go('computers')")
+        waitj(p, "!document.getElementById('place-computers').hidden && document.querySelectorAll('#dv-list .dv-row').length === 2", 12000)
+        line = "(id) => { const r = document.querySelector('#dv-list .dv-row[data-id=\"' + id + '\"]'), c = r && r.querySelector('.dv-chk'); return c ? c.textContent : null; }"
+        there = bool(waitj(p, f"!!document.querySelector('#dv-list .dv-row[data-id=\"{NEWK[:16]}\"] .dv-chk')", 12000))
+        mine = p.evaluate(line, NEWK[:16])
+        other = p.evaluate(line, SELF[:16])
+        label = p.evaluate(f"document.querySelector('#dv-list .dv-row[data-id=\"{NEWK[:16]}\"]').getAttribute('aria-label')")
+        p.evaluate("DNMain.look('ar')")
+        time.sleep(0.5)
+        waitj(p, "document.documentElement.dir === 'rtl'", 8000)
+        ar = p.evaluate(line, NEWK[:16])
+        p.evaluate("DNMain.look('en')")
+        script(w.e, withheld=0, penalties=[dict(PENS[0], state="released")])
+        TD.script(w.e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(NEWK, "Study laptop", "Windows 11", up_=1, seen=30)])   # a change of the list: it is told again
+        gone = bool(waitj(p, f"!document.querySelector('#dv-list .dv-row[data-id=\"{NEWK[:16]}\"] .dv-chk')", 60000))
+        ok = w.node_ok and there and mine == w.w("dv.chk") and other is None and w.w("dv.chk") in (label or "") and "4.0" not in (mine or "4.0") and ar == w.w("dv.chk", True) and gone
+        report("MW86", ok, f"the named computer's row: \"{mine}\"; read out with the row {w.w('dv.chk') in (label or '')}; this computer's row has none {other is None}; in Arabic {ar == w.w('dv.chk', True)}; "
+               f"gone when it ended {gone} (148.3; named: the row is told again at the list's next change)")
+    finally:
+        w.close()
+
+
+TESTS = {"MW82": mw82, "MW83": mw83, "MW84": mw84, "MW85": mw85, "MW86": mw86, "MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
          "MW56": mw56, "MW57": mw57, "MW58": mw58,
          "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74,
          "MW75": mw75, "MW76": mw76, "MW77": mw77, "MW78": mw78, "MW79": mw79, "MW81": mw81}

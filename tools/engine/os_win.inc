@@ -453,6 +453,63 @@ inline int free_loopback_port() {
     closesocket(s);
     return port;
 }
+// section 147 (P146): the loopback door
+inline bool TcpDoor::open(int port) {
+    net_init();
+    close();
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    BOOL ex = TRUE; setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&ex, sizeof ex);   // no other program beside it on the port
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int n = sizeof a;
+    if (bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 16) != 0 || getsockname(s, (sockaddr*)&a, &n) != 0) { closesocket(s); return false; }
+    u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
+    s_ = (intptr_t)s; port_ = ntohs(a.sin_port);
+    return true;
+}
+inline intptr_t TcpDoor::accept(uint64_t timeout_ms) {
+    if (s_ == -1) return -1;
+    SOCKET s = (SOCKET)s_;
+    fd_set r; FD_ZERO(&r); FD_SET(s, &r);
+    timeval tv{(long)(timeout_ms / 1000), (long)((timeout_ms % 1000) * 1000)};
+    if (select(0, &r, nullptr, nullptr, &tv) <= 0) return -1;
+    SOCKET c = ::accept(s, nullptr, nullptr);
+    if (c == INVALID_SOCKET) return -1;
+    u_long nb = 1; ioctlsocket(c, FIONBIO, &nb);
+    return (intptr_t)c;
+}
+inline void TcpDoor::close() {
+    if (s_ != -1) closesocket((SOCKET)s_);
+    s_ = -1; port_ = 0;
+}
+inline int tcp_read(intptr_t peer, char* p, size_t n, uint64_t timeout_ms) {
+    if (peer == -1) return -1;
+    SOCKET s = (SOCKET)peer;
+    fd_set r; FD_ZERO(&r); FD_SET(s, &r);
+    timeval tv{(long)(timeout_ms / 1000), (long)((timeout_ms % 1000) * 1000)};
+    int q = select(0, &r, nullptr, nullptr, &tv);
+    if (q <= 0) return q == 0 ? -2 : -1;
+    int k = recv(s, p, (int)(n > (1u << 20) ? (1u << 20) : n), 0);
+    if (k == SOCKET_ERROR) return WSAGetLastError() == WSAEWOULDBLOCK ? -2 : -1;
+    return k;
+}
+inline int tcp_send(intptr_t peer, const char* p, size_t n, uint64_t timeout_ms) {
+    if (peer == -1 || !n) return -1;
+    SOCKET s = (SOCKET)peer;
+    fd_set w, e; FD_ZERO(&w); FD_ZERO(&e); FD_SET(s, &w); FD_SET(s, &e);
+    timeval tv{(long)(timeout_ms / 1000), (long)((timeout_ms % 1000) * 1000)};
+    int q = select(0, nullptr, &w, &e, &tv);
+    if (q <= 0) return q == 0 ? -2 : -1;
+    if (FD_ISSET(s, &e)) return -1;
+    int k = send(s, p, (int)(n > (1u << 20) ? (1u << 20) : n), 0);
+    if (k == SOCKET_ERROR) return WSAGetLastError() == WSAEWOULDBLOCK ? -2 : -1;
+    return k > 0 ? k : -1;
+}
+inline void tcp_close(intptr_t peer) {
+    if (peer == -1) return;
+    shutdown((SOCKET)peer, SD_SEND);
+    closesocket((SOCKET)peer);
+}
 
 // ---- the channel (step 4): the engine's named pipe, its access list and its overlapped reads and writes, moved
 inline std::string user_id() {

@@ -10,7 +10,8 @@ static const char* const RP_PLACES[] = {   // release-profile-spec 4.2: the clos
     "open_ports", "port", "part_file", "first", "last", "end", "part_layers", "ngl", "model", "split", "n_gen", "out_file",
     "ports", "layout", "cuts", "tail", "prompt_file", "status_file", "log_file", "friends_file", "card_out",   // card_out: section 56's LA-R1
     "head_ngl", "cpu_only", "modelhex",
-    "exam_share", "local_cards", "files"};   // files: section 98.2 (P98), the release's data files' folder (a Mac bundle's Resources)   // section 81 (P69; the network's G.36 (c)): head-serve's exam share, the local cards' folder   // modelhex: section 72 (UT-E2, the network's E.17 (a))   // decision 232 (the network's rounds 407 and 409, a29f55f): filled empty until the owner's switch (E.16 (d))
+    "exam_share", "local_cards", "files",
+    "own_keys_file"};   // own_keys_file: section 146 (P146), the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)   // files: section 98.2 (P98), the release's data files' folder (a Mac bundle's Resources)   // section 81 (P69; the network's G.36 (c)): head-serve's exam share, the local cards' folder   // modelhex: section 72 (UT-E2, the network's E.17 (a))   // decision 232 (the network's rounds 407 and 409, a29f55f): filled empty until the owner's switch (E.16 (d))
 static const char* const RP_ACTIONS[] = {"again", "refused", "repair", "stop", "end", "end-failed", "end-unavailable"};
 static const char* const RP_ONESHOT[] = {"--selftest", "--make-keys", "--protect-keys", "--show-keys", "--router-kind",
                                           "--make-invite", "--advice", "--check-head"};   // 4.4.4
@@ -177,7 +178,56 @@ static std::vector<string> rp_cmd(const J& role, const std::map<string, string>&
 // not built (FR-E1..E3)
 static Path friends_path() { return keyp(DN_T("friends.txt")); }
 static int g_friends_others = 0;   // part 2b: the keys the file holds besides this device's own ({open}'s wider rule)
+
+// ---- section 146 (P146): the member's file of its owner's keys (block-layer-spec 8s, decision 236): the owner's other
+// computers that are not removed, a key a line; never this computer's own key (the member serves it without the file),
+// never a friend's (OK-I1). The text from a list, pure (the selftest's line 146)
+static string own_keys_text(const std::vector<string>& keys, const string& own) {
+    string out; std::set<string> seen; size_t n = 0;
+    for (auto& k : keys) {
+        bool hex64 = k.size() == 64; for (char ch : k) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) hex64 = false;
+        if (!hex64 || k == own || n >= 600 || !seen.insert(k).second) continue;
+        out += k + "\n"; n++;
+    }
+    return out;
+}
+static const char* own_keys_selftest_fail() {
+    const string a(64, 'a'), b(64, 'b'), own(64, 'c');
+    if (own_keys_text({b, a}, own) != b + "\n" + a + "\n") return "two keys, their order kept";
+    if (own_keys_text({a, own, a, b}, own) != a + "\n" + b + "\n") return "this computer's own key, or a key twice";
+    if (own_keys_text({a.substr(0, 63), string(64, 'A'), string(64, 'g'), a + "0", "", b}, own) != b + "\n") return "a line that is not 64 lowercase hex";
+    if (!own_keys_text({}, own).empty() || !own_keys_text({own}, own).empty()) return "no other computer: an empty file";
+    std::vector<string> many;
+    for (int i = 0; i < 700; i++) { char t[8]; snprintf(t, sizeof t, "%04x", i); many.push_back(string(60, '0') + t); }
+    if (own_keys_text(many, own).size() != 600 * 65) return "the bound of 600 keys";
+    return nullptr;
+}
+static Path own_keys_path() { return keyp(DN_T("own-keys.txt")); }
+// {own_keys_file}: the file's path on a computer that has an owner and was not removed; else nothing, and the profile's
+// rule leaves the variable out (OK-I3)
+static string own_keys_value() { return (owner_exists() || g_joined) && !devs_removed_now() ? U(own_keys_path()) : string(); }
+static void own_keys_write() {
+    string had;
+    const bool read = dnos::read_file(own_keys_path(), had);
+    string want;
+    if (!own_keys_value().empty()) {
+        std::vector<string> others;
+        if (!devs_file_keys(others)) return;   // OK-I2: the node's list not known yet in this run: the file stays as it is
+        string own;
+        if (dnos::exists(keyp(DN_T("device.key")))) {
+            mtid::DevKey dev;
+            if (read_protected_key(keyp(DN_T("device.key")), dev)) own = dev.name();
+            dnos::wipe(dev.sk, sizeof dev.sk);
+        }
+        want = own_keys_text(others, own);
+    } else if (!read) return;   // no owner and no file: none is made
+    if (read && had == want) return;
+    if (!write_atomic(own_keys_path(), want)) { LOG.line("FRIENDS", "the file of the owner's keys could not be written (section 146)"); return; }
+    LOG.line("FRIENDS", "the file of the owner's keys written: " + std::to_string(want.size() / 65) + " other computer(s) of this owner (section 146)");
+}
+
 static void friends_write() {
+    own_keys_write();   // section 146: wherever the friends file is written (before a child's start, at the list's change, in device.remove)
     string want;
     if (dnos::exists(keyp(DN_T("device.key")))) {
         mtid::DevKey dev;
@@ -297,6 +347,7 @@ static std::map<string, string> member_values(Child& c) {   // 4.2's values for 
     v["first"] = std::to_string(c.run.first); v["end"] = std::to_string(c.run.end); v["last"] = std::to_string(c.run.end - 1);
     v["part_layers"] = v["first"] + ":" + v["end"];   // a run's file holds only its layers
     v["ngl"] = std::to_string(c.ngl);
+    v["own_keys_file"] = own_keys_value(); c.own_keys = !v["own_keys_file"].empty();   // section 146 (OK-I3): none without an owner
     v["cpu_only"] = g_use_card.load() ? "" : "1";   // section 67 (CK-E2): decision 232's, "1" while the owner keeps his card, else left out
     { string mh = c.run.model.substr(0, 32); for (auto& ch : mh) ch = (char)tolower((unsigned char)ch); v["modelhex"] = mh; }   // section 72 (UT-E2)
     // section 56 (LA-R1, release-profile-spec 4.2 since round 389): its hand-over card, none for a member for asking whose
@@ -694,6 +745,16 @@ static void members_look() {
             bool left = false;
             for (auto& cp : g_children) if (cp->role_name == "member" && !cp->retire && cp->run.key == k) left = true;
             if (!left) g_runs_bad.erase(k);
+        }
+    }
+    {   // section 146.2: a member started before this computer had an owner has no MT_BLOCK_OWN_KEYS, and mt-block reads
+        // the variable once: started again by CK-E3's way when the owner comes
+        const bool owned = !own_keys_value().empty();
+        for (auto& cp : g_children) {
+            Child& c = *cp;
+            if (c.role_name != "member" || c.retire || c.card_restart || c.own_keys || !owned) continue;
+            if (!c.proc.running() || c.st == CS::STOPPING) continue;   // its next start takes it anyway
+            c.card_restart = true; c.card_why = "its owner's keys file (section 146)";
         }
     }
     for (auto& cp : g_children) {   // section 67 (CK-E3): started again with the switch's values, once no answer of its model is written

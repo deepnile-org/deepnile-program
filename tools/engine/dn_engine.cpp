@@ -36,14 +36,15 @@
 #include "../mt-dir/mt-card.h"   // the network's own owner messages and key loader (directory-spec 3b), read as they are
 #include "bip39_words.h"          // made by build-msvc.ps1 from data\bip39-english.txt, its SHA-256 checked (section 30)
 #include "history.h"              // the history's store (sections 13 and 34), shared with the suite's histcheck
+#include "serve.h"                // a holder serves its store (section 147, P146)
 #include "histseal.h"             // the history key sealed for a device's link key (section 94.2, P84)
 
 using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.101";
-static const char* ROUND = "P145";
+static const char* VERSION = "0.1.102";
+static const char* ROUND = "P146";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -359,6 +360,7 @@ struct Child {
     double place_mb = 0; bool place_said = false; // section 66 (PL-E1): its PLACES line's MB a place (0: not measured)
     int target = 1, cut = 0;                  // PL-E1: its entry in places_runs before the paging watch's cuts (PW-E1)
     bool leaving = false; uint64_t leave_end = 0;   // RM-E1: going by notice; stopped at its sessions' 0 or then
+    bool own_keys = false;                    // section 146: its start was given MT_BLOCK_OWN_KEYS (this computer had an owner)
     bool card_restart = false;                // section 67 (CK-E3): started again with the card switch's new values
     const char* card_why = "the owner's graphics card switch";   // what the restart is for: the switch, or the card's set (97.5a)
     uint64_t asked_at = 0, ask_loaded_at = 0, gave_at = 0, last_session_at = 0;   // section 70 (LK-E7): an ask, a load on it, a room asked of another
@@ -398,6 +400,7 @@ static string start_rate_said() {
                                  : std::to_string((long long)std::llround(start_rate())) + " MB/s, this computer's slowest of its last " + std::to_string(g_start_rates.size()) + " starts";
 }
 static bool g_offer_public = true;
+static bool g_offer_stop_now = false;        // section 147.2 (P146): the offer's stop_now of the last look, for the serve door
 static std::atomic<bool> g_use_card{true};    // section 67 (CK-E1): the owner's graphics card used; read by the planner too (g_md_mu's side)            // section 56 (LA-E2): what the offer says now (7.4's PRIVATE)
 static Path g_test_runs;                      // part 2: --test-runs FILE (a test's runs as if held)
 static J member_obj(const Child& c);          // profile.inc (section 52, part 2)
@@ -1252,6 +1255,7 @@ static void share_look(bool force) {
         bool members = members_any();           // part 2: a member kept for a run held here (or one for asking: section 56)
         if (members_guarded() || paging_cuts()) why.push_back({"MEMORY", "places"});   // 7.3's guard: a member waits for room; section 66's paging watch
         if (!members) why.push_back({"PLAN", "places"});   // no run held here: nothing to serve
+        g_offer_stop_now = stop_now;   // section 147.2 (SV-I3)
         g_offer_public = pub;   // section 56's P42: no LA-E3 (mt-block v2.145 serves its own computer's head past 7.4's limits)
         int places = members ? 1 : 0, least = -1;   // section 66 (PL-E1): the smallest entry; 1 while no member has one
         J runs_pl = places_runs_now(places0, least);
@@ -1501,6 +1505,7 @@ static bool g_devs_want = false;                        // section 132 (P134): t
 static bool g_node_open_given = false;                  // section 132.1: the {open} the running node was started with
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
+static bool cr_pen_held(const string& id);              // credits.inc (section 148.3, P146): a check is open for that computer
 static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
 static void devs_replaced_set(bool on, const char* by);   // devices.inc: the node says this owner key was replaced by a recovery (144.3, P145)
 static void rc_event(const J& e);                        // recnew.inc: the node's `recnew` event, with why a change was cancelled (143.10, P145)
@@ -2613,6 +2618,46 @@ static void end_wait(unsigned ms) {
 
 static int g_st_bad = 0;
 static void st_check(bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) g_st_bad++; }
+// ---- section 147 (P146): the serve door's keeping. Whether it should be open is decided under the engine's lock
+// (serve_look); it is opened and closed outside it (serve_act: closing waits for the answers under way, a second)
+static dnserve::Server g_serve;
+static std::atomic<bool> g_serve_want{false};
+static std::atomic<uint64_t> g_serve_kbit{0};
+static uint64_t g_serve_retry = 0;
+static bool g_serve_said = false;
+// 147.2's rule, pure: the agreement, sharing on, the role block, no stop, no metered line
+static bool serve_wanted(bool agreed, bool on, const string& roles, bool stop_now, bool metered) {
+    return agreed && on && !stop_now && !metered && ("," + roles + ",").find(",block,") != string::npos;
+}
+static void serve_look() {   // g_mu held
+    J sh = share_obj();
+    g_serve_want = !g_stop.load() && serve_wanted(legal_agreed(), sh.flag("on", true), sh.str("roles", "block,relay,verifier"), g_offer_stop_now, sh.flag("metered"));
+    double up = sh.num("up_kbit", 0);
+    g_serve_kbit = up > 0 && up < 1e9 ? (uint64_t)up : 0;
+}
+static void serve_act() {    // outside g_mu
+    g_serve.limit(g_serve_kbit.load());
+    const bool want = g_serve_want.load();
+    if (want && !g_serve.open()) {
+        if (mono_ms() < g_serve_retry) return;
+        if (g_serve.start(dnos::join(P.data, DN_T("store")), 0)) { g_serve_said = false; LOG.line("SERVE", "the store's door is open on this computer alone (section 147)" + (g_test ? " (test: port " + std::to_string(g_serve.port()) + ")" : string())); }   // SV-I5: no hash; the port in a test's log alone
+        else {
+            g_serve_retry = mono_ms() + scaled(60);
+            if (!g_serve_said) LOG.line("SERVE", "the store's door could not be opened; tried again each minute");
+            g_serve_said = true;
+        }
+    } else if (!want && g_serve.open()) {
+        g_serve.stop();
+        LOG.line("SERVE", "the store's door is closed (sharing off, no block role, a stop, or a metered line: 147.2)");
+    }
+}
+static const char* serve_wanted_selftest_fail() {
+    if (!serve_wanted(true, true, "block,relay,verifier", false, false) || !serve_wanted(true, true, "block", false, false)) return "open while the owner shares parts";
+    if (serve_wanted(false, true, "block", false, false) || serve_wanted(true, false, "block", false, false) || serve_wanted(true, true, "relay,verifier", false, false)
+        || serve_wanted(true, true, "blocks", false, false) || serve_wanted(true, true, "", false, false) || serve_wanted(true, true, "block", true, false) || serve_wanted(true, true, "block", false, true)) return "closed by each of 147.2's five";
+    return nullptr;
+}
+
 static int selftest() {
     g_st_bad = 0;
     auto check = [](bool ok, const char* what) { st_check(ok, what); };
@@ -2642,6 +2687,15 @@ static int selftest() {
         check(!cw, cw ? (string("138: credits: ") + cw).c_str() : "138: the stand-in's owner id made from a key checks; a changed, swapped or capital character and another length do not; an amount is a whole number of thousandths above zero");
     }
     {   // 138.11 and 135.4 (P144): the node's pay lines (mt-node v9.8s) and its DEVICE line's rec (v9.8t), read by pure functions
+        {   // sections 146, 147, 148 (P146)
+            const char* ow = own_keys_selftest_fail();
+            check(!ow, ow ? (string("146: the owner's keys file: ") + ow).c_str() : "146: the member's file of its owner's keys from a list: the order kept, a key once, this computer's own and a line that is not 64 lowercase hex left out, 600 at most");
+            const char* sw = dnserve::selftest_fail();
+            if (!sw) sw = serve_wanted_selftest_fail();
+            check(!sw, sw ? (string("147: the store's door: ") + sw).c_str() : "147: a request's line and Range read as the reference's serve (a hash and nothing else; 404, 416, 400), the headers, the pacing under the owner's limit, and when the door is open");
+            const char* pw = cr_pen_selftest_fail();
+            check(!pw, pw ? (string("148: the owner's view of a check: ") + pw).c_str() : "148: the PAY line's withheld and hold into thousandths set aside; a row's closed fields, another form left out; the hold a reading means");
+        }
         const char* nw = crn_selftest_fail();
         check(!nw, nw ? (string("138.11: credits from the node: ") + nw).c_str() : "138.11: a PAY line read, no pay path told from a path with no reading; millionths to thousandths rounded down; what a draft may carry with a hold and with transfers on their way; the sends and a page of the history read; each refusal of a send and each number 1 to 14 gives the engine's own word");
         const char* dw = devs_words_selftest_fail();
@@ -2978,13 +3032,16 @@ int main(int argc, char** argv) {
             frs_look();       // section 133 (P135): his friends, and the friend's code
             rc_look();        // section 135 (P137): a change of recovery words the node holds
             cr_look();        // section 138 (P140): a draft past its life; the source's mark while a page watches
+            serve_look();     // section 147 (P146): whether the store's door should be open
             g_cv.wait_for(g, std::chrono::milliseconds(100), [] { return g_stop.load(); });
         }
         devs_stat_look();  // section 132.1 (P134): what this computer holds, for its owner's other computers
+        serve_act();       // section 147 (P146): the store's door opened or closed (never under g_mu)
         md_later_look();   // E.15 (e): a file its reader kept, removed once free (the models' lock, never under g_mu)
         if (mono_ms() >= next_rotate) { rotate_logs(); next_rotate = mono_ms() + 3600 * 1000; }
     }
 
+    g_serve.stop();   // section 147 (SV-I3): the store's door closed, its answers ended
     // STOPPING (2, the end): every child asked; none past 10 s
     {
         std::lock_guard<std::mutex> g(g_mu);

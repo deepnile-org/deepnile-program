@@ -192,6 +192,8 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .cr-never, .cr-line { font-size: var(--fs-control); color: var(--text-2); }
 .cr-rows { display: grid; gap: var(--sp-2); width: 100%; padding-block-start: var(--sp-3); border-block-start: 1px solid var(--rule); }
 .cr-rows p { font-size: var(--fs-control); color: var(--text-2); }
+.cr-pens { display: grid; gap: var(--sp-2); }   /* section 148 (P146): the lines of a second look, as the card's other lines */
+.cr-pens .cr-pen { color: var(--text); }
 .cr-rows p b, .cr-draft p b { font-family: var(--f-latin); font-weight: 800; font-stretch: var(--stretch-figure); font-variant-numeric: tabular-nums lining-nums; color: var(--text); }
 .cr-off { font-size: var(--fs-control); color: var(--text); }
 .cr-off .dn-dot { margin-inline-end: 8px; }

@@ -79,7 +79,26 @@ def wd4():
     report("WD4", not hits, f"{len(BANNED_EN)} English and {len(BANNED_AR)} Arabic words looked for; found: {hits or 'none'}")
 
 
-TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4}
+# section 148.1 (round P146): the owner's view of a second look at his computer's work accuses nobody and uses no word of
+# the protocol
+PV_EN = [r"penalt", r"\blevel\b", r"appeal", r"evidence", r"\bexams?\b", r"slash", r"\bstaked?\b", r"cheat", r"fraud", r"punish", r"\bfine[ds]?\b", r"guilt", r"violat"]
+PV_AR = ["عقوبة", "غرامة", "غش", "احتيال", "مخالفة", "استئناف", "امتحان", "معاقب", "تلاعب"]
+
+
+def wd5():
+    """148.1 (PV-I2): no line of the owner's view of a check says a word of the protocol or accuses"""
+    hits, n = [], 0
+    for f, d in texts().items():
+        for k, (en, ar) in d.items():
+            if not (k.startswith("cr.p.") or k == "dv.chk"):
+                continue
+            n += 1
+            hits += [f"{k}: {p}" for p in PV_EN if re.search(p, en, re.I)]
+            hits += [f"{k}: {w}" for w in PV_AR if w in ar]
+    report("WD5", n >= 12 and not hits, f"{n} lines of section 148; {len(PV_EN)} English and {len(PV_AR)} Arabic words looked for; found: {hits or 'none'}")
+
+
+TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4, "WD5": wd5}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))
