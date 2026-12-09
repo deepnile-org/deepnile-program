@@ -1719,11 +1719,16 @@ def shm2():
         except Exception:
             pass
         code = s.p.wait(10)
-        quit_line = "CLOSED the frame ended (Quit DeepNile); the engine goes on" in s.log()
-        eng = e.p.poll() is None
+        # the owner's decision of 9 Dec 2026 (139): the app menu's Quit stops the engine too, as the item's
+        quit_line = "CLOSED DeepNile quit by its owner; the engine asked to stop" in s.log()
+        try:
+            e.p.wait(15)
+        except Exception:
+            pass
+        eng = e.p.poll() is not None
         c_ = code == 0 and quit_line and eng
         ok &= c_
-        out.append(f"Quit DeepNile: exit {code}, logged {quit_line}, the engine goes on {eng}")
+        out.append(f"Quit DeepNile: exit {code}, logged {quit_line}, the engine stopped too {eng}")
         report("SHM2", ok, "; ".join(out))
     finally:
         if restore:                                   # a case that broke still puts the owner's pasteboard back

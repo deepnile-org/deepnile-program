@@ -211,8 +211,7 @@ static void fly_show() {
 
 // the engine asked to stop (sharing stops), then the frame ends and its item goes
 static void quit_all() {
-    J q = J::obj(); q.set("v", 1); q.set("id", 999999999); q.set("op", "engine.quit");
-    if (g_es == ES_UP) chan_write(dn::dump(q));
+    ask_engine_quit();
     log_line("QUIT", "DeepNile quit by its owner: the engine asked to stop, the frame ends");
     g_background = false;
     fly_hide("Quit DeepNile");

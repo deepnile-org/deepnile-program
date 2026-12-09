@@ -398,6 +398,11 @@ static void pair_start() {                        // every second, on the main q
     });
     dispatch_resume(g_pair_timer);
 }
+// the engine asked to stop: every Quit DeepNile of the Mac says it (139.9; the owner's decision of 9 Dec 2026)
+static void ask_engine_quit() {
+    J q = J::obj(); q.set("v", 1); q.set("id", 999999999); q.set("op", "engine.quit");
+    if (g_es == ES_UP) chan_write(dn::dump(q));
+}
 static void quit_frame(const string& why) {
     if (g_quitting) return;
     g_quitting = true;
@@ -485,7 +490,11 @@ static void look_changed() {                      // followed live: the ground f
     (void)app;
     if (!g_quitting) {                            // ⌘Q, or the system's own quit at the session's end
         g_quitting = true;
-        g_closed_why = g_power_off ? "the frame ended (the session ends); the engine goes on" : "the frame ended (Quit DeepNile); the engine goes on";
+        if (!g_power_off) {                       // the app menu's Quit and ⌘Q stop the engine too, as the item's Quit
+            ask_engine_quit();
+            log_line("QUIT", "DeepNile quit by its owner (the menu bar's Quit): the engine asked to stop, the frame ends");
+        }
+        g_closed_why = g_power_off ? "the frame ended (the session ends); the engine goes on" : "DeepNile quit by its owner; the engine asked to stop";
     }
     return NSTerminateNow;
 }

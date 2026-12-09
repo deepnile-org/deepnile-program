@@ -5561,7 +5561,8 @@ DOWN.
   sharing go on. Started by hand, the close ends the frame ("CLOSED the window closed; the engine goes on").
 - **⌘Q (Quit DeepNile)** ends the frame in this round, and the engine goes on, as with Linux's SIGTERM. Whether the app
   menu's Quit becomes section 39's "Quit DeepNile" (the engine asked to stop too) is M3b's, with the menu bar's status
-  item. It will be put to the founder then.
+  item. It will be put to the founder then. (Settled 9 Dec 2026, section 139: every Quit DeepNile of the Mac asks the
+  engine to stop too.)
 - **The frame ends cleanly** on SIGTERM, SIGINT and SIGHUP (dispatch signal sources), on ⌘Q, and when the system logs
   out, restarts or shuts down. In the last case the system sends its quit after `NSWorkspaceWillPowerOffNotification`:
   "CLOSED the frame ended (the session ends); the engine goes on". Each way writes the CLOSED line and removes the
@@ -13220,10 +13221,10 @@ What its first build and run must check is 139.16.
   opens the same short menu, with the same words. F-I1 is amended for the Mac as 106 amended it for Linux.
 - **The item only while the frame runs in the background** (`--background`: the start at sign-in), as on Windows and
   Linux (LX-I8). A frame started by hand ends with its window (77) and never has an item.
-- **The app menu's Quit and ⌘Q are not changed** (77 left that question for this round). They still end the frame
-  alone and the engine goes on, while the item's and the flyout's "Quit DeepNile" stop the engine too (39). Since
-  137.8 both say the same words in Arabic and in English, so one name now does two things on the Mac. It is named
-  for the owner (139.15), not decided here.
+- **Every "Quit DeepNile" of the Mac stops everything** (the owner's decision, 9 Dec 2026): the app menu's Quit
+  and ⌘Q ask the engine to stop and then end the frame, exactly as the item's and the flyout's (39), so one name
+  does one thing. Closing the window is what leaves sharing on. The system's own quit at the session's end asks
+  the engine nothing. As P141 wrote it the two differed; mended in the code the same day, never compiled.
 - **Two looks, not three.** The mark, and the mark dimmed with a dot while the owner has paused sharing (design spec
   9e). No third look for a notice (an update that waits, a question from another computer): no frame has one, the
   flyout says the update and the window opens by itself for the question (95.5).
@@ -13468,8 +13469,8 @@ open DeepNile again.", `ty.quits`) now has its place on the Mac too.
 ### 139.15 Named
 1. Nothing of this round was compiled or run. The first build on the Mac is expected to find mistakes in
    `status.inc`.
-2. The app menu's Quit and ⌘Q end the frame alone while the item's Quit stops the engine too, under one name: the
-   owner's choice (make ⌘Q the same as the item's Quit, or word the two apart).
+2. (Settled, 9 Dec: every Quit stops the engine too; the case owed on the Mac: ⌘Q with the engine up, the engine
+   gone within its own stop time, and ⌘Q in a frame started by hand.)
 3. The Mac's page is not told when the item is not drawn: Settings' words for it are Linux's. A Mac wording in the
    shared page is the pages' work.
 4. The tray page does not read the `update` word yet, so on a copy that cannot install an update its "Restart to
