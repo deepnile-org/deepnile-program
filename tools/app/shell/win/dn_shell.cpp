@@ -4,6 +4,7 @@
 // 24 Nov: our own frame for each system, not Tauri.
 //
 //   dn-shell [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--test --debug-port N]
+//   dn-shell --link ADDRESS   a friend's invite link handed over by Windows (section 137): these two words and no other
 //
 // Exit codes: 0 the window closed (or a first window was brought forward); 3 no WebView2 runtime; 1 anything else.
 #define WIN32_LEAN_AND_MEAN
@@ -29,6 +30,7 @@
 #include "WebView2.h"
 #include "WebView2EnvironmentOptions.h"
 #include "../../../engine/json.h"
+#include "../../../engine/link.h"          // the friend's invite link, its one reader (section 137)
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "dwmapi.lib")
@@ -47,8 +49,8 @@ using dn::J;
 using std::string;
 using std::wstring;
 
-static const char* VERSION = "0.1.22";
-static const char* ROUND = "P132";
+static const char* VERSION = "0.1.23";
+static const char* ROUND = "P139";
 static const wchar_t* HOST = L"app.deepnile";
 static const UINT WM_APP_LINE = WM_APP + 1, WM_APP_STATE = WM_APP + 2, WM_APP_TRAY = WM_APP + 3;
 static UINT WM_DN_SHOW = 0, WM_DN_QUIT = 0, WM_TASKBAR = 0;   // registered: a second start, the removal, Explorer's restart
@@ -525,7 +527,8 @@ static void from_page(const string& text) {
             else if (d == "restore") ShowWindow(g_wnd, SW_RESTORE);
             else if (d == "close") PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         }
-        else if (what == "hello_state") { tell_state(); links_tell(); }   // section 83: its system links
+        else if (what == "hello_state") { tell_state(); links_tell(); link_tell(); }   // section 83: its system links; 137.4: a link that waits for a page
+        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
         else if (what == "copy_secret") {
             bool ok = copy_secret(m.str("text"));
             J r = J::obj(); r.set("shell", "copied"); r.set("ok", ok);
@@ -900,6 +903,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         case WM_APP_LINE: { std::unique_ptr<string> s((string*)lp); route_line(*s); return 0; }
         case WM_APP_STATE: tell_state(); return 0;
+        case WM_COPYDATA: return link_copydata((const COPYDATASTRUCT*)lp);   // 137.4: a second start's link, nine digits
         case WM_TIMER:
             if (wp == TIMER_CLIP) { wipe_secret("a minute passed", false); return 0; }
             if (wp == 35) { KillTimer(h, 35); if (g_es == EngineState::DOWN) start_engine(); return 0; }   // sign-in: sharing starts
@@ -928,6 +932,12 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_t0 = GetTickCount64();
     int argc = 0; wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    // 137.4 (LK-I7): a start that carries a link is exactly `dn-shell --link <address>`, and takes no other word of
+    // its command line: Windows builds that line by putting the address into it, so an address may bring words of its
+    // own. From here on such a start has no arguments at all; its address is read further down by the one reader.
+    bool link_start = false; wstring link_addr;
+    for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--link") || !_wcsnicmp(argv[i], L"deepnile:", 9)) link_start = true;
+    if (link_start) { if (argc == 3 && !wcscmp(argv[1], L"--link")) link_addr = argv[2]; argc = 1; }
     if (has_arg(argc, argv, L"--version")) { MessageBoxA(nullptr, (string("dn-shell ") + VERSION + " (round " + ROUND + ")").c_str(), "DeepNile", MB_OK); return 0; }
     g_test = has_arg(argc, argv, L"--test");
     g_background = g_hidden = has_arg(argc, argv, L"--background");
@@ -950,6 +960,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     if (!pd.empty() && !g_test) return 1;
     if (!pd.empty()) { wchar_t fp[MAX_PATH * 4]; GetFullPathNameW(pd.c_str(), MAX_PATH * 4, fp, nullptr); g_test_pdf_dir = fp; }
     g_data = arg_after(argc, argv, L"--data");
+    if (link_start) {   // a test's link start: the folder whose frame gets the link, by the environment alone (an address cannot set it)
+        wchar_t tb[MAX_PATH * 2]; DWORD tn = GetEnvironmentVariableW(L"DN_TEST_LINK_DATA", tb, MAX_PATH * 2);
+        if (tn > 0 && tn < MAX_PATH * 2) { g_data = tb; g_test = true; }
+    }
     if (g_data.empty()) { PWSTR la = nullptr; if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la) != S_OK) return 1; g_data = wstring(la) + L"\\DeepNile"; CoTaskMemFree(la); }
     wchar_t full[MAX_PATH * 4]; GetFullPathNameW(g_data.c_str(), MAX_PATH * 4, full, nullptr); g_data = full;
     CreateDirectoryW(g_data.c_str(), nullptr);
@@ -997,12 +1011,28 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         return remove_relaunch(argc, argv);
     }
 
+    if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
+        string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
+        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(U(link_addr), code, &why);
+        if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
+        link_hold(kind == dnlink::FRIEND_BAD, code);
+        dnlink::wipe(code);
+    }
     // one window a user and data folder: a second start brings the first forward (SH8)
     string tag = sha16(U(g_data));
     wstring cls = L"DeepNileShell-" + W(tag);
     HANDLE one = CreateMutexW(nullptr, TRUE, (L"Local\\DeepNile-shell-" + W(tag)).c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND first = FindWindowW(cls.c_str(), nullptr);
+        if (g_link.on) {   // 137.4: the digits handed to the first window (it may still be starting: looked for up to 5 s), then the end
+            for (int i = 0; i < 50 && !first; i++) { Sleep(100); first = FindWindowW(cls.c_str(), nullptr); }
+            bool handed = false;
+            if (first) { DWORD fp = 0; GetWindowThreadProcessId(first, &fp); AllowSetForegroundWindow(fp); handed = link_send(first); }
+            link_wipe();
+            log_line("SECOND", handed ? "a second start handed a friend's link to the first window" : "a second start's friend's link was not taken by the first window");
+            return handed ? 0 : 1;
+        }
         if (has_arg(argc, argv, L"--background")) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
         if (first) {
             DWORD pid = 0; GetWindowThreadProcessId(first, &pid);
@@ -1013,6 +1043,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         return 0;
     }
     log_line("START", string("dn-shell ") + VERSION + " (round " + ROUND + ")" + (g_test ? ", test switches on" : ""));
+    if (g_link.on) log_line("LINK", "a friend's link started DeepNile: it waits for the page");
     if (g_mode == Mode::FRAME) sweep_old_copies();                 // P59: what a runner or a removal left before
     {   // problems-spec 2: a marker while the frame runs; found at a start, the last run did not end cleanly
         wstring mk = g_data + L"\\frame.running";

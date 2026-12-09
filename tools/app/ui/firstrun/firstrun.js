@@ -83,8 +83,15 @@
     root.lang = lang; root.dir = lang === "ar" ? "rtl" : "ltr";
     $("lang").value = lang;
     words();
+    linkNote();
     if (window.DNFrame) { DNFrame.sync(); DNFrame.barColour(); }
   }
+  /* section 137.3: an invite link came while DeepNile is not set up. The main page passes on only that one came (the
+     address's "#link"); the bridge gives this page a link's arrival, and its code is dropped here unread (LK-I8). The
+     words are the window's own (main/words.js, loaded by this page) */
+  var linkCame = location.hash === "#link";
+  function linkNote() { var n = $("link-note"); if (!n) return; n.hidden = !linkCame; $("link-note-t").textContent = linkCame ? t("fr.link.setup") : ""; }
+  DNE.onLink(function () { linkCame = true; linkNote(); });
   /* the five steps at the window's end: share, identity, measure, parts, ready; a link is drawn when its step is done */
   function steps(done) {
     var lk = document.querySelectorAll("#steps .dn-lk");

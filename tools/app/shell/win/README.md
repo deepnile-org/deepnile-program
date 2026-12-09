@@ -23,6 +23,9 @@ dn-shell [--data DIR] [--ui DIR] [--engine PATH] [--page PATH]
   `DeepNile-Setup.exe` and Windows' list of programs start it so.
 - `--background`: the start at sign-in (section 35): the window made and its page loaded, hidden and suspended;
   opening DeepNile again shows it at once; its close hides it; the icon beside the clock shows it.
+- `--link ADDRESS`: a friend's invite link, `deepnile://friend/<nine digits>`, as Windows starts the program for the
+  registered scheme (section 137). Exactly these two words: any other word of such a start is ignored. The running
+  window gets the nine digits and opens Friends with them in the code's field; nothing is accepted by a link.
 - `--test --test-clip-ms N`: the copied recovery words are wiped after N ms instead of a minute, for the suite only.
 
 The window has no system title bar: the page's bar is the title bar (a drag moves the window) with our own

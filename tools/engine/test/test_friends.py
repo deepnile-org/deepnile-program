@@ -332,21 +332,93 @@ def fd10():
         c.call("friend.accept", {"code": "246813579", "name": "Typed name"})
         c.call("friend.rename", {"id": FA[:16], "name": "Renamed friend"})
         c.call("friend.remove", {"id": FA[:16]})
+        # program-spec 137 (LK-I5): a link read whole, and one refused, leave no link and no code behind either
+        lk = c.call("friend.link", {"link": LINK + "975318642"})
+        c.call("friend.link", {"link": LINK + "97531864"})
         wait_for(lambda: False, 0.6)
         log = e.log()
         d = c.call("diag.make")
         text = log + json.dumps(d, ensure_ascii=False)
         leaks = [n for n, v in (("an owner key", FA), ("an owner key", FC), ("a device key", A1), ("a device key", C1), ("a key's first 16", FA[:16]), ("a name", A_NAME), ("a name", C_NAME),
-                                ("an encoded name", q(A_NAME)), ("the new name", "Renamed friend"), ("the typed name", "Typed name"), ("the shown code", CODE), ("the typed code", "246813579")) if v in text]
-        ok = ok_up and not leaks and "FRIENDS" in log
-        report("FD10", ok, f"the log and the diagnostics file after a list, an invite that ended in a friend, an accept, a rename and a remove: {leaks or 'no key, no name and no code'} (FRD-I4); "
-               f"the log's own lines there {'FRIENDS' in log}")
+                                ("an encoded name", q(A_NAME)), ("the new name", "Renamed friend"), ("the typed name", "Typed name"), ("the shown code", CODE), ("the typed code", "246813579"),
+                                ("a link", LINK), ("a link's code", "975318642"), ("a refused link's digits", "97531864")) if v in text]
+        ok = ok_up and not leaks and "FRIENDS" in log and (lk.get("r") or {}).get("code") == "975318642"
+        report("FD10", ok, f"the log and the diagnostics file after a list, an invite that ended in a friend, an accept, a rename, a remove and two links read: {leaks or 'no key, no name, no code and no link'} "
+               f"(FRD-I4, LK-I5); the log's own lines there {'FRIENDS' in log}")
         c.close()
     finally:
         e.close()
 
 
-TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10}
+# ---------------------------------------------------------------- program-spec 137: the friend's invite link
+LINK = "deepnile://friend/"
+
+
+def fd11():
+    show = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]}
+    e, c, ok_up = home([], pake={"show": show})
+    try:
+        known(c, 0)
+        r = c.call("friend.invite", {"name": C_NAME}).get("r") or {}
+        showing = wait_for(lambda: (invite(c) or {}).get("state") == "showing", 6)
+        i1 = invite(c) or {}
+        c.call("friend.invite.cancel")
+        gone = wait_for(lambda: invite(c) is None or not (invite(c) or {}).get("link"), 6)
+        i2 = invite(c)
+        ok = (ok_up and r.get("code") == CODE and r.get("link") == LINK + CODE and len(r.get("link") or "") == 27 and bool(showing) and i1.get("link") == LINK + CODE
+              and bool(gone) and LINK not in e.log())
+        report("FD11", ok, f"friend.invite answers the link beside its code {r.get('link') == LINK + CODE} (27 bytes {len(r.get('link') or '') == 27}); the list's invite carries the same while showing "
+               f"{i1.get('link') == LINK + CODE}; none after a cancel {bool(gone)} (the invite then {None if i2 is None else i2.get('state')}); no link in the log {LINK not in e.log()} (137.2, LK-I5)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd12():
+    e, c, ok_up = home([])
+    try:
+        known(c, 0)
+        before = len(taken(e)) + len(taken(e, "frpake"))
+        whole = c.call("friend.link", {"link": LINK + "428913705"})
+        other = c.call("friend.link", {"link": "DeepNile://Friend/000000000"})
+        cases = [("eight digits", LINK + "42891370", "code"), ("ten digits", LINK + "4289137055", "code"), ("a letter", LINK + "42891370x", "code"),
+                 ("a query", LINK + "428913705?a=1", "code"), ("a fragment", LINK + "428913705#x", "code"), ("a trailing slash", LINK + "428913705/", "code"),
+                 ("no code", LINK, "code"), ("a percent form", LINK + "%34%32%38913705", "code"), ("the pages' own address", "deepnile://app/main/index.html", "kind"),
+                 ("another word", "deepnile://friends/428913705", "kind"), ("a port", "deepnile://friend:80/428913705", "kind"), ("one slash", "deepnile:/friend/428913705", "kind"),
+                 ("another scheme", "https://friend/428913705", "scheme"), ("an empty text", "", "scheme"), ("65 bytes", LINK + "428913705" + "0" * 38, "long"),
+                 ("a space", LINK + "428 913 705", "form"), ("a space before", " " + LINK + "428913705", "form"), ("digits of another script", LINK + "٤٢٨913705", "form"),
+                 ("a number, not a text", 428913705, "form"), ("a list", [LINK + "428913705"], "form")]
+        got = [(n, err(c.call("friend.link", {"link": v})), w) for n, v, w in cases]
+        none = err(c.call("friend.link", {}))
+        wrong = [f"{n}: {g}" for n, g, w in got if g != ("bad_request", w)]
+        after = len(taken(e)) + len(taken(e, "frpake"))
+        i = invite(c)
+        ok = (ok_up and (whole.get("r") or {}) == {"code": "428913705"} and (other.get("r") or {}).get("code") == "000000000" and not wrong and none == ("bad_request", "form")
+              and after == before and i is None)
+        report("FD12", ok, f"friend.link: a whole link gives its code and nothing else {(whole.get('r') or {}) == {'code': '428913705'}}, the scheme and the word in any case "
+               f"{(other.get('r') or {}).get('code') == '000000000'}; {len(cases)} refusals each by its word {wrong or 'all'}, no link at all {none}; the node was asked nothing {after == before} and "
+               f"no invite began {i is None} (137.2, LK-I1, LK-I6)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd13():
+    e, c, ok_up = joined(TWO)
+    try:
+        r = known(c, 2)
+        before = len(taken(e, "frpake"))
+        got = err(c.call("friend.link", {"link": LINK + "428913705"}))
+        bad = err(c.call("friend.link", {"link": LINK + "4289"}))
+        ok = ok_up and r.get("home") is False and got == ("not_available", "not_home") and bad == ("not_available", "not_home") and len(taken(e, "frpake")) == before
+        report("FD13", ok, f"a joined computer: friend.link is refused {got}, a link that is not whole the same way {bad} (no code is read here), the node asked nothing "
+               f"{len(taken(e, 'frpake')) == before} (137.2, FRD-I3)")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

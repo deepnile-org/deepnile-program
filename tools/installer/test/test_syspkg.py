@@ -554,6 +554,7 @@ def want_files(kind, v):
     want["opt/deepnile/installed-by"] = ((kind + "\n").encode(), 0o644)
     want["opt/deepnile/pkgcheck.sh"] = (read(os.path.join(LIN, "pkgcheck.sh")), 0o755)
     want["usr/share/applications/%s.desktop" % APPID] = (None, 0o644)
+    want["usr/share/applications/%s.link.desktop" % APPID] = (None, 0o644)   # program-spec 137.4: the invite link's entry
     for n in SIZES:
         want["usr/share/icons/hicolor/%dx%d/apps/%s.png" % (n, n, APPID)] = (sf["icons/deepnile-%d.png" % n][0], 0o644)
     if kind == "deb":
@@ -592,7 +593,9 @@ def text_check(rel, data, asc):
 
     def has(*want):
         bad.extend("%s lacks %r" % (rel, x) for x in want if x not in lines)
-    if rel.endswith(".desktop"):
+    if rel.endswith(".link.desktop"):   # 137.4: the scheme's own entry, hidden, with the link start's two words
+        has("[Desktop Entry]", "Type=Application", "Name=DeepNile", "Exec=/opt/deepnile/dn-shell --link %u", "NoDisplay=true", "MimeType=x-scheme-handler/deepnile;")
+    elif rel.endswith(".desktop"):
         has("[Desktop Entry]", "Type=Application", "Name=DeepNile", "Exec=/opt/deepnile/dn-shell", "Icon=" + APPID, "StartupWMClass=" + APPID)
         if any(x.startswith("X-DeepNile-Version") for x in lines):
             bad.append(rel + " names a version")

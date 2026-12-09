@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../../engine/json.h"
+#include "../../../engine/link.h"          // the friend's invite link, its one reader (section 137)
 
 namespace dnmac {
 
@@ -604,6 +605,8 @@ inline int selftest(string& report) {
         c.is(!parse_show("show " + string(257, 'a'), tok) && parse_show("show " + string(256, 'a'), tok), "the token's 256 bytes");
         c.is(sun_fits(string(103, 'a')) && !sun_fits(string(104, 'a')), "sun_path's 104 bytes");
     }
+    // 137: the friend's invite link, the reader the engine and the other frames compile too
+    { const char* lw = dnlink::selftest_fail(); c.is(!lw, string("137: the friend's link") + (lw ? string(": ") + lw : string())); }
     // the folders
     c.is(default_ui("/Applications/DeepNile.app/Contents/MacOS") == "/Applications/DeepNile.app/Contents/Resources/ui", "the bundle's pages");
     c.is(default_ui("/Users/x/out") == "/Users/x/out/ui" && default_ui("/MacOS") == "/MacOS/ui", "the pages beside the program");

@@ -1,7 +1,9 @@
 /* The place Friends (docs/program-spec.md 133; design spec 9b2, approved 25 Nov). main.js shows the place; this file
    fills it from friend.list and its watch: one sentence on what a friendship is, a row a friend, and on the computer
    that approves the card that invites one or takes a friend's code. The page never holds a friend's key (P-I28): a
-   friend is named by his id. The code is on the screen only while this place shows (as section 95's). */
+   friend is named by his id. The code is on the screen only while this place shows (as section 95's).
+   Section 137: the invite's link under its code, and a link the frame was handed: its code fills the field of "I have a
+   code" and nothing is accepted by it (LK-I1); the person types the name and presses Accept. */
 (function () {
   "use strict";
   function t(k) { return window.DNWords ? window.DNWords(k) : k; }
@@ -27,8 +29,13 @@
   }
   /* list: friend.list's object; view: the card's own step while no run lives (menu, name, have); edit, ask: the row
      being renamed, the row whose ending is asked; typed: what the card's fields hold across a draw */
-  var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "" } };
-  var host = null, headEl = null, rowsEl = null, cardEl = null, live = null;
+  /* link: a received link's code until the list says what this computer may do (137.3: ten minutes at most, in memory
+     alone); linkSay: the words of a link that was not taken; fromLink: the code in the field came from a link;
+     copied: which Copy was pressed ("code" or "link") */
+  var S = { list: null, sub: null, asking: false, err: null, view: "menu", edit: null, ask: null, busy: false, fail: null, cardFail: null, copied: false, typed: { name: "", code: "" },
+            link: null, linkSay: null, fromLink: false, focusTo: null };
+  var LINK_LIFE_MS = 600000;
+  var host = null, headEl = null, rowsEl = null, cardEl = null, live = null, sayEl = null;
 
   function take(r) { S.list = r; S.err = null; draw(); }
   function load() {
@@ -40,7 +47,29 @@
       else { S.err = (m.err && m.err.code) || "not_ready"; S.list = null; draw(); }
     });
   }
-  function leave() { if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; } S.edit = null; S.ask = null; S.fail = null; S.cardFail = null; S.copied = false; if (cardEl) cardEl.innerHTML = ""; }
+  function leave() {
+    if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; }
+    S.edit = null; S.ask = null; S.fail = null; S.cardFail = null; S.copied = false;
+    S.link = null; S.linkSay = null; S.fromLink = false; S.focusTo = null; S.typed = { name: "", code: "" };   /* 137.3: nothing of a link outlives the place (LK-I5) */
+    if (cardEl) cardEl.innerHTML = "";
+    if (sayEl) { sayEl.hidden = true; sayEl.textContent = ""; }
+  }
+  /* 137.3's table: what becomes of a received link once the page knows what this computer may do. agreed: the terms
+     are agreed and an owner exists; L: friend.list's object, or null while it has not come (the code then waits) */
+  function linkApply(agreed, L) {
+    var l = S.link; if (!l) return;
+    if (Date.now() - l.at > LINK_LIFE_MS) { S.link = null; return; }
+    if (!agreed) { S.link = null; S.linkSay = "fr.link.setup"; return; }
+    if (!L) return;
+    S.link = null;
+    if (!L.home) { S.linkSay = "fr.link.nothome"; return; }
+    if (!l.code) { S.linkSay = "fr.link.bad"; return; }
+    var inv = L.invite;
+    if (inv && (inv.state === "showing" || inv.state === "joining")) { S.linkSay = "fr.f.busy"; return; }
+    if (inv) { L.invite = null; DNE.call("friend.invite.cancel"); }   /* a finished run's last line: cleared as its OK clears it */
+    S.view = "have"; S.typed = { name: "", code: l.code }; S.cardFail = null; S.linkSay = null; S.fromLink = true; S.edit = null; S.ask = null;
+    S.focusTo = { card: "iname" };
+  }
   function say(w) { if (live) { live.textContent = ""; setTimeout(function () { live.textContent = w; }, 30); } }
   function label(f) { return f.name || t("fr.noname"); }
   function find(id) { return ((S.list && S.list.friends) || []).filter(function (f) { return f.id === id; })[0]; }
@@ -113,7 +142,10 @@
     if (st === "showing") {
       h += '<p class="dn-lead">' + fill("fr.inv.send", { name: nm }) + "</p>" +
         '<div class="pr-codeline"><span class="dn-code" id="fr-code" data-f="code" tabindex="-1" aria-label="' + esc(inv.code.split("").join(" ")) + '">' + esc(grouped(inv.code)) + "</span>" +
-        '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied ? "fr.inv.copied" : "fr.inv.copy")) + "</span></button></div>" +
+        '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "code" ? "fr.inv.copied" : "fr.inv.copy")) + "</span></button></div>" +
+        (typeof inv.link === "string" && inv.link ? '<p class="pr-hint" id="fr-linkh">' + esc(t("fr.inv.linkh")) + "</p>" +   /* 137.3: the same code, written as an address */
+          '<div class="pr-codeline fr-linkline"><bdi class="fr-link" id="fr-link" dir="ltr" data-f="link" tabindex="-1" aria-describedby="fr-linkh">' + esc(inv.link) + "</bdi>" +
+          '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copylink" data-f="copylink"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "link" ? "fr.inv.copied" : "fr.inv.copylink")) + "</span></button></div>" : "") +
         (typeof inv.tries_left === "number" && inv.tries_left < 5 ? '<p class="dn-state" role="status"><i class="dn-dot pr-warn"></i><span>' + esc(triesText(inv.tries_left)) + "</span></p>" : "") +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("fr.inv.cancel")) + "</button></div>";
     } else if (st === "joining") {
@@ -133,7 +165,8 @@
         '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="go"' + (S.busy || !S.typed.name.trim() ? " disabled" : "") + ">" + esc(t("fr.inv.get")) +
         '</button><button type="button" class="dn-btn dn-quiet dn-small" data-c="back" data-f="back">' + esc(t("fr.back")) + "</button></div></form>";
     } else if (st === "have") {
-      h += '<form class="pr-field" data-form="accept"><label class="dn-label" for="fr-codein">' + esc(t("pr.join.label")) + "</label>" +
+      h += '<form class="pr-field" data-form="accept">' + (S.fromLink ? '<p class="dn-state" role="status" id="fr-linkgot"><i class="dn-dot"></i><span>' + esc(t("fr.link.got")) + "</span></p>" : "") +
+        '<label class="dn-label" for="fr-codein">' + esc(t("pr.join.label")) + "</label>" +
         '<input class="dn-field dn-code-in" id="fr-codein" data-f="icode" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="fr-codeh" value="' + esc(grouped(S.typed.code)) + '">' +
         '<p class="pr-hint" id="fr-codeh">' + esc(t("pr.join.hint")) + "</p>" +
         '<label class="dn-label" for="fr-name">' + esc(t("fr.inv.name")) + "</label>" +
@@ -155,12 +188,18 @@
     return "dv.fail";
   }
   function cardAct(a) {
+    S.linkSay = null;   /* 137.3: a link's words leave at the next press in the card */
+    if (a !== "copy" && a !== "copylink") S.fromLink = false;
     if (a === "new") { S.view = "name"; S.cardFail = null; draw({ card: "iname" }); }
     else if (a === "have") { S.view = "have"; S.cardFail = null; draw({ card: "icode" }); }
     else if (a === "back") { S.view = "menu"; S.cardFail = null; S.typed = { name: "", code: "" }; draw({ card: "new" }); }
     else if (a === "copy") {
       var code = S.list && S.list.invite && S.list.invite.code;
-      if (code && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { S.copied = true; say(t("fr.inv.copied")); draw({ card: "copy" }); }, function () { /* the code stays on the screen to be read */ });
+      if (code && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { S.copied = "code"; say(t("fr.inv.copied")); draw({ card: "copy" }); }, function () { /* the code stays on the screen to be read */ });
+    }
+    else if (a === "copylink") {
+      var link = S.list && S.list.invite && S.list.invite.link;
+      if (link && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(function () { S.copied = "link"; say(t("fr.inv.copied")); draw({ card: "copylink" }); }, function () { /* the link stays on the screen to be selected */ });
     }
     else if (a === "cancel" || a === "ok") {
       S.copied = false;
@@ -175,8 +214,8 @@
     (kind === "invite" ? DNE.call("friend.invite", { name: nm }) : DNE.call("friend.accept", { code: S.typed.code, name: nm })).then(function (m) {
       S.busy = false;
       if (m.ok) {
-        S.typed = { name: "", code: "" }; S.view = "menu";
-        if (S.list) S.list.invite = kind === "invite" ? { state: "showing", code: m.r.code, life_s: m.r.life_s, tries_left: 5, name: nm } : { state: "joining", name: nm };
+        S.typed = { name: "", code: "" }; S.view = "menu"; S.fromLink = false;
+        if (S.list) S.list.invite = kind === "invite" ? { state: "showing", code: m.r.code, link: m.r.link || null, life_s: m.r.life_s, tries_left: 5, name: nm } : { state: "joining", name: nm };
         draw({ card: kind === "invite" ? "code" : "cancel" });
       } else { S.cardFail = failKey(m); draw({ card: kind === "invite" ? "iname" : "icode" }); }
     });
@@ -188,7 +227,8 @@
     rowsEl = document.createElement("section"); rowsEl.className = "dn-card dv-list"; rowsEl.id = "fr-list";
     cardEl = document.createElement("section"); cardEl.className = "dn-card pr-card fr-card"; cardEl.id = "fr-card"; cardEl.setAttribute("aria-labelledby", "fr-card-t");
     live = document.createElement("p"); live.className = "dn-vh"; live.setAttribute("role", "status"); live.setAttribute("aria-live", "polite");
-    host.appendChild(headEl); host.appendChild(rowsEl); host.appendChild(cardEl); host.appendChild(live);
+    sayEl = document.createElement("p"); sayEl.className = "m-bad fr-linksay"; sayEl.id = "fr-linksay"; sayEl.setAttribute("role", "alert"); sayEl.hidden = true;   /* 137.3: a link that was not taken */
+    host.appendChild(sayEl); host.appendChild(headEl); host.appendChild(rowsEl); host.appendChild(cardEl); host.appendChild(live);
     rowsEl.addEventListener("click", function (e) {
       var b = e.target.closest("[data-act]"); if (!b || b.disabled || b.type === "submit") return;
       act(b.closest("[data-id]").getAttribute("data-id"), b.getAttribute("data-act"), b);
@@ -219,6 +259,12 @@
   function draw(to) {
     build(); if (!host) return;
     var agreed = window.DNMain && DNMain.state().agreed, note = $("fr-note");
+    if (S.link && DNE.state === "up" && window.DNMain && DNMain.state().known) linkApply(!!agreed && !(!S.list && S.err === "not_ready"), S.list);   /* 137.3 */
+    if (!to && S.focusTo) { to = S.focusTo; }
+    S.focusTo = null;
+    var sayNow = S.linkSay ? t(S.linkSay) : "";
+    if (sayEl.textContent !== sayNow) sayEl.textContent = sayNow;
+    sayEl.hidden = !sayNow;
     if (!agreed || (!S.list && S.err === "not_ready")) {
       headEl.hidden = rowsEl.hidden = cardEl.hidden = true; note.hidden = false;
       note.innerHTML = '<div class="dn-notice"><b>' + esc(t("fr.wait")) + "</b></div>";
@@ -256,7 +302,11 @@
   }
 
   window.DNFriends = {
-    show: function () { S.view = "menu"; S.typed = { name: "", code: "" }; draw(); load(); },
+    show: function () { S.view = "menu"; S.typed = { name: "", code: "" }; S.fromLink = false; draw(); load(); },
+    /* section 137: a friend's link the frame was handed ({code: nine digits, or null for one that is not whole}); main.js
+       has shown the place first. linkHeld: a link waits here (main.js tells the setup's page that one came, never its code) */
+    link: function (l) { S.link = { code: l && typeof l.code === "string" && /^[0-9]{9}$/.test(l.code) ? l.code : null, at: Date.now() }; S.linkSay = null; draw(); },
+    linkHeld: function () { return !!S.link; },
     hide: leave,
     render: function () { draw(); },
     engine: function (s) { if (s !== "up") { S.sub = null; S.asking = false; S.list = null; S.busy = false; } else if (!$("place-friends").hidden) load(); }

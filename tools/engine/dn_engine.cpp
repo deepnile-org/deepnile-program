@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.95";
-static const char* ROUND = "P129";
+static const char* VERSION = "0.1.96";
+static const char* ROUND = "P139";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1835,6 +1835,7 @@ static void conv_op(const std::shared_ptr<Client>& c, const J& id, const string&
 
 #include "ask.inc"      // asking: the engine's client of head-serve (section 52, part 3)
 #include "devices.inc"  // My computers: the list, a rename, a removal (section 132, P134)
+#include "link.h"       // the friend's invite link, its one reader (section 137, P139)
 #include "friends.inc"  // Friends: the list, the invite, an ending (section 133, P135)
 #include "recnew.inc"   // new recovery words with other computers, the two days (section 135, P137)
 
@@ -2528,6 +2529,10 @@ static int selftest() {
     check(mask_line("[2a01:4f8::1]:443 and fe80::1 and ::1 at 18:50:01", seen) == "[addr-2]:443 and fe80::1 and ::1 at 18:50:01", "a public IPv6 is masked; link-local, loopback and times kept");
     dnos::os_selftest(st_check);   // this system's own lines (Windows: the arguments' quoting)
     dnder::selftest(st_check);     // section 74: macOS's key reader, checked on every system
+    {   // section 137 (P139): the friend's invite link, the one reader the frames compile too
+        const char* lw = dnlink::selftest_fail();
+        check(!lw, lw ? (string("137: the friend's link: ") + lw).c_str() : "137: a friend's link gives its nine digits; every other form refused by its word; the pages' own address dropped");
+    }
     {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
         const string w = mtid::tpm_form_selftest();
         check(w.empty(), w.empty() ? "102: a 'T' key file's parts read; five damaged ones refused as damaged, no TPM asked; off Linux a whole one cannot be read here" : ("102: the 'T' form: " + w).c_str());

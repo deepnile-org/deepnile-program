@@ -4,6 +4,25 @@
 
 static int g_links_opened = 0;
 
+// ---------------------------------------------------------------- 137.4 (round P139): a friend's invite link from outside
+// The start the desktop gave the address reads it (dnlink::outside in main) and hands the first frame nine digits over
+// the frame's socket (single.inc). Here the first frame shows its window and gives the page {"shell":"link"}; a page
+// still loading gets it at its hello_state. Never while the window is the installer's or the removal's.
+static void link_tell() {
+    if (!g_link.on) return;
+    if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
+    string m = g_link.bad ? string("{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}") : "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"" + g_link.code + "\"}";
+    to_page(m);
+    dnlink::wipe(m);
+}
+static void link_take(bool bad, const string& code, const string& token) {
+    if (!frame_mode()) { log_line("REFUSED", "a friend's link while this window is the installer's or the removal's: dropped"); return; }
+    link_hold(bad, code);
+    log_line("LINK", bad ? "a friend's link that is not whole: the page is told" : "a friend's link: its code goes to the page's field");
+    show_window(token);
+    link_tell();
+}
+
 // ---------------------------------------------------------------- 121 (round P118): a link's program without our profile
 static string g_test_links;                 // --test-links gtk|own (with --test only): a test opens its links for real
 static string aa_current(const char* p) {   // a /proc attribute's text (its size reads as 0, so read() until its end)

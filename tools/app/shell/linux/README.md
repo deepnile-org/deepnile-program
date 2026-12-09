@@ -46,7 +46,9 @@ channel and "Start it"), `single.inc` (one window a user and data folder: a lock
 style), `clip.inc` (the recovery words' copy, marked for password managers and wiped: on X11 the frame serves KDE's mark
 itself, which GDK cannot; Help's address), `place.inc` (the size kept; on X11 a kept maximized state is given once the
 main page has loaded: section 80's as-built),
-`sheet.inc` (the sheet's print and PDF, save-as), `links.inc` (Help's fixed links), `flyout.inc` (the icon's flyout and
+`sheet.inc` (the sheet's print and PDF, save-as), `links.inc` (Help's fixed links; a friend's invite link from outside,
+section 137: `dn-shell --link ADDRESS` and the socket's `link` lines, with the second desktop entry
+`org.deepnile.DeepNile.link.desktop` that `install.inc` and the packages write), `flyout.inc` (the icon's flyout and
 Quit DeepNile), `tray.inc` (the StatusNotifierItem), `hook.inc` (the test hook).
 
 Not here yet (section 75 names them): the installer, the desktop entry and its icon, the updates and the start at

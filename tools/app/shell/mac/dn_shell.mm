@@ -6,6 +6,7 @@
 //
 //   DeepNile [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--background] [--test [--test-scheme dark|light]
 //            [--test-clip-ms N] [--update-calm-s N] [--engine-args WORDS]] [--version] [--selftest]
+//   A friend's invite link (deepnile://friend/<nine digits>, section 137) comes from LaunchServices, never the command line.
 //   DeepNile --update-run ...   the update's runner, a copy in a temporary folder with no window (93.5; install.inc;
 //                               a test's --test-ls, 119.1)
 //
@@ -55,8 +56,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.7";
-static const char* ROUND = "P122";
+static const char* VERSION = "0.1.8";
+static const char* ROUND = "P139";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
 
@@ -182,6 +183,8 @@ static bool appearance_dark(NSAppearance* a);
 static bool upd_line(const string& line);
 static bool pair_line(const string& line);
 static dnmac::PairWatch g_pair;                   // the frame's own watch of the pairing (95.5): from_page and pair_line
+static void menus_follow(bool ar);                // the menu bar in the page's language (137.8)
+static void link_from_outside(const string& address);   // 137.4: an address the system handed over; the hook's word too
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (sections 4, 74; 77)
 #include "single.inc"                     // one window a user and data folder (77; SH8)
@@ -219,6 +222,35 @@ static void window_do(const string& d) {          // the page's own three button
     else if (d == "close") [g_win performClose:nil];
 }
 
+// ---------------------------------------------------------------- section 137 (round P139): a friend's invite link from outside
+// LaunchServices hands the address to this program (the bundle's CFBundleURLTypes names the scheme deepnile):
+// application:openURLs: below. It is read as text by the one reader (tools/engine/link.h) and never given to the web
+// view (LK-I3: the pages' own deepnile://app/ is the view's own handler and is not reachable from here). A friend's
+// link: the window is shown and the page gets nine digits; one that is not whole: the page is told; anything else:
+// dropped, logged by the reader's word alone (LK-I2). One link is held, two minutes at most, until the page answers
+// link_taken (a page still loading gets it at its hello_state). The code is in no log (LK-I5).
+struct LinkHeld { bool on = false, bad = false; string code; int64_t at = 0; };
+static LinkHeld g_link;
+static void link_wipe() { dnlink::wipe(g_link.code); g_link = LinkHeld(); }
+static void link_tell() {
+    if (!g_link.on) return;
+    if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
+    string m = g_link.bad ? string("{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}") : "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"" + g_link.code + "\"}";
+    to_page(m);
+    dnlink::wipe(m);
+}
+static void link_from_outside(const string& address) {   // on the main thread
+    string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+    if (address.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(address, code, &why);
+    if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return; }
+    link_wipe();
+    g_link.on = true; g_link.bad = kind == dnlink::FRIEND_BAD; g_link.code = g_link.bad ? string() : code; g_link.at = mono_ms();
+    dnlink::wipe(code);
+    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" : "a friend's link: its code goes to the page's field");
+    show_window();
+    link_tell();
+}
+
 static void from_page(const string& text) {
     J m;
     if (!dn::parse(text, m) || !m.is_obj()) return;
@@ -226,7 +258,8 @@ static void from_page(const string& text) {
         string what = sh->is_str() ? sh->s : "";
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
-        else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); }
+        else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); link_tell(); }   // 137.4: a link that waits for a page
+        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") window_do(m.str("do"));
         else if (what == "size") {                // the first run's small window, or the main one (section 29), centred
@@ -406,6 +439,17 @@ static void look_changed() {                      // followed live: the ground f
     show_window();
     return NO;
 }
+// 137.4: an address LaunchServices hands this program, running or just started (the window is made before the run
+// loop, so it is there). Four at once at most; each read as text, 64 bytes at most (LK-I6)
+- (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls {
+    (void)app;
+    NSUInteger n = 0;
+    for (NSURL* u in urls) {
+        if (n++ >= 4) { log_line("REFUSED", "more than four addresses handed over at once: the rest dropped"); break; }
+        NSString* s = u.absoluteString;
+        link_from_outside(s.length <= dnlink::MAX_BYTES ? str_of(s) : string(dnlink::MAX_BYTES + 1, 'x'));
+    }
+}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return NO; }
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication*)app { (void)app; return YES; }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app {
@@ -449,49 +493,70 @@ static void look_changed() {                      // followed live: the ground f
 
 // ---------------------------------------------------------------- macOS's own menu bar (77)
 
-static NSMenuItem* menu_item(NSString* title, SEL action, NSString* key, NSEventModifierFlags mods) {
-    NSMenuItem* i = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key ? key : @""];
+// Both languages (137.8, round P139). Until now the items were English alone, though the program's language has been kept
+// for macOS since P92. The system's own items say what a Mac's own programs say in Arabic; Quit says the tray's and
+// Linux's menu's words (136.6 point 3: one name for one thing). Each item keeps its English title as its represented
+// object, so the test hook finds an item by either. The menus are built again when the page's language changes
+// (menus_follow, from regions.inc's keep_language), as Linux's menu reads the language at each opening.
+static bool g_menus_ar = false, g_menus_made = false;
+static NSMenuItem* menu_item(NSString* en, NSString* ar, SEL action, NSString* key, NSEventModifierFlags mods) {
+    NSMenuItem* i = [[NSMenuItem alloc] initWithTitle:(g_menus_ar ? ar : en) action:action keyEquivalent:key ? key : @""];
     if (key.length) i.keyEquivalentModifierMask = mods;
+    i.representedObject = en;
     return i;
 }
-static void make_menus() {
+static void make_menus(bool ar) {
+    g_menus_ar = ar; g_menus_made = true;
     const NSEventModifierFlags CMD = NSEventModifierFlagCommand;
     NSMenu* bar = [[NSMenu alloc] init];
     // the app menu (its title is the program's name, set by the system)
     NSMenuItem* appTop = [[NSMenuItem alloc] init];
     NSMenu* app = [[NSMenu alloc] initWithTitle:@"DeepNile"];
-    [app addItem:menu_item(@"About DeepNile", @selector(orderFrontStandardAboutPanel:), nil, 0)];
+    [app addItem:menu_item(@"About DeepNile", @"حول DeepNile", @selector(orderFrontStandardAboutPanel:), nil, 0)];
     [app addItem:[NSMenuItem separatorItem]];
-    [app addItem:menu_item(@"Hide DeepNile", @selector(hide:), @"h", CMD)];
-    [app addItem:menu_item(@"Hide Others", @selector(hideOtherApplications:), @"h", CMD | NSEventModifierFlagOption)];
-    [app addItem:menu_item(@"Show All", @selector(unhideAllApplications:), nil, 0)];
+    [app addItem:menu_item(@"Hide DeepNile", @"إخفاء DeepNile", @selector(hide:), @"h", CMD)];
+    [app addItem:menu_item(@"Hide Others", @"إخفاء الآخرين", @selector(hideOtherApplications:), @"h", CMD | NSEventModifierFlagOption)];
+    [app addItem:menu_item(@"Show All", @"إظهار الكل", @selector(unhideAllApplications:), nil, 0)];
     [app addItem:[NSMenuItem separatorItem]];
-    [app addItem:menu_item(@"Quit DeepNile", @selector(terminate:), @"q", CMD)];
+    [app addItem:menu_item(@"Quit DeepNile", @"اخرج من DeepNile", @selector(terminate:), @"q", CMD)];
     appTop.submenu = app;
     [bar addItem:appTop];
     // Edit: the web view's own actions (without them ⌘C and ⌘V do nothing in a WKWebView)
     NSMenuItem* editTop = [[NSMenuItem alloc] init];
-    NSMenu* edit = [[NSMenu alloc] initWithTitle:@"Edit"];
-    [edit addItem:menu_item(@"Undo", NSSelectorFromString(@"undo:"), @"z", CMD)];
-    [edit addItem:menu_item(@"Redo", NSSelectorFromString(@"redo:"), @"z", CMD | NSEventModifierFlagShift)];
+    NSMenu* edit = [[NSMenu alloc] initWithTitle:ar ? @"تحرير" : @"Edit"];
+    [edit addItem:menu_item(@"Undo", @"تراجع", NSSelectorFromString(@"undo:"), @"z", CMD)];
+    [edit addItem:menu_item(@"Redo", @"إعادة", NSSelectorFromString(@"redo:"), @"z", CMD | NSEventModifierFlagShift)];
     [edit addItem:[NSMenuItem separatorItem]];
-    [edit addItem:menu_item(@"Cut", NSSelectorFromString(@"cut:"), @"x", CMD)];
-    [edit addItem:menu_item(@"Copy", NSSelectorFromString(@"copy:"), @"c", CMD)];
-    [edit addItem:menu_item(@"Paste", NSSelectorFromString(@"paste:"), @"v", CMD)];
-    [edit addItem:menu_item(@"Select All", NSSelectorFromString(@"selectAll:"), @"a", CMD)];
+    [edit addItem:menu_item(@"Cut", @"قص", NSSelectorFromString(@"cut:"), @"x", CMD)];
+    [edit addItem:menu_item(@"Copy", @"نسخ", NSSelectorFromString(@"copy:"), @"c", CMD)];
+    [edit addItem:menu_item(@"Paste", @"لصق", NSSelectorFromString(@"paste:"), @"v", CMD)];
+    [edit addItem:menu_item(@"Select All", @"تحديد الكل", NSSelectorFromString(@"selectAll:"), @"a", CMD)];
     editTop.submenu = edit;
+    editTop.representedObject = @"Edit";
     [bar addItem:editTop];
     // Window: the system lists the window here and adds its own items
     NSMenuItem* winTop = [[NSMenuItem alloc] init];
-    NSMenu* win = [[NSMenu alloc] initWithTitle:@"Window"];
-    [win addItem:menu_item(@"Minimize", @selector(performMiniaturize:), @"m", CMD)];
-    [win addItem:menu_item(@"Zoom", @selector(performZoom:), nil, 0)];
+    NSMenu* win = [[NSMenu alloc] initWithTitle:ar ? @"نافذة" : @"Window"];
+    [win addItem:menu_item(@"Minimize", @"تصغير", @selector(performMiniaturize:), @"m", CMD)];
+    [win addItem:menu_item(@"Zoom", @"تكبير/تصغير", @selector(performZoom:), nil, 0)];
     [win addItem:[NSMenuItem separatorItem]];
-    [win addItem:menu_item(@"Bring All to Front", @selector(arrangeInFront:), nil, 0)];
+    [win addItem:menu_item(@"Bring All to Front", @"إحضار الكل إلى الأمام", @selector(arrangeInFront:), nil, 0)];
     winTop.submenu = win;
+    winTop.representedObject = @"Window";
     [bar addItem:winTop];
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = win;
+}
+// the page said its language (regions.inc): the menus follow it while the program runs
+static void menus_follow(bool ar) {
+    if (!g_menus_made || ar == g_menus_ar) return;
+    make_menus(ar);
+    log_line("PHASE", string("the menus are in ") + (ar ? "Arabic" : "English") + " now: the page's language changed");
+}
+// the language macOS gives this program at its start: its own kept one (P92), else the Mac's
+static bool start_lang_ar() {
+    NSString* l = NSLocale.preferredLanguages.firstObject;
+    return [l isKindOfClass:[NSString class]] && ([l isEqualToString:@"ar"] || [l hasPrefix:@"ar-"] || [l hasPrefix:@"ar_"]);
 }
 
 // ---------------------------------------------------------------- the start
@@ -604,7 +669,7 @@ int main(int argc, char** argv) {
         [NSApp setActivationPolicy:(g_background || g_test) ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
         g_app = [[DNApp alloc] init];
         NSApp.delegate = g_app;
-        make_menus();
+        make_menus(start_lang_ar());
         if (!g_test_scheme.empty()) NSApp.appearance = [NSAppearance appearanceNamed:g_test_scheme == "dark" ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         g_sys_dark = appearance_dark(NSApp.effectiveAppearance);
         log_line("PHASE", string("the system's appearance: ") + (g_sys_dark ? "dark" : "light") + (g_test_scheme.empty() ? " (the system's)" : " (--test-scheme)"));

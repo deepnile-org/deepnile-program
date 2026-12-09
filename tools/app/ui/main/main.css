@@ -180,6 +180,8 @@ body { display: flex; flex-direction: column; overflow: hidden; background: var(
 .fr-card .pr-field { width: 100%; }
 .fr-card .pr-field .dn-field:not(.dn-code-in) { max-width: 340px; }
 .fr-none { padding-block-start: 0; }
+.fr-link { font-size: var(--fs-label); color: var(--text-2); user-select: all; overflow-wrap: anywhere; outline: none; }   /* 137.3: the invite's link, picked as one piece */
+.fr-linksay { margin: 0; }
 .mo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mo-head b { font-size: 17px; font-weight: 700; }
 .mo-head dn-icon { color: var(--text-2); }

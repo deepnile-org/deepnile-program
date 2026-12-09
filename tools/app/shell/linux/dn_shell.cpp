@@ -11,6 +11,8 @@
 //   dn-shell --sandbox-check   WebKit's sandbox can start here: exit 0, or 5 (section 105); test switches (with --test
 //   only): --test-sandbox apparmor|off, --test-sandbox-answer get|close, --test-sandbox-user apparmor|off
 //   --test-links gtk|own (with --test only): a test opens its links for real, by GtkUriLauncher or by 121's way
+//   dn-shell --link ADDRESS   a friend's invite link handed over by the desktop (section 137): these two words and no
+//                             other; a test names the data folder by the environment (DN_TEST_LINK_DATA)
 //
 // Exit codes: 0 the window closed (or a first frame was brought forward); 3 no web view; 5 WebKit's sandbox cannot
 // start here (its message shown, 105.2); 1 anything else.
@@ -47,12 +49,13 @@
 #include <vector>
 
 #include "../../../engine/json.h"
+#include "../../../engine/link.h"          // the friend's invite link, its one reader (section 137)
 
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.2.20";
-static const char* ROUND = "P132";
+static const char* VERSION = "0.2.21";
+static const char* ROUND = "P139";
 static const char* SCHEME = "deepnile";
 static const string BASE = "deepnile://app/";
 
@@ -214,6 +217,18 @@ static void tray_tell();
 static void place_loaded();
 static unsigned long x11_id_of(GtkWindow* w);
 static void upd_now();                       // install.inc: "Restart to update" (91.3)
+// section 137 (round P139): a friend's invite link from outside. One link held, two minutes at most, until the page
+// answers link_taken; nine digits or the fact of a link that is not whole, never an address (LK-I4); in no log (LK-I5)
+struct LinkHeld { bool on = false, bad = false; string code; int64_t at = 0; };
+static LinkHeld g_link;
+static void link_wipe() { dnlink::wipe(g_link.code); g_link = LinkHeld(); }
+static void link_hold(bool bad, const string& code) {
+    link_wipe();
+    g_link.on = true; g_link.bad = bad; g_link.code = bad ? string() : code; g_link.at = mono_ms();
+}
+static void link_tell();                     // links.inc
+static bool frame_mode();                    // install.inc: this window is the program's own, not the installer's or the removal's
+static void link_take(bool bad, const string& code, const string& token);
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (section 4; 75)
 #include "single.inc"                     // one window a user and data folder (75; SH8)
@@ -399,7 +414,8 @@ static void from_page(const string& text) {
         string what = sh->is_str() ? sh->s : "";
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
-        else if (what == "hello_state") { tell_state(); tray_tell(); links_tell(); }   // section 83
+        else if (what == "hello_state") { tell_state(); tray_tell(); links_tell(); link_tell(); }   // section 83; 137.4: a link that waits for a page
+        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") {
             string d = m.str("do");
@@ -563,6 +579,12 @@ static string test_dir(int argc, char** argv, const char* name) {   // a test sw
 
 int main(int argc, char** argv) {
     g_t0 = mono_ms();
+    // 137.4 (LK-I7): a start that carries a link is exactly `dn-shell --link <address>` and takes no other word of its
+    // command line (Windows' rule, kept the same here). From here on such a start has no arguments at all; its
+    // address is read further down by the one reader.
+    bool link_start = false; string link_addr;
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--link") || !strncasecmp(argv[i], "deepnile:", 9)) link_start = true;
+    if (link_start) { if (argc == 3 && !strcmp(argv[1], "--link")) link_addr = argv[2]; argc = 1; }
     if (has_arg(argc, argv, "--version")) { printf("dn-shell %s (round %s, linux)\n", VERSION, ROUND); return 0; }
     if (has_arg(argc, argv, "--sandbox-check")) return sandbox_check_mode(argc, argv);   // 105.1: before anything else
     g_test = has_arg(argc, argv, "--test");
@@ -584,6 +606,10 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
 
     g_data = arg_after(argc, argv, "--data");
+    if (link_start) {   // a test's link start: the folder whose frame gets the link, by the environment alone (an address cannot set it)
+        const char* td = getenv("DN_TEST_LINK_DATA");
+        if (td && *td == '/') { g_data = td; g_test = true; }
+    }
     if (g_data.empty()) {                    // the engine's own folder: $XDG_DATA_HOME or ~/.local/share, then DeepNile
         const char* x = getenv("XDG_DATA_HOME"); const char* home = getenv("HOME");
         if (x && *x == '/') g_data = string(x) + "/DeepNile";
@@ -628,6 +654,14 @@ int main(int argc, char** argv) {
         late_writer_start();                                    // 116.4: a test switch, with --test only
     }
 
+    if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
+        string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
+        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(link_addr, code, &why);
+        if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
+        link_hold(kind == dnlink::FRIEND_BAD, code);
+        dnlink::wipe(code);
+    }
     if (g_mode == Mode::FRAME && sys_installed()) sys_frame_start(argv);   // 99.7: this user's own install wins; the entry
     {   // 105: WebKit's sandbox can start here, or no web view at all (SB-I1): before the lock and before GTK
         Sb sb = sandbox_check();
@@ -640,6 +674,7 @@ int main(int argc, char** argv) {
     if (one == 1) return single_second();
     if (one != 0) return 1;
     log_line("START", string("dn-shell ") + VERSION + " (round " + ROUND + ", linux)" + (g_test ? ", test switches on" : ""));
+    if (g_link.on) log_line("LINK", "a friend's link started DeepNile: it waits for the page");
     if (g_mode == Mode::FRAME) sweep_old_copies();      // 91.3: what a runner, a removal or a setup left before
     {   // problems-spec 2: a marker while the frame runs; found at a start, the last run did not end cleanly
         string mk = g_data + "/frame.running";

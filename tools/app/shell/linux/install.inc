@@ -19,6 +19,7 @@ extern char** environ;
 
 enum class Mode { FRAME, SETUP, REMOVE, UPDATE };
 static Mode g_mode = Mode::FRAME;
+static bool frame_mode() { return g_mode == Mode::FRAME; }   // 137.4: a friend's link is taken by the program's own window alone
 static string g_setup_src, g_setup_version, g_setup_file;
 static bool g_allow_older = false;               // the update runner's rollback (91.4 step 3)
 static uint64_t g_setup_size = 0;
@@ -52,6 +53,7 @@ static string config_home() { const char* x = getenv("XDG_CONFIG_HOME"); return 
 static string opt_dir() { return home_dir() + "/.local/opt"; }
 static string prog_dir() { return opt_dir() + "/deepnile"; }
 static string entry_path() { return data_home() + "/applications/" + APP_ID + ".desktop"; }
+static string link_entry_path() { return data_home() + "/applications/" + APP_ID + ".link.desktop"; }   // 137.4: the scheme's own entry
 static string icon_path(int n) { return data_home() + "/icons/hicolor/" + std::to_string(n) + "x" + std::to_string(n) + "/apps/" + APP_ID + ".png"; }
 static string autostart_path() { return config_home() + "/autostart/deepnile.desktop"; }   // the engine's entry (37 on Linux)
 static string default_data() { return data_home() + "/DeepNile"; }   // the engine's own (os_linux.inc's data_root)
@@ -212,6 +214,35 @@ static string entry_text(const string& dir) {
            "\nIcon=" + entry_str(icon_path(256)) + "\nStartupWMClass=" + APP_ID + "\nStartupNotify=true\nTerminal=false\nCategories=Network;\n"
            "X-DeepNile-Version=" + g_setup_version + "\n";
 }
+// 137.4: the entry that names DeepNile as the program of deepnile: addresses, hidden from the menus. The program's
+// own entry is not touched: its Exec line is how an installed frame knows itself (installed_here)
+static string link_entry_text(const string& dir) {
+    return "[Desktop Entry]\nType=Application\nVersion=1.5\nName=DeepNile\nExec=" + exec_arg(dir + "/dn-shell") + " --link %u\nIcon=" +
+           entry_str(icon_path(256)) + "\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/deepnile;\n";
+}
+// GLib finds a scheme's program through the folder's mimeinfo.cache, which update-desktop-database writes: run on the
+// user's own applications folder after the entry comes or goes, when the tool is there (no shell, 10 s at most, its
+// words dropped). Without the tool the desktop does not learn the scheme from this install (137.8, named).
+static void desktop_db_update() {
+    const char* tool = nullptr;
+    for (const char* t : {"/usr/bin/update-desktop-database", "/bin/update-desktop-database", "/usr/local/bin/update-desktop-database"}) if (access(t, X_OK) == 0) { tool = t; break; }
+    if (!tool) { log_line(inst_kind(), "no update-desktop-database here: the desktop is not told about deepnile: addresses"); return; }
+    string dir = data_home() + "/applications";
+    std::vector<string> a = {tool, "-q", dir};
+    std::vector<char*> av; for (auto& s : a) av.push_back(&s[0]); av.push_back(nullptr);
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    pid_t pid = 0;
+    bool started = posix_spawn(&pid, tool, &fa, nullptr, av.data(), environ) == 0;
+    posix_spawn_file_actions_destroy(&fa);
+    if (!started) { log_line(inst_kind(), "update-desktop-database could not be started"); return; }
+    int st = 0; bool ended = false;
+    for (int i = 0; i < 100 && !ended; i++) { if (waitpid(pid, &st, WNOHANG) == pid) ended = true; else usleep(100000); }
+    if (!ended) { kill(pid, SIGKILL); waitpid(pid, &st, 0); }
+    log_line(inst_kind(), ended && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? "the desktop's list of programs by address was written again" : "update-desktop-database did not finish well: the desktop may not know deepnile: addresses");
+}
 static string autostart_text(const string& dir, bool hidden) {
     return "[Desktop Entry]\nType=Application\nName=DeepNile\nExec=" + exec_arg(dir + "/dn-shell") + " --background\nIcon=" +
            APP_ID + "\nTerminal=false\nNoDisplay=true\n" + (hidden ? "Hidden=true\n" : "");
@@ -231,6 +262,8 @@ static bool write_entries(const string& dir, string& why) {
     }
     icons_touched();
     if (!make_dirs(data_home() + "/applications", 0755) || !write_file(entry_path(), entry_text(dir), 0644)) { why = "the desktop entry"; return false; }
+    if (write_file(link_entry_path(), link_entry_text(dir), 0644)) desktop_db_update();   // 137.4; its failure never fails the install: the code can be typed
+    else log_line(inst_kind(), "the entry for deepnile: addresses could not be written: an invite link will not open DeepNile");
     string old; bool hidden = read_small(autostart_path(), old) && ("\n" + old + "\n").find("\nHidden=true\n") != string::npos;   // the owner's switch kept
     if (!make_dirs(config_home() + "/autostart", 0755) || !write_file(autostart_path(), autostart_text(dir, hidden), 0644)) { why = "the start at sign-in"; return false; }
     return true;
@@ -425,6 +458,7 @@ static void remove_work(bool identity, bool conversations) {
     }
     bool ok = remove_tree(dir);
     unlink(entry_path().c_str());                        // the entries before the icons they name (NM-I5)
+    if (unlink(link_entry_path().c_str()) == 0) desktop_db_update();   // 137.4
     unlink(autostart_path().c_str());
     for (int n : ICON_SIZES) unlink(icon_path(n).c_str());
     icons_touched();                                     // the desktop forgets the icon too (90.3)
@@ -475,6 +509,7 @@ static void remove_user_copy() {
     if (!user_copy_here()) { log_line("REMOVE", "the copy for this user alone is already gone"); uc_answer(true, nullptr); return; }
     if (!running_from(dir).empty()) { log_line("REMOVE", "the copy for this user alone is running: not removed"); uc_answer(false, "busy"); return; }
     unlink(entry_path().c_str());                        // the system's own entry no longer hidden (on GNOME its search finds it after the next sign-in, 125)
+    if (unlink(link_entry_path().c_str()) == 0) desktop_db_update();   // 137.4: the system's own link entry serves from here on
     bool named = false;
     string a;
     if (read_small(autostart_path(), a) && ("\n" + a).find("\nExec=" + exec_arg(dir + "/dn-shell") + " --background\n") != string::npos) {

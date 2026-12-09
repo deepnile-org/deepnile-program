@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The place Friends (docs/program-spec.md 133.3 and 133.6; design spec 9b2): MW33-MW38, in the Windows frame through
+"""The place Friends (docs/program-spec.md 133.3 and 133.6; design spec 9b2): MW33-MW38, and the invite link's MW42-MW45
+(section 137: they need the engine and the frame of round P139, named by DN_ENGINE and DN_SHELL), in the Windows frame through
 its test port, on the real engine with test_profile's profile and fake_node.py's `dir friend` lines and friend's `pake`
 slot (MARKDIR/friends.json), as test_friends does. Every key, name and code is the suite's own.
 
@@ -259,7 +260,177 @@ def mw38():
         w.close()
 
 
-TESTS = {"MW33": mw33, "MW34": mw34, "MW35": mw35, "MW36": mw36, "MW37": mw37, "MW38": mw38}
+# ---------------------------------------------------------------- program-spec 137: the friend's invite link (MW42-MW45)
+LINK = "deepnile://friend/"
+CLIP = ("window.__copied = null; try { navigator.clipboard.writeText = function (s) { window.__copied = s; return Promise.resolve(); }; } catch (x) { "
+        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: function (s) { window.__copied = s; return Promise.resolve(); } } }); }")
+HAVE = """() => { const c = document.getElementById('fr-card'), s = document.getElementById('fr-linksay'), g = document.getElementById('fr-linkgot');
+  const v = f => { const e = c.querySelector('[data-f=' + f + ']'); return e ? e.value : null; }, go = c.querySelector('[data-f=go]');
+  return { code: v('icode'), name: v('iname'), go: go ? go.disabled : null, got: g ? g.textContent.trim() : null, say: s && !s.hidden ? s.textContent.trim() : null,
+           menu: !!c.querySelector('[data-c=new]'), hidden: c.hidden }; }"""
+
+
+def frame_says(w, m):
+    """a message as the frame's own (137.4): given to the page's bridge the way WebView2 gives one"""
+    import json
+    w.p.evaluate(f"window.chrome.webview.dispatchEvent(new MessageEvent('message', {{ data: {json.dumps(m)} }}))")
+
+
+def link_in(w, code=None, bad=False):
+    frame_says(w, {"shell": "link", "kind": "friend", "bad": True} if bad else {"shell": "link", "kind": "friend", "code": code})
+
+
+def entered(w):
+    return [x for x in taken(w.e, "frpake") if x.startswith("pake enter ")]
+
+
+def mw42():
+    """the invite's link under its code, and its own Copy"""
+    show = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]}
+    w = home_win([], pake={"show": show})
+    try:
+        p = w.p
+        place(w)
+        p.evaluate(CLIP)
+        click(w, "#fr-card [data-c=new]")
+        typed(w, "#fr-card [data-f=iname]", C_NAME)
+        click(w, "#fr-card [data-f=go]")
+        code = waitj(p, f"(document.querySelector('#fr-card .dn-code') || {{}}).textContent === {GROUPED!r}", 6000)
+        link = w.q("#fr-link")
+        way = w.q("#fr-link", "dir")
+        hint = w.q("#fr-linkh")
+        under = p.evaluate("(() => { const a = document.querySelector('#fr-card .dn-code'), b = document.getElementById('fr-link'); return !!a && !!b && "
+                           "!!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()")
+        btn = w.q("#fr-card [data-c=copylink] span")
+        click(w, "#fr-card [data-c=copylink]")
+        copied = waitj(p, f"window.__copied === {LINK + CODE!r} && document.querySelector('#fr-card [data-c=copylink] span').textContent === {w.w('fr.inv.copied')!r}", 4000)
+        other = w.q("#fr-card [data-c=copy] span")
+        click(w, "#fr-card [data-c=copy]")
+        digits = waitj(p, f"window.__copied === {CODE!r} && document.querySelector('#fr-card [data-c=copy] span').textContent === {w.w('fr.inv.copied')!r}", 4000)
+        back = w.q("#fr-card [data-c=copylink] span")
+        click(w, "#fr-card [data-c=cancel]")
+        gone = waitj(p, "!document.getElementById('fr-link')", 6000)
+        ok = (w.node_ok and code and link == LINK + CODE and way == "ltr" and hint == w.w("fr.inv.linkh") and under and btn == w.w("fr.inv.copylink") and copied
+              and other != w.w("fr.inv.copied") and digits and back == w.w("fr.inv.copylink") and gone)
+        report("MW42", ok, f"the link under the code {under}: its text is the scheme and the nine digits {link == LINK + CODE}, left to right {way == 'ltr'}, \"{hint}\"; \"{btn}\" put the link on the "
+               f"clipboard and says \"{w.w('fr.inv.copied')}\" {bool(copied)}, the code's own button then still \"{other}\"; the code's Copy gives the nine digits {bool(digits)} and the link's "
+               f"button is \"{back}\" again; Cancel takes the link away {bool(gone)} (137.3)")
+    finally:
+        w.close()
+
+
+def mw43():
+    """a received link: the code in the field, the focus on the name, nothing accepted"""
+    good = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.8, {"state": "done", "friend": FA, "_lines": [fr(FA, made=1765300000, ndev=1, up_=1, seen=0)]}]]}
+    w = home_win([], pake={"enter": good})
+    try:
+        p = w.p
+        w.settings()                                    # another place than Friends
+        link_in(w, CODE)
+        there = waitj(p, "!document.getElementById('place-friends').hidden && !!document.querySelector('#fr-card [data-f=icode]')", 8000)
+        waitj(p, f"(document.querySelector('#fr-card [data-f=icode]') || {{}}).value === {GROUPED!r}", 6000)
+        h = p.evaluate(HAVE)
+        f1 = w.focus()
+        wait_for(lambda: False, 1.0)
+        quiet = entered(w) == []
+        still = p.evaluate(HAVE)
+        typed(w, "#fr-card [data-f=iname]", A_NAME)
+        on = not p.evaluate("document.querySelector('#fr-card [data-f=go]').disabled")
+        click(w, "#fr-card [data-f=go]")
+        done = waitj(p, "!!document.querySelector('#fr-card .m-okline')", 8000)
+        line = (entered(w) or [""])[-1].split(" ")
+        row = waitj(p, f"[...document.querySelectorAll('#fr-list .dv-row')].some(r => r.getAttribute('data-id') === {FA[:16]!r} && r.querySelector('.dv-who b').textContent === {A_NAME!r})", 10000)
+        ok = (w.node_ok and there and h["code"] == GROUPED and h["name"] == "" and h["go"] is True and h["got"] == w.w("fr.link.got") and h["say"] is None and f1 == "iname" and quiet
+              and still["code"] == GROUPED and on and done and line[:3] == ["pake", "enter", CODE] and line[-2:] == ["friend", "sign"] and row)
+        report("MW43", ok, f"a link received in another place opens Friends {bool(there)} with the nine digits grouped in the field {h['code'] == GROUPED}, the name empty, the focus on it {f1}, "
+               f"\"{h['got']}\", Accept off {h['go']}; a second later the node was asked nothing {quiet} (LK-I1); a name typed turns Accept on {on}, and pressing it sends the node "
+               f"{line[:2]} with the digits {line[2:3] == [CODE]}, ending {line[-2:]}; the friend's row {bool(row)} (137.3)")
+    finally:
+        w.close()
+
+
+def mw44():
+    """a received link's refusals, each with its words and nothing kept"""
+    show = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]}
+    w = home_win([], pake={"show": show})
+    j = None
+    try:
+        p = w.p
+        place(w)
+        link_in(w, bad=True)
+        waitj(p, "!!document.getElementById('fr-linksay') && !document.getElementById('fr-linksay').hidden", 6000)
+        a = p.evaluate(HAVE)
+        # the fields emptied by leaving the place: a link taken, then another place and back
+        link_in(w, "135792468")
+        waitj(p, "(document.querySelector('#fr-card [data-f=icode]') || {}).value === '135 792 468'", 6000)
+        typed(w, "#fr-card [data-f=iname]", "A name half typed")
+        w.settings()
+        place(w)
+        left = p.evaluate(HAVE)
+        # a code of this computer's own is showing: the link is not taken and the card stays as it is
+        click(w, "#fr-card [data-c=new]")
+        typed(w, "#fr-card [data-f=iname]", C_NAME)
+        click(w, "#fr-card [data-f=go]")
+        waitj(p, f"(document.querySelector('#fr-card .dn-code') || {{}}).textContent === {GROUPED!r}", 6000)
+        link_in(w, "135792468")
+        waitj(p, "!!document.getElementById('fr-linksay') && !document.getElementById('fr-linksay').hidden", 6000)
+        b = p.evaluate(HAVE)
+        open_still = w.q("#fr-card .dn-code") == GROUPED and b["code"] is None
+        quiet = entered(w) == []
+        j = joined_win(TWO)
+        place(j, 2)
+        link_in(j, "135792468")
+        waitj(j.p, "!!document.getElementById('fr-linksay') && !document.getElementById('fr-linksay').hidden", 6000)
+        c = j.p.evaluate(HAVE)
+        jquiet = taken(j.e, "frpake") == []
+        text = p.evaluate("document.body.innerText") + j.p.evaluate("document.body.innerText")
+        ok = (w.node_ok and j.node_ok and a["say"] == w.w("fr.link.bad") and a["menu"] and a["code"] is None and left["menu"] and left["code"] is None and left["say"] is None
+              and b["say"] == w.w("fr.f.busy") and open_still and quiet and c["say"] == j.w("fr.link.nothome") and c["hidden"] and jquiet and "135792468" not in text and "135 792 468" not in text)
+        report("MW44", ok, f"a link that is not whole: \"{a['say']}\", the two buttons still there {a['menu']}, no field {a['code'] is None}; a link taken, then another place and back: the "
+               f"fields gone {left['menu'] and left['code'] is None} and no words left {left['say'] is None}; with a code of this computer's own open: \"{b['say']}\", the open card untouched "
+               f"{open_still}, the node asked nothing {quiet}; on a joined computer: \"{c['say']}\", the card hidden {c['hidden']}, the node asked nothing {jquiet}; the refused link's digits "
+               f"nowhere on either page {'135792468' not in text and '135 792 468' not in text} (137.3, 137.5)")
+    finally:
+        if j:
+            j.close()
+        w.close()
+
+
+def mw45():
+    """the bridge: what the frame's message may hold, and its answer"""
+    w = home_win([])
+    try:
+        p = w.p
+        place(w)
+        p.evaluate("window.__lk = []; DNE.onLink(function (l) { window.__lk.push(l); }); window.__sent = []; (function () { var wv = window.chrome.webview, real = wv.postMessage.bind(wv); "
+                   "try { wv.postMessage = function (m) { if (m && m.shell) window.__sent.push(m.shell); return real(m); }; window.__wrapped = wv.postMessage !== real; } catch (x) { window.__wrapped = false; } })()")
+        cases = [("eight digits", {"shell": "link", "kind": "friend", "code": "12345678"}), ("ten digits", {"shell": "link", "kind": "friend", "code": "1234567890"}),
+                 ("a letter", {"shell": "link", "kind": "friend", "code": "12345678x"}), ("a number, not a text", {"shell": "link", "kind": "friend", "code": 123456789}),
+                 ("an address", {"shell": "link", "kind": "friend", "code": LINK + CODE}), ("the mark of one not whole", {"shell": "link", "kind": "friend", "bad": True}),
+                 ("no code", {"shell": "link", "kind": "friend"})]
+        for _, m in cases:
+            frame_says(w, m)
+        frame_says(w, {"shell": "link", "kind": "settings", "code": CODE})
+        frame_says(w, {"shell": "link", "kind": "friend", "code": CODE, "name": "A name the frame never sends", "accept": True})
+        got = p.evaluate("window.__lk")
+        sent = p.evaluate("window.__sent")
+        wrapped = p.evaluate("window.__wrapped")
+        waitj(p, f"(document.querySelector('#fr-card [data-f=icode]') || {{}}).value === {GROUPED!r}", 6000)
+        h = p.evaluate(HAVE)
+        wait_for(lambda: False, 0.8)
+        quiet = entered(w) == []
+        n = len(cases) + 2
+        ok = (w.node_ok and len(got) == len(cases) + 1 and all(x == {"kind": "friend", "code": None} for x in got[:len(cases)]) and got[-1] == {"kind": "friend", "code": CODE}
+              and wrapped and sent.count("link_taken") == n and h["code"] == GROUPED and h["name"] == "" and h["go"] is True and quiet)
+        report("MW45", ok, f"the bridge hands the page {len(got)} links of {n} messages (one of another kind is given to no one): the {len(cases)} whose code is not nine digits as not whole "
+               f"{all(x == {'kind': 'friend', 'code': None} for x in got[:len(cases)])}, the whole one as its kind and its digits alone {got[-1:] == [{'kind': 'friend', 'code': CODE}]}; each message "
+               f"answered link_taken {sent.count('link_taken')} of {n} (the answer seen {wrapped}); a message that names a name and an acceptance fills the code alone: name "
+               f"\"{h['name']}\", Accept off {h['go']}, the node asked nothing {quiet} (137.4, LK-I1, LK-I4)")
+    finally:
+        w.close()
+
+
+TESTS = {"MW33": mw33, "MW34": mw34, "MW35": mw35, "MW36": mw36, "MW37": mw37, "MW38": mw38, "MW42": mw42, "MW43": mw43, "MW44": mw44, "MW45": mw45}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

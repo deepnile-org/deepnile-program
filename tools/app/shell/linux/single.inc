@@ -49,7 +49,11 @@ static string activation_token() {
 }
 static int single_second() {
     if (g_background) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
-    string line = "show";
+    // 137.4: a start that holds a friend's link hands the first frame its nine digits, or the fact of a link that is
+    // not whole: never the address (LK-I4)
+    bool linked = g_link.on;
+    string line = !linked ? string("show") : g_link.bad ? string("linkbad") : "link " + g_link.code;
+    link_wipe();
     string tok = activation_token();
     if (!tok.empty()) line += " " + tok;
     line += "\n";
@@ -71,12 +75,14 @@ static int single_second() {
                 got.append(b, (size_t)n);
             }
             close(fd);
-            if (got == "ok\n") { log_line("SECOND", "a second start brought the first window forward"); return 0; }
+            dnlink::wipe(line);
+            if (got == "ok\n") { log_line("SECOND", linked ? "a second start handed a friend's link to the first window" : "a second start brought the first window forward"); return 0; }
             break;
         }
         close(fd);
         usleep(100000);
     }
+    dnlink::wipe(line);
     log_line("SECOND", "the first frame did not answer: nothing shown");
     return 1;
 }
@@ -105,16 +111,32 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
     string line = c->buf.substr(0, k);
     string tok;
     bool ok = line == "show";
-    if (!ok && line.compare(0, 5, "show ") == 0) {
+    // 137.4: "link NNNNNNNNN [token]" and "linkbad [token]" beside "show [token]": the word, then the token's rule
+    int linked = 0;                              // 1 a friend's link, 2 one that is not whole
+    string code, rest;
+    if (line.compare(0, 5, "link ") == 0 && line.size() >= 14 && (line.size() == 14 || line[14] == ' ')) { code = line.substr(5, 9); linked = dnlink::nine_digits(code) ? 1 : 0; rest = line.size() > 15 ? line.substr(15) : string(); if (line.size() == 15) linked = 0; }
+    else if (line == "linkbad") linked = 2;
+    else if (line.compare(0, 8, "linkbad ") == 0 && line.size() > 8) { linked = 2; rest = line.substr(8); }
+    if (linked) {
+        ok = rest.size() <= 256;
+        for (char ch : rest) if (ch < 0x21 || ch > 0x7e) ok = false;
+        tok = ok ? rest : string();
+    }
+    if (!ok && !linked && line.compare(0, 5, "show ") == 0) {
         tok = line.substr(5);
         ok = !tok.empty() && tok.size() <= 256;
         for (char ch : tok) if (ch < 0x21 || ch > 0x7e) ok = false;
     }
-    if (ok) {
+    if (ok && linked) {
+        link_take(linked == 2, code, tok);
+        ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
+        (void)put;
+    } else if (ok) {
         show_window(tok);
         ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
         (void)put;
     } else log_line("REFUSED", "a second start's request the frame does not know");
+    dnlink::wipe(code); dnlink::wipe(line); dnlink::wipe(c->buf);
     c->io = 0; one_end(c);
     return G_SOURCE_REMOVE;
 }

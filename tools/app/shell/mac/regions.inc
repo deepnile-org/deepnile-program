@@ -61,6 +61,7 @@ static string g_dir_logged;
 static void keep_language(NSString* lang) {
     NSString* want = [lang isKindOfClass:[NSString class]] && ([lang caseInsensitiveCompare:@"ar"] == NSOrderedSame ||
                      [[lang lowercaseString] hasPrefix:@"ar-"]) ? @"ar" : @"en";
+    menus_follow([want isEqualToString:@"ar"]);   // 137.8: the menu bar follows the page's language at once
     NSString* bid = NSBundle.mainBundle.bundleIdentifier;
     if (!bid.length) return;
     NSUserDefaults* d = [NSUserDefaults standardUserDefaults];

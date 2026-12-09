@@ -5,6 +5,7 @@ body { display: flex; flex-direction: column; background: var(--ground); overflo
 .r-bar dn-chain { flex: none; margin-inline-end: var(--sp-3); app-region: no-drag; -webkit-app-region: no-drag; }
 .r-main { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3) clamp(24px, 6vw, 56px) var(--sp-5); }
 .r-step { display: grid; gap: var(--sp-3); align-content: start; max-width: 660px; }
+.r-linknote { max-width: 660px; margin-block-end: var(--sp-3); }   /* 137.3 */
 .r-step .dn-h2 { font-size: 30px; }
 .r-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .r-top .dn-h2 { flex: 1 1 280px; }

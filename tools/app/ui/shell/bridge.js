@@ -26,6 +26,7 @@
   var next = 1, waits = {}, subs = {}, enginefns = [], state = "down", copywaits = [], wipefns = [], sheetwaits = [];
   var syslinks = [];   /* section 83: the system's own pages this frame can open (Windows: its Settings); none until it says */
   var sysos = "";      /* section 130: the frame's system ("windows", "linux", "macos"); "" until a frame says it */
+  var linkfns = [], linkheld = null;   /* section 137: a friend's link the frame was handed; kept until this page's handler asks, in memory alone */
   function call(op, a) {
     return new Promise(function (resolve) {
       if (!wv) { resolve({ ok: false, err: { code: "not_ready", key: "err.f01" } }); return; }
@@ -62,6 +63,13 @@
     if (m.shell === "sheet") { var sw = sheetwaits.shift(); if (sw) sw(m); return; }   /* section 32 */
     if (m.shell === "links") { syslinks = Array.isArray(m.system) ? m.system.filter(function (x) { return typeof x === "string"; }) : []; return; }   /* section 83 */
     if (m.shell === "platform") { if (["windows", "linux", "macos"].indexOf(m.os) >= 0) sysos = m.os; return; }   /* section 130 (frame.js keeps its own handler) */
+    if (m.shell === "link") {                    /* section 137.4: nine digits or the fact of a link that is not whole, never an address (LK-I4); answered, so the frame forgets it */
+      wv.postMessage({ shell: "link_taken" });
+      if (m.kind !== "friend") return;
+      var l = { kind: "friend", code: typeof m.code === "string" && /^[0-9]{9}$/.test(m.code) ? m.code : null };
+      if (linkfns.length) linkfns.forEach(function (f) { f(l); }); else linkheld = l;
+      return;
+    }
     if (m.ev) { var f = subs[m.sub]; if (f) f(m.ev, m.d); return; }
     if (m.re !== undefined && waits[m.re]) { var w = waits[m.re]; delete waits[m.re]; w(m); }
   });
@@ -92,6 +100,8 @@
     /* section 130: the system the frame said, or "" (never guessed from the page) */
     os: function () { return sysos; },
     onWiped: function (f) { wipefns.push(f); },
+    /* section 137: f({kind: "friend", code: "NNNNNNNNN" | null}) at each friend's link the frame was handed; one that came before f is given at once */
+    onLink: function (f) { linkfns.push(f); if (linkheld) { var l = linkheld; linkheld = null; f(l); } },
     /* the recovery sheet (section 32): "sheet_print", "sheet_pdf", "sheet_pdf_anyway", "sheet_show"; the frame answers once */
     sheet: function (what, extra) {
       return new Promise(function (resolve) {

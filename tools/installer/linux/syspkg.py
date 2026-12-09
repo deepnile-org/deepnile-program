@@ -29,6 +29,10 @@ DESCRIPTION = ("DeepNile runs AI models on your own computer and, when you allow
                "network of computers like it. Your conversations stay on your device.")
 ENTRY = ("[Desktop Entry]\nType=Application\nVersion=1.5\nName=DeepNile\nExec=/opt/deepnile/dn-shell\nIcon=%s\n"
          "StartupWMClass=%s\nStartupNotify=true\nTerminal=false\nCategories=Network;\n") % (APP_ID, APP_ID)   # 90.3's, no version line
+# program-spec 137.4: the entry that names DeepNile as the program of deepnile: addresses (a friend's invite link), hidden
+# from the menus; the distribution's own triggers write the folder's list of programs by address
+LINK_ENTRY = ("[Desktop Entry]\nType=Application\nVersion=1.5\nName=DeepNile\nExec=/opt/deepnile/dn-shell --link %%u\nIcon=%s\n"
+              "Terminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/deepnile;\n") % APP_ID
 SOURCES = "Types: deb\nURIs: https://deepnile.net/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By:\n"
 
 
@@ -128,6 +132,7 @@ def payload(root, prog, files, kind, key_asc):
     with open(os.path.join(HERE, "pkgcheck.sh"), "rb") as f:
         put(os.path.join(opt, "pkgcheck.sh"), f.read(), 0o755)
     put(os.path.join(root, "usr", "share", "applications", APP_ID + ".desktop"), ENTRY, 0o644)
+    put(os.path.join(root, "usr", "share", "applications", APP_ID + ".link.desktop"), LINK_ENTRY, 0o644)   # 137.4
     for n in ICONS:
         with open(os.path.join(prog, "icons", "deepnile-%d.png" % n), "rb") as f:
             put(os.path.join(root, "usr", "share", "icons", "hicolor", "%dx%d" % (n, n), "apps", APP_ID + ".png"), f.read(), 0o644)
@@ -298,6 +303,7 @@ rm -f %(mark)s
 %%defattr(-,root,root,-)
 /opt/deepnile
 /usr/share/applications/%(app)s.desktop
+/usr/share/applications/%(app)s.link.desktop
 %(icons)s
 %%config(noreplace) /etc/yum.repos.d/deepnile.repo
 /etc/pki/rpm-gpg/RPM-GPG-KEY-deepnile

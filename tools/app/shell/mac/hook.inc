@@ -151,6 +151,7 @@ static J menus_json() {
             if (f & NSEventModifierFlagControl) mods.push("ctrl");
             i.set("mods", mods);
             i.set("action", it.action ? str_of(NSStringFromSelector(it.action)) : string());
+            i.set("en", [it.representedObject isKindOfClass:[NSString class]] ? str_of((NSString*)it.representedObject) : string());   // 137.8
             items.push(i);
         }
         menu.set("items", items);
@@ -161,7 +162,7 @@ static J menus_json() {
 static int menu_send(const string& title) {      // 1 sent, 0 refused by every responder, -1 no such item
     for (NSMenuItem* top in NSApp.mainMenu.itemArray)
         for (NSMenuItem* it in top.submenu.itemArray)
-            if (!it.separatorItem && str_of(it.title) == title) return it.action && [NSApp sendAction:it.action to:it.target from:it] ? 1 : 0;
+            if (!it.separatorItem && (str_of(it.title) == title || ([it.representedObject isKindOfClass:[NSString class]] && str_of((NSString*)it.representedObject) == title))) return it.action && [NSApp sendAction:it.action to:it.target from:it] ? 1 : 0;
     return -1;
 }
 
@@ -234,6 +235,10 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
         hook_send(c, reply_ok(rid, "{\"asked\":true}"));
     }
     else if (what == "menus") hook_send(c, reply_ok(rid, dn::dump(menus_json())));
+    else if (what == "link") {                    // 137.4: an address given as LaunchServices gives one
+        link_from_outside(m.str("address"));
+        hook_send(c, reply_ok(rid, "{\"given\":true}"));
+    }
     else if (what == "menu") {
         int s = menu_send(m.str("item"));
         J r = J::obj(); r.set("found", s >= 0); r.set("sent", s == 1);

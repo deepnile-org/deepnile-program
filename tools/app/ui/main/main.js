@@ -4,7 +4,7 @@
   "use strict";
   var W = window.DN_WORDS, root = document.documentElement;
   var lang = "en", theme = "system";
-  var st = { engine: "down", agreed: false, offer: null, unavailable: [], why: null, now: null, place: "talk", tab: "give", built: false };   /* section 53: the conversation first */
+  var st = { engine: "down", agreed: false, offer: null, unavailable: [], why: null, now: null, place: "talk", tab: "give", built: false, known: false };   /* known: state.get answered in this run of the engine (137.3: a link waits for it) */   /* section 53: the conversation first */
   /* the limits' steps: the prototype's (LIM in window-v4): 0 first, then "at most" */
   var LIM = {
     card_mb: { label: "gv.l1", zero: "gv.free", steps: [[4096, "4 GB"], [6144, "6 GB"]] },
@@ -137,10 +137,12 @@
     DNE.call("prefs.get").then(function (m) { if (m.ok) { lang = m.r.language; theme = m.r.theme; applyLook(); } });
     DNE.call("state.get").then(function (m) {
       if (!m.ok) return;
-      if (m.r.first_run && !m.r.first_run.done) { location.href = "../firstrun/index.html"; return; }   // section 29
+      if (m.r.first_run && !m.r.first_run.done) { location.href = "../firstrun/index.html" + (window.DNFriends && DNFriends.linkHeld() ? "#link" : ""); return; }   // section 29; 137.3: only the fact that a link came goes on to the setup, never its code
       st.agreed = m.r.first_run && m.r.first_run.step !== "legal"; if (st.agreed) loadShare();
+      st.known = true;
       if (m.r.recovery) recTake(m.r.recovery.change);
       render();
+      if (window.DNFriends && !$("place-friends").hidden) DNFriends.render();   /* 137.3: a link that waited for this answer */
     });
     DNE.watch("state.watch", function (ev, d) {
       if (d.update && window.DNSettings) DNSettings.update(d.update);   /* 42.4c: the updates card follows the engine */
@@ -358,6 +360,15 @@
     var m = e.data;
     if (m && m.shell === "go" && m.place) { st.place = m.place; render(); $("main").scrollTop = 0; }
   });
+  /* section 137: a friend's link the frame was handed: Friends opens and its card takes the code (LK-I1: nothing is accepted) */
+  document.addEventListener("DOMContentLoaded", function () {   /* once friends.js is in: a link that came while the page loaded is given then */
+    DNE.onLink(function (l) {
+      if (!window.DNFriends) return;
+      if (window.DNCommand) DNCommand.close();
+      st.place = "friends"; closeMenus(); render(); $("main").scrollTop = 0;
+      DNFriends.link(l);
+    });
+  });
   $("lang").addEventListener("change", function (e) { lang = e.detail.value; applyLook(); DNE.call("prefs.set", { language: lang }); });
   $("theme").addEventListener("change", function (e) { theme = e.detail.value; applyLook(); DNE.call("prefs.set", { theme: theme }); });
 
@@ -366,7 +377,7 @@
     up: function () { return st.engine === "up"; },
     state: function () {
       var paused = !!(st.why && st.why.reason === "OWNER");
-      return { agreed: st.agreed, paused: paused, sharing: !!(st.offer && st.offer.on) && !paused, place: st.place, tab: st.tab, lang: lang, theme: theme };
+      return { agreed: st.agreed, known: st.known, paused: paused, sharing: !!(st.offer && st.offer.on) && !paused, place: st.place, tab: st.tab, lang: lang, theme: theme };
     },
     go: function (place, tab) { st.place = place; if (tab) st.tab = tab; closeMenus(); render(); $("main").scrollTop = 0; },
     pause: function (s) { return DNE.call("share.pause", { for_s: s }).then(function () { return DNE.call("offer.why"); }).then(function (m) { if (m.ok) st.why = m.r; render(); }); },
@@ -384,7 +395,7 @@
   render();
   DNE.onEngine(function (s) {
     st.engine = s;
-    if (s === "up") load(); else { st.now = null; st.why = null; }
+    if (s === "up") load(); else { st.now = null; st.why = null; st.known = false; }
     render();
     if (window.DNHelp) DNHelp.engine();   /* Help open: checked again when the engine comes or goes */
     if (window.DNModels) DNModels.engine(s);

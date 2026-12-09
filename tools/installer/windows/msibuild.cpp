@@ -1,7 +1,7 @@
 // msibuild: DeepNile's MSI, made with Windows' own msi.dll and cabinet.dll (docs/program-spec.md 36). No WiX: no
 // download, no maintenance fee. A per-user package: nothing needs an administrator (IN-I1).
 //   msibuild --stage DIR --out FILE.msi --name NAME --version X.Y.Z --upgrade {GUID} --icon FILE.ico
-//            [--manufacturer NAME] [--programs-dir NAME] [--run-name NAME] [--arp-key NAME]
+//            [--manufacturer NAME] [--programs-dir NAME] [--run-name NAME] [--arp-key NAME] [--url-scheme NAME]
 // DIR holds the program as installed (dn-shell.exe, dn-engine.exe, ui\...). Every directory is one component whose
 // key path is a value under HKCU (Windows Installer's rule for a per-user profile, ICE38), with a RemoveFile row
 // for its folder (ICE64); the start at sign-in and our own entry in Windows' list are rows of the Registry table, so
@@ -234,6 +234,11 @@ int wmain(int argc, wchar_t** argv) {
     wstring version = arg(argc, argv, L"--version"), upgrade = arg(argc, argv, L"--upgrade"), icon = arg(argc, argv, L"--icon");
     wstring maker = arg(argc, argv, L"--manufacturer", L"DeepNile"), progdir = arg(argc, argv, L"--programs-dir", name);
     wstring runname = arg(argc, argv, L"--run-name", name), arpkey = arg(argc, argv, L"--arp-key", name);
+    // program-spec 137.4: the scheme of a friend's invite link, registered for this user alone. The suite's own product
+    // is given a scheme of its own, so a test install never takes the real one of the computer it runs on.
+    wstring scheme = arg(argc, argv, L"--url-scheme", L"deepnile");
+    for (wchar_t ch : scheme) if (!((ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-')) scheme.clear();
+    if (scheme.empty()) { fwprintf(stderr, L"msibuild: --url-scheme takes small letters, digits and '-' only\n"); return 2; }
     // the suite's product: its shortcuts go in folders of its own install, never the user's Start menu or desktop
     bool test_shortcuts = false;
     for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--test-shortcuts")) test_shortcuts = true;
@@ -333,6 +338,7 @@ int wmain(int argc, wchar_t** argv) {
     for (auto& f : g_files) if (f.dir == L"INSTALLDIR" && f.name == L"dn-shell.exe") shell_key = f.key;
     if (shell_key.empty()) return fail("the stage has no dn-shell.exe");
     wstring arp = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + arpkey;
+    wstring url_key = L"Software\\Classes\\" + scheme;   // 137.4
     std::vector<std::vector<wstring>> regs = {
         {L"R_Run", L"#1", L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", runname, L"\"[INSTALLDIR]dn-shell.exe\" --background"},
         {L"R_ArpName", L"#1", arp, L"DisplayName", name},
@@ -345,6 +351,14 @@ int wmain(int argc, wchar_t** argv) {
         {L"R_ArpNoRep", L"#1", arp, L"NoRepair", L"#1"},
         {L"R_ArpSize", L"#1", arp, L"EstimatedSize", L"#" + std::to_wstring((long long)(total / 1024))},
         {L"R_ArpProduct", L"#1", arp, L"ProductCode", L"[ProductCode]"},
+        // program-spec 137.4: HKCU/Software/Classes/<scheme>, so that Windows starts the frame with a pressed invite link
+        // as `dn-shell --link "<address>"` (the frame takes these two words and no other: LK-I7). A row with no name
+        // is the key's default value; "URL Protocol" has no value (an empty text is what marks the key as a scheme).
+        // Rows of this component: the removal takes them with it (IN-I2).
+        {L"R_UrlName", L"#1", url_key, L"", L"URL:" + name},
+        {L"R_UrlProto", L"#1", url_key, L"URL Protocol", L""},
+        {L"R_UrlIcon", L"#1", url_key + L"\\DefaultIcon", L"", L"\"[INSTALLDIR]dn-shell.exe\",0"},
+        {L"R_UrlCmd", L"#1", url_key + L"\\shell\\open\\command", L"", L"\"[INSTALLDIR]dn-shell.exe\" --link \"%1\""},
     };
     if (row(L"Component", {L"Component", L"ComponentId", L"Directory_", L"Attributes", L"Condition", L"KeyPath"},
             {sc, stable_guid(upgrade, sc), L"INSTALLDIR", L"#4", L"~", L"R_Shortcuts"}) ||

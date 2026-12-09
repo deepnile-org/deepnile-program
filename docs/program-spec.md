@@ -12368,8 +12368,8 @@ nothing of it on disk: the node's answer is the one source.
   - The order: by `since`, newest first. With no owner: `not_ready`, `{"for":"id.owner.new"}`.
 - **`friend.invite {"name"}`** (the home only; else `not_available` `{"why":"not_home"}`): the name fitted (valid UTF-8, no
   control byte, at most 64 bytes; empty: `bad_request` "name"); a run that lives: `busy` `{"why":"inviting"}`; 256 friends:
-  `not_available` `{"why":"full"}`. `pake show <local name> friend sign`. -> `{"code","life_s","link":null}` (the invite
-  link of 10.7 is not built: named).
+  `not_available` `{"why":"full"}`. `pake show <local name> friend sign`. -> `{"code","life_s","link"}` (the invite
+  link is section 137's, since the engine 0.1.96; `null` before it).
 - **`friend.accept {"code","name"}`** (the home only): exactly nine ASCII digits (the page drops spaces and marks and turns
   Arabic-Indic and Persian digits before it asks; anything else: `bad_request`); `pake enter <code> - - <local name> friend sign`. -> `{}` when the node took the line; the
   run's end comes by the watch.
@@ -12451,7 +12451,7 @@ test_pair 19 of 19 and MW1 as before. The words as built are words.js's `fr.*`.
 
 ### 133.7 Named
 - The real run between two owners waits for mt-node v9.8n and a second owner's computer; owed.
-- The invite link (`deepnile://friend/`): not built; `link` is null.
+- The invite link (`deepnile://friend/`): built in round P139, section 137 (until then `link` was null).
 - An invite's code is lost when the engine or its node stops (the node's memory); the page says so at the next open by
   showing no code.
 
@@ -12694,4 +12694,226 @@ look kept for his word (Sharing's tabs in the kit's approved style, Friends' car
    (the lists' load). Each ran once more after its mend: pass (lists/mended.log). MD36 with the lab's tuf module, and
    SHL22 and SHL7 on Linux with the frame built there: pass. Not run: test_desk_real (a real desktop's session), the
    Mac's frame.
+
+## 137. The friend's invite link, `deepnile://friend/<the code>` (round P139; 133.7's named item, plan 10.6's "deep links for invites"; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec before its code)
+
+**What it is.** Section 133's invite gives a code of nine digits that the person invited types. This section writes
+that same code as an address, so that pressing it opens DeepNile on Friends with the code already in its field. The
+link carries the code and nothing else. It is the one-use, 24-hour, five-tries code a person could read aloud (133.2,
+directory-spec 3b.10): a link adds no power and no second way in.
+
+**What it is not.** link-pake-spec 9's keyed invite (an invite that carries a key and a 32-byte secret, so that no
+code is typed and no guess is possible) is another thing, for a later stage. Nothing here builds it, and this link's
+form leaves it room: a keyed invite would be another word after `deepnile://`, never more parts on this one.
+
+### 137.1 The form
+`deepnile://friend/NNNNNNNNN`: the scheme `deepnile`, two slashes, the word `friend`, one slash, exactly nine ASCII
+digits, and the end. 27 bytes, always.
+- **Digits only, no separator.** One spelling for one code. The window groups the digits in threes for the eye; the
+  link does not, so two programs can never read one link in two ways.
+- **No query, no fragment, no second path part, no percent form, no port, no user part.** Nothing else is carried, so
+  nothing can ride along with the code. A link with anything after the ninth digit is refused whole.
+- **The scheme and the word `friend` in any ASCII case.** RFC 3986 makes both case-insensitive, and a phone's keyboard
+  or a mail program may write `Deepnile://`. The link DeepNile makes is all lower case.
+- **64 bytes at most** are ever read from an address handed in from outside; a longer one is refused before it is
+  looked at. Bytes outside printable ASCII (a space, a control byte, a NUL, any byte of another script) refuse it too.
+- **A link is as secret as its code.** Whoever holds it during its life can use it once, as with the code read aloud.
+  The words beside it say so the same way the code's do ("It works once, for 24 hours").
+
+**One reader.** `tools/engine/link.h` (`dnlink::friend_parse`, `friend_make`, `outside`) is the only code that reads or
+writes the form. The engine compiles it, and each of the three frames compiles the same file. Its cases
+(`dnlink::selftest_fail`) run in the engine's `--selftest` on every system and in the Mac frame's `--selftest`.
+`friend_parse` answers the nine digits, or one fixed word for why not, never a part of the address:
+
+| word | the address |
+|---|---|
+| `long` | more than 64 bytes |
+| `form` | a space, a control byte or a byte past ASCII anywhere in it |
+| `scheme` | does not begin `deepnile:` |
+| `kind` | `deepnile:` but not `deepnile://friend` (the pages' own `deepnile://app/...` is here), or the host goes on after `friend` |
+| `code` | a friend's link whose code part is not exactly nine digits and the end |
+
+### 137.2 The engine (0.1.96)
+- **`friend.invite`** answers `{"code","life_s","link"}`; `link` is `deepnile://friend/<code>`, made by `friend_make`.
+  `friend.list`'s `invite` object carries the same `link` beside `code` while its state is `showing`, so a window
+  opened later shows it again. The link lives exactly where the code lives (133.1): in `g_fr.code`'s two answers and
+  nowhere else.
+- **`friend.link {"link"}`** (the home only, as every changing op of 133.2; else `not_available` `not_home`; no owner
+  yet: `not_ready`) -> `{"code"}`, or `bad_request` with `{"why"}` one of the five words above (`form` too when `link`
+  is not a string). It reads a link held as text, by the one reader. It asks the node nothing and accepts nothing. The
+  window of this round does not call it (the frames read the link themselves, by the same file); it is the engine's
+  face of the reader for a client that holds a link as text, and how the suite reaches the reader's refusals through
+  the channel.
+- Nothing else changes: `friend.accept` takes nine digits as before. There is no op that accepts a link.
+
+### 137.3 The window
+- **The invite card, while a code shows:** under the code and its Copy, the link on one line (left to right in both
+  languages, selectable as one piece) with its own button "Copy the link", and one line of words: "Or send this link.
+  It opens DeepNile with the code filled in." Each Copy says "Copied" on its own button and to a screen reader.
+- **A link received** (the frame's message, 137.4): the window comes forward, the place becomes Friends, the card
+  opens on "I have a code" with the nine digits in the code's field, the name's field empty and holding the focus, and
+  one line: "The code from the link is filled in. Give your friend a name, then press Accept." Accept is disabled until
+  a name is typed, as for a typed code. Pressing it sends the same `friend.accept {"code","name"}` as a typed code.
+- **The states of a received link in the page.** `held` (the engine is not up, or the list has not come yet: the
+  code waits in the page's memory, ten minutes at most, then it is dropped without a word), then exactly one of:
+
+| what the page finds | what it does | the words |
+|---|---|---|
+| this computer is the home, no code open | fills the field (above) | "The code from the link is filled in…" |
+| DeepNile is not set up yet (the setup's own window, or the terms not agreed) | drops the code | "Finish setting up DeepNile, then open the invite link again." |
+| a joined computer (133.4: it cannot make friends) | drops the code | "An invite link works on the computer that approves new computers. Open it there." |
+| a code of this home is showing, or one is being joined | drops the code; the open card stays as it is | "Another code is still open. Cancel it first." |
+| a finished run's last line still shows (done or failed) | clears it as its OK does, then fills the field | as the first row |
+| the frame said the link was a friend's link that is not whole | nothing to drop | "That invite link isn't complete. Ask for the code and type it here." |
+
+  The words leave at the next press in the card and when the place is left; leaving the place also empties the two
+  fields. A second link replaces the first.
+- **The setup's window** shows its one line above its step and nothing else changes; the code never reaches it past
+  the bridge (the main page, sending a person on to the setup, passes on only the fact that a link came).
+
+### 137.4 The frames: an address from outside
+The system starts DeepNile's frame with the address, or hands it to the running one. On every system the frame reads
+it with `dnlink::outside` and does one of three things:
+- **a friend's link:** the nine digits go to the page as `{"shell":"link","kind":"friend","code":"NNNNNNNNN"}`, and
+  the window is shown as a second start shows it;
+- **a friend's link that is not whole** (`code`): `{"shell":"link","kind":"friend","bad":true}`, the window shown;
+- **anything else** (`long`, `form`, `scheme`, `kind`): dropped; one log line with the reader's word and no part of
+  the address; no window is opened and no program started for it.
+
+The page answers `{"shell":"link_taken"}` and the frame forgets the code. Until then the frame holds one link (the
+newest), for two minutes at most, and gives it again at the page's next `hello_state` (a page still loading, or the
+main page replacing another). The page's bridge (`ui/shell/bridge.js`) takes the message on every page, checks the
+code again (nine digits or nothing) and hands it to the page's own handler (`DNE.onLink`), or keeps it until one asks.
+
+**The messages between two starts carry digits, never an address.** The start that was handed the address reads it
+itself and passes on only the nine digits (or the fact of a link that is not whole); the first frame checks the digits
+again before it believes them.
+
+- **Windows.** The installer registers the scheme for this user alone: `HKCU\Software\Classes\deepnile` (its default
+  value `URL:DeepNile`, the value `URL Protocol`, `DefaultIcon`, and `shell\open\command` =
+  `"<folder>\dn-shell.exe" --link "%1"`), as rows of the MSI's Registry table in the shortcuts' component; the removal
+  takes them away with that component. The suite's own product ("DeepNile Test") registers `deepnile-test` instead, so
+  a test install never takes the real scheme of the computer it runs on (its frame then drops such an address as
+  `scheme`: the registration is what the installer's case checks, not the link). A start whose words hold `--link`, or
+  any word beginning `deepnile:`, is a **link start**: it must be exactly `dn-shell --link <address>` and every other
+  word of such a start is ignored (LK-I7), because Windows builds this command line by putting the address into it. A
+  link start that finds the first frame sends it `WM_COPYDATA` (its own mark, nine bytes of digits or the word `bad`)
+  and ends; one that finds none goes on as a plain start with the link held for its page.
+- **Linux.** A second desktop entry beside the program's own, `org.deepnile.DeepNile.link.desktop`: `NoDisplay=true`,
+  `MimeType=x-scheme-handler/deepnile;`, `Exec=<folder>/dn-shell --link %u`. The program's own entry is not changed
+  (its `Exec` line is how an installed frame knows itself, 90.3). The per-user install writes and removes it with the
+  other entry and then runs `update-desktop-database` on the user's applications folder when the tool is there (GLib
+  finds a scheme's program through that folder's `mimeinfo.cache`); the .deb and the .rpm ship it in
+  `/usr/share/applications`, where the distribution's own triggers do the same. The link start is Windows' rule, word
+  for word. It hands over on the frame's socket (section 75's `show` line): `link NNNNNNNNN [token]` or
+  `linkbad [token]`.
+- **macOS.** The bundle's `Info.plist` names the scheme (`CFBundleURLTypes`), and LaunchServices gives the address to
+  the running program or starts it: `application:openURLs:` in `dn_shell.mm`. No command line carries it, so there is
+  no link start there. The test hook's word `link` gives an address to the same function (with `--test` only).
+- **A test's link start** (Windows and Linux): the environment variable `DN_TEST_LINK_DATA` names the data folder
+  whose frame gets the link and turns `--test` on for that start. An address cannot set an environment variable, so the
+  rule that every other word is ignored stays whole.
+
+**Kept apart from the pages' own scheme.** On Linux and the Mac the pages are served inside the web view as
+`deepnile://app/` (sections 75 and 77). That handler belongs to the web view's own context and answers only requests
+the view itself makes. An address from outside never reaches it: it is a string given to `dnlink::outside`, which
+knows the one form of 137.1 and drops `deepnile://app/...` as `kind`. No frame ever gives an outside address to its
+web view, and a navigation the view refuses is never handed to the system (27, 75, 77: it is ignored).
+
+### 137.5 Failure cases
+| case | what happens | what the person sees |
+|---|---|---|
+| an address past 64 bytes, or with a byte outside printable ASCII | dropped by the frame; logged by its word | nothing |
+| `deepnile://app/...`, `deepnile://settings`, any other word | dropped; logged by its word | nothing |
+| a friend's link with eight digits, ten, a letter, a query, a fragment, a slash after | `bad` to the page | "That invite link isn't complete…" |
+| the link start's command line holds other words (an address built to add switches) | every other word ignored; when it is not exactly `--link <address>` the start ends 1, logged | nothing |
+| DeepNile is not running | it starts as a plain start, the link held for its page | the window, then the row of 137.3's table |
+| DeepNile runs hidden (started at sign-in) | the window is shown, the page gets the link | the same |
+| the installer's or the removal's window holds the first frame | dropped; logged | nothing |
+| the engine is down or starting | the page holds the code up to ten minutes, shows F01's card | F01's card, then the field filled |
+| the page never answers `link_taken` | the frame drops the link after two minutes | nothing |
+| the setup is not finished | the code dropped by the page | "Finish setting up DeepNile…" |
+| a joined computer | the code dropped | "An invite link works on the computer that approves…" |
+| another code is open | the code dropped | "Another code is still open. Cancel it first." |
+| the code is wrong, used, run out, or this owner's own | section 133.4's rows, after the person pressed Accept | 133.4's words |
+| a second link before the first was used | the first replaced | the second's code in the field |
+| a link start of another user's session | never reaches the frame (Windows: the window is of this session; Linux: the socket's peer must be this user) | nothing |
+| Linux without `update-desktop-database`, or a desktop that does not read the user's applications folder | the scheme is not known to the desktop: a pressed link does nothing | nothing from DeepNile; the code can be typed (named, 137.8) |
+
+### 137.6 Invariants
+- **LK-I1** A link never accepts. It fills the code's field and nothing more: no op that asks the node is sent because
+  a link came, and the person gives the name and presses the same Accept as for a typed code.
+- **LK-I2** From outside only the form of 137.1 is taken. Every other address is dropped, and the log line names the
+  reader's word alone.
+- **LK-I3** The pages' own `deepnile://app/` is never reachable from outside: an outside address is read as text and
+  is never given to a web view, and no outside address navigates the web view.
+- **LK-I4** The page is given nine digits, never an address; a second start gives the first nine digits, never an
+  address; each receiver checks the digits again.
+- **LK-I5** The code of a link, and the link, are in no log, no report, no diagnostics file and no file at all. The
+  frame holds a code two minutes at most and the page ten; each wipes it when it is used or dropped.
+- **LK-I6** No more than 64 bytes of an outside address are ever read.
+- **LK-I7** A start that carries a link takes no other word from its command line: not the data folder, not the
+  engine's or the pages' path, not a test switch, not the installer's or the update's words.
+- **LK-I8** A link on a computer that is not set up, or is not the home, keeps nothing: the code is dropped before
+  the words are shown.
+- **LK-I9** The link the engine gives is its code and nothing else: `friend_parse(friend_make(code))` is the code.
+
+### 137.7 Tests
+Written in this round and **not run** (the owner's word of 9 Dec: every trial at the very end); 137.9 lists what is owed.
+- The reader's cases, in the engine's `--selftest` (one line, "137: …") and the Mac frame's.
+- The engine's suite `tools/engine/test/test_friends.py`: **FD11** `friend.invite`'s `link` is `deepnile://friend/` and
+  its code, the watch's `invite` carries the same link while showing, and none after a cancel; **FD12** `friend.link`:
+  a whole link gives its code and the node is asked nothing; each refusal by its word (eight digits, ten, a letter, a
+  query, a fragment, a trailing slash, the pages' own address, another scheme, 65 bytes, a space, a link that is not a
+  string); **FD13** `friend.link` on a joined computer is refused `not_available` with `not_home`, a link that is not
+  whole the same way; **FD10** is widened: with a link read whole and one refused, the log and the diagnostics file
+  hold no link and no code.
+- The window's suite `tools/app/test/test_friends_ui.py`: **MW42** the link under the code, its own Copy, the
+  clipboard holds the link, the code's Copy still gives the digits; **MW43** a received link: Friends opens from
+  another place, the nine digits grouped in the field, the focus on the name, the words, Accept disabled, the engine
+  sent no `friend.accept`; with a name typed and Accept pressed the node gets the digits as MW36's; **MW44** a received
+  link's refusals: a link that is not whole, a code already open (the open card untouched), a joined computer, each
+  with its words and both fields empty; leaving the place empties the fields; **MW45** the bridge: a message whose code
+  is not nine digits (an address among them) is taken as not whole, each message is answered `link_taken`, one of
+  another kind is given to no one, and a message that names a name or an acceptance fills the code alone. (A link that
+  came before the page's handler registered, handed over when it does, is the frames' case of a link that starts the
+  program, below.)
+- Owed to be written with their trial (their code is not in this round): the frames' own cases. Windows
+  (`test_shell.py`): a link start to a running frame (the page gets the digits, the window shows, the log holds no
+  digit), one that starts the frame, a link start with other words (ends 1, nothing taken), `deepnile://app/...`
+  dropped. Linux (`test_shell_linux.py`): the same four over the socket, and the socket's `link` lines refused when
+  malformed. The Mac (`test_shell_mac.py`): the hook's `link` word for the same, and the menus in both languages
+  (137.8). The installers: the registry rows written and removed (`test_install.py`), the second entry written and
+  removed and its cache step (`test_install_linux.py`), the packages' file list (`test_syspkg.py`'s list has the entry;
+  not run), the bundle's `CFBundleURLTypes` (`test_install_mac.py`).
+
+### 137.8 The Mac's frame brought level (rounds P134 to P138), and what is named
+- **What P134-P138 changed in a frame:** one thing, Linux's own menu word for Quit in Arabic (136.6 point 3:
+  «اخرج من DeepNile»). The rest of those rounds is the shared pages, which the Mac's frame serves as they are.
+- **What the Mac's frame lacked beside it:** its menu bar was English alone, though the program's language has been
+  kept for macOS since P92 ("its menus follow at the next start" was written and never built). Built now: every item
+  of the three menus in both languages. The words of the system's own items are macOS's own Arabic words (About, Hide,
+  Hide Others, Show All, Edit and its six, Window and its three), because a Mac's owner reads those same words in every
+  program; Quit says «اخرج من DeepNile», the one name the tray and Linux's menu use. The menus follow the page's
+  language while the program runs (built again when the page says its language changed, as Linux's menu reads it at
+  each opening), and at a start they follow the language macOS gives the program.
+- **Not level, and not this round's:** the Mac has no icon in the menu bar yet (section 77's M3b), so the tray page's
+  line under Quit (`ty.quits`) has no place there; the recovery words' copy, the sheet, save-as and Help's links are
+  M3b's as before.
+- **Named.** (1) The Mac's frame is compiled on a Mac alone: nothing of it was built or run in this round. (2) Linux's
+  frame and the engine were compiled on Linux in this round (no warning in their own files) and not started. (3) A desktop on Linux that has no
+  `update-desktop-database` does not learn the scheme from a per-user install. (4) The suite's Windows product does
+  not exercise a pressed link (it registers `deepnile-test`). (5) `URL Protocol` is written by a Registry row with no
+  value; that Windows Installer writes it as an empty text is to be seen on a real install (owed). (6) A browser asks
+  its own question before it opens another program for an address; those words are the browser's. (7) The link is
+  shown as text and copied; a QR picture of it is not built. (8) An invite's link is lost with its code when the
+  engine or its node stops (133.7).
+
+### 137.9 Owed to the end's trials
+Every case of 137.7 by name; the engine's lists on 0.1.96 (test_friends FD1-FD13, test_devices, test_pair,
+test_recnew, test_identity); the window's lists (test_friends_ui MW33-MW38 and MW42-MW45, test_main MW1 and MW14,
+test_firstrun for the setup's line, test_kit); test_shell on the new Windows frame; Linux's frame built and
+test_shell_linux; the Mac's `build-mac.sh`, its `--selftest`, test_shell_mac; the three installers' suites; and by
+hand on each system, a real link pressed in a browser and in a chat program, with DeepNile running, hidden and not
+running.
 

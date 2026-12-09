@@ -3,6 +3,7 @@
 // last `dir friend list` in memory alone, runs the friend's code (the node's friend slot, apart from section 92's
 // pairing) and writes the friends' device keys into the friends file. g_mu held throughout, but a line's talk to the
 // node (pair_talk lets g_mu go while it waits).
+// Section 137 (round P139): the invite's link, deepnile://friend/<the code>, made and read by link.h alone.
 // FRD-I4: no owner key, device key, name or code of this section reaches the log, a report or the diagnostics file; a
 // page gets a friend's id (his owner key's first 16 characters), never a whole key.
 struct Fr {
@@ -69,7 +70,7 @@ static J frs_obj() {
         J i = J::obj(); i.set("state", g_fr.state); i.set("name", g_fr.name);
         if (g_fr.state == "showing") {
             double left = g_fr.life_s - (double)(mono_ms() - g_fr.shown_at) / 1000.0;
-            i.set("code", g_fr.code); i.set("life_s", left > 0 ? std::floor(left) : 0.0);
+            i.set("code", g_fr.code); i.set("link", dnlink::friend_make(g_fr.code)); i.set("life_s", left > 0 ? std::floor(left) : 0.0);   // 137.2: the link is the code, written as an address
             i.set("tries_left", g_fr.tries_left >= 0 ? J(g_fr.tries_left) : J());
         }
         if (g_fr.state == "failed") i.set("why", g_fr.why);
@@ -204,7 +205,7 @@ static void frs_look() {
 static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
     if (op.rfind("friend.", 0) != 0) return false;
     auto refuse = [&](const char* code, const char* key, const char* why) { J d = J::obj(); if (why) d.set("why", why); c->error(id, code, key, d); };
-    if (op != "friend.list" && op != "friend.invite" && op != "friend.invite.cancel" && op != "friend.accept" && op != "friend.rename" && op != "friend.remove") return false;
+    if (op != "friend.list" && op != "friend.invite" && op != "friend.invite.cancel" && op != "friend.accept" && op != "friend.link" && op != "friend.rename" && op != "friend.remove") return false;
     if (!devs_paired()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return true; }
     if (op == "friend.list") {
         { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "friends"; }
@@ -222,6 +223,16 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         g_fr = FrRun();
         frs_notify(true);
         c->reply(id, J::obj());
+        return true;
+    }
+    if (op == "friend.link") {   // 137.2: a link held as text read by the one reader; the answer is its code, or why not. Nothing is asked of the node and nothing accepted (LK-I1); the link is in no log (LK-I5)
+        const J* lj = a.get("link");
+        string code;
+        const char* why = lj && lj->is_str() ? dnlink::friend_parse(lj->s, code) : "form";
+        if (why) { refuse("bad_request", "err.bad_request", why); return true; }
+        J rr = J::obj(); rr.set("code", code);
+        pair_wipe(code);
+        c->reply(id, rr);
         return true;
     }
     auto fit_name = [&](string& name) {
@@ -266,7 +277,7 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
                 if (g_fr.tries_left < 0) g_fr.tries_left = 5;
                 g_fr.state = "showing";
                 LOG.line("FRIENDS", "the friend's code: showing");
-                J rr = J::obj(); rr.set("code", g_fr.code); rr.set("life_s", g_fr.life_s); rr.set("link", J());
+                J rr = J::obj(); rr.set("code", g_fr.code); rr.set("life_s", g_fr.life_s); rr.set("link", dnlink::friend_make(g_fr.code));   // 137.2
                 c->reply(id, rr);
                 pair_wipe(got);
                 frs_notify(true);

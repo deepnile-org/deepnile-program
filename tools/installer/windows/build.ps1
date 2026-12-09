@@ -230,7 +230,7 @@ $msi = Join-Path $O ("{0}-{1}.msi" -f ($Name -replace ' ', '-'), $Version)
 # with -Metadata the package is made under a temporary name, the metadata's files marked read only, then given its name: a
 # package whose marking failed is never left under the MSI's name
 $made = if ($meta) { "$msi.part" } else { $msi }
-& $tool --stage $S --out $made --name $Name --version $Version --upgrade $Upgrade --icon "$R\tools\app\shell\win\deepnile.ico" --programs-dir $Name --run-name $Key --arp-key $Key $(if ($Test) { "--test-shortcuts" })
+& $tool --stage $S --out $made --name $Name --version $Version --upgrade $Upgrade --icon "$R\tools\app\shell\win\deepnile.ico" --programs-dir $Name --run-name $Key --arp-key $Key --url-scheme $(if ($Test) { "deepnile-test" } else { "deepnile" }) $(if ($Test) { "--test-shortcuts" })
 if ($LASTEXITCODE -ne 0) { "the package was not made"; exit $LASTEXITCODE }
 if ($meta) {
     # read only beside the engine (42.1, 97.2): the File table's read-only bit (1) on each of them, in the stage root's

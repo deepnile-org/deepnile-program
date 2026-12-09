@@ -39,5 +39,7 @@ written from `tools/app/test/mac_notes.md`.
 ## Not in this round
 
 M3b: the menu bar's status item and its flyout, the recovery words' copy, the sheet's print and PDF, save-as, Help's
-links, the window's place, the menus in Arabic. M4: the signed bundle, the installer, the updates' hand-over, the start
+links, the window's place. (The menus in both languages, following the page's language, and a friend's invite link
+through `application:openURLs:` and the bundle's `CFBundleURLTypes` were written in round P139, program-spec 137;
+frame 0.1.8, not yet built or run on a Mac.) M4: the signed bundle, the installer, the updates' hand-over, the start
 at sign-in. Section 77 names each, and the page messages they need are answered "not done" meanwhile.
