@@ -4,7 +4,8 @@
 // 24 Nov: our own frame for each system, not Tauri.
 //
 //   dn-shell [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--test --debug-port N]
-//   dn-shell --link ADDRESS   a friend's invite link handed over by Windows (section 137): these two words and no other
+//   dn-shell --link ADDRESS   a friend's invite link handed over by Windows (sections 137 and 140: nine digits, or a
+//                             keyed invite's text; 139 bytes read at most): these two words and no other
 //
 // Exit codes: 0 the window closed (or a first window was brought forward); 3 no WebView2 runtime; 1 anything else.
 #define WIN32_LEAN_AND_MEAN
@@ -49,8 +50,8 @@ using dn::J;
 using std::string;
 using std::wstring;
 
-static const char* VERSION = "0.1.23";
-static const char* ROUND = "P139";
+static const char* VERSION = "0.1.24";
+static const char* ROUND = "P143";
 static const wchar_t* HOST = L"app.deepnile";
 static const UINT WM_APP_LINE = WM_APP + 1, WM_APP_STATE = WM_APP + 2, WM_APP_TRAY = WM_APP + 3;
 static UINT WM_DN_SHOW = 0, WM_DN_QUIT = 0, WM_TASKBAR = 0;   // registered: a second start, the removal, Explorer's restart
@@ -528,7 +529,7 @@ static void from_page(const string& text) {
             else if (d == "close") PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         }
         else if (what == "hello_state") { tell_state(); links_tell(); link_tell(); }   // section 83: its system links; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
+        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
         else if (what == "copy_secret") {
             bool ok = copy_secret(m.str("text"));
             J r = J::obj(); r.set("shell", "copied"); r.set("ok", ok);
@@ -903,7 +904,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         case WM_APP_LINE: { std::unique_ptr<string> s((string*)lp); route_line(*s); return 0; }
         case WM_APP_STATE: tell_state(); return 0;
-        case WM_COPYDATA: return link_copydata((const COPYDATASTRUCT*)lp);   // 137.4: a second start's link, nine digits
+        case WM_COPYDATA: return link_copydata((const COPYDATASTRUCT*)lp);   // 137.4, 140.5: a second start's link, nine digits or an invite's text
         case WM_TIMER:
             if (wp == TIMER_CLIP) { wipe_secret("a minute passed", false); return 0; }
             if (wp == 35) { KillTimer(h, 35); if (g_es == EngineState::DOWN) start_engine(); return 0; }   // sign-in: sharing starts
@@ -1012,12 +1013,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     }
 
     if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
-        string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        // 140.5: 139 bytes at most are read (LK-I13); a keyed link gives its invite's text, a secret (140.6): the
+        // copies made here are wiped (the command line itself is Windows' and is not ours to wipe)
+        string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
         if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
-        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(U(link_addr), code, &why);
+        if (link_addr.size() <= dnlink::MAX_BYTES) { string a = U(link_addr); kind = dnlink::outside(a, code, invite, &why); dnlink::wipe(a); }
+        SecureZeroMemory(&link_addr[0], link_addr.size() * sizeof(wchar_t)); link_addr.clear();
         if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
-        link_hold(kind == dnlink::FRIEND_BAD, code);
-        dnlink::wipe(code);
+        link_hold(kind == dnlink::FRIEND_BAD, code, invite);
+        dnlink::wipe(code); dnlink::wipe(invite);
     }
     // one window a user and data folder: a second start brings the first forward (SH8)
     string tag = sha16(U(g_data));
@@ -1025,7 +1029,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     HANDLE one = CreateMutexW(nullptr, TRUE, (L"Local\\DeepNile-shell-" + W(tag)).c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND first = FindWindowW(cls.c_str(), nullptr);
-        if (g_link.on) {   // 137.4: the digits handed to the first window (it may still be starting: looked for up to 5 s), then the end
+        if (g_link.on) {   // 137.4, 140.5: the digits or the invite's text handed to the first window (it may still be starting: looked for up to 5 s), then the end
             for (int i = 0; i < 50 && !first; i++) { Sleep(100); first = FindWindowW(cls.c_str(), nullptr); }
             bool handed = false;
             if (first) { DWORD fp = 0; GetWindowThreadProcessId(first, &fp); AllowSetForegroundWindow(fp); handed = link_send(first); }

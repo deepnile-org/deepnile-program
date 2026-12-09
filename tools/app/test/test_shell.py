@@ -3,6 +3,8 @@
 only --test opens (127.0.0.1). The engine is tools/engine's, started by the engine suite's helpers (SH26, SH27:
 test_pair's, with the fake node of test_profile). SH29-SH32 are the invite link's (program-spec 137.4): they need the
 frame of round P139 or later, and SH30 an engine that has Friends (round P135 or later), named by DN_SHELL and DN_ENGINE.
+SH33-SH36 are the keyed invite link's (program-spec 140.5 to 140.7): they, and SH32's bound of 139 bytes, need the
+frame of round P143 or later.
 
     python tools/app/test/test_shell.py [SH1 ...]
 """
@@ -1691,7 +1693,7 @@ def sh32():
     """137.4, 137.5 and LK-I2, LK-I3: an address from outside that is not a friend's link is dropped. The pages' own
     `deepnile://app/...` and `deepnile://settings` (the reader's word `kind`), the suite's own product's scheme and
     another scheme (`scheme`: Windows' registration of `deepnile-test` gives the frame an address it does not take),
-    one past 64 bytes (`long`), one with a space in it (`form`): each start ends 0, the log has one line with the
+    one past 139 bytes (`long`; the bound was 64 before round P143: 140.5), one with a space in it (`form`): each start ends 0, the log has one line with the
     reader's word and no part of the address, no frame is started for it when none runs, and with a hidden frame
     running the window stays hidden and the page gets no message. A friend's link that is not whole (eight digits; a
     query after the nine) is the other thing: the window is shown and the page gets
@@ -1701,7 +1703,7 @@ def sh32():
     try:
         drops = [("the pages' own address", "deepnile://app/main/index.html", "kind"), ("another word of ours", "deepnile://settings", "kind"),
                  ("the suite's own scheme", "deepnile-test://friend/" + L_CODE, "scheme"), ("another scheme", "https://friend/" + L_CODE, "scheme"),
-                 ("past 64 bytes", LINK + L_CODE + "0" * 40, "long"), ("a space in it", LINK + L_GROUPED, "form")]
+                 ("past 139 bytes", LINK + L_CODE + "0" * 113, "long"), ("a space in it", LINK + L_GROUPED, "form")]
         # no frame runs: nothing is started for a dropped address
         rc0, took0 = link_start(e.data, ["--link", drops[0][1]])
         log0 = frame_log(e.data)
@@ -1746,10 +1748,258 @@ def sh32():
         e.close()
 
 
+# ---------------------------------------------------------------- the keyed invite link from outside (program-spec 140.5 to 140.7; round P143)
+# A made-up invite's text: its form is right (the letter k and 120 base32 characters; the form byte 1) and no home
+# ever made it. It is the reader's own selftest value (tools/engine/link.h).
+L_INVITE = "k" + "afnfuws2" + "ljnfuws2" * 12 + "pbldievf" + "uws2ljnf"
+LINK_KEYED = "a friend's link (keyed): its invite goes to the page"
+KEYED_MSG = {"shell": "link", "kind": "friend", "invite": L_INVITE}
+BAD_MSG = {"shell": "link", "kind": "friend", "bad": True}
+# the suite's own page for a frame that a link starts (SH34): it keeps every link message from the page's first
+# moment, before bridge.js runs (a link start takes no --page, and the pages allow no script but their own files)
+SPY_PAGE = """<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>DeepNile</title>
+</head>
+<body>
+<script src="spy.js"></script>
+<script src="../shell/bridge.js"></script>
+<script src="spy2.js"></script>
+</body>
+</html>
+"""
+SPY_JS = """window.__raw = []; window.__lk = [];
+(function () {
+  function keep(m) { if (m && m.shell === "link") window.__raw.push(m); }
+  if (window.chrome && window.chrome.webview) { window.chrome.webview.addEventListener("message", function (ev) { keep(ev.data); }); return; }
+  var d = EventTarget.prototype.dispatchEvent;   /* Linux and the Mac: bridge.js makes chrome.webview and dispatches on it */
+  EventTarget.prototype.dispatchEvent = function (ev) { try { if (ev && ev.type === "message") keep(ev.data); } catch (x) { } return d.call(this, ev); };
+})();
+"""
+SPY2_JS = "DNE.onLink(function (l) { window.__lk.push(l); });\n"
+
+
+def invite_pieces(text, invite=L_INVITE, run=20):
+    """how many runs of RUN characters of an invite's text a text holds, in either case (LK-I12: none). A count, so
+    that no report ever shows a piece of the text"""
+    t = text.lower()
+    return sum(1 for i in range(len(invite) - run + 1) if invite[i:i + run] in t)
+
+
+def files_with_invite(data, invite=L_INVITE):
+    """every file under a data folder read as bytes: the names (from the folder) of those that hold a run of 20
+    characters of the invite's text, and how many files could not be read (held open by a running program)"""
+    found, unread = [], 0
+    for d, _, fns in os.walk(data):
+        for fn in fns:
+            p = os.path.join(d, fn)
+            try:
+                with open(p, "rb") as f:
+                    t = f.read().decode("latin-1")
+            except OSError:
+                unread += 1
+                continue
+            if invite_pieces(t, invite) or invite_pieces(t.replace("\x00", ""), invite):   # as bytes, and as UTF-16
+                found.append(os.path.relpath(p, data))
+    return sorted(found), unread
+
+
+def handed_on(lk):
+    """what bridge.js handed the page's handler for the link messages, without their content: each one's kind and
+    the names of what it carried (the pages' side is test_friends_ui's to judge, MW63; said here, not counted)"""
+    return [(l.get("kind"), sorted(k for k, v in l.items() if v is not None and k != "kind")) if isinstance(l, dict) else None for l in lk]
+
+
+def sh33():
+    """140.5, a keyed link handed to a running frame: `dn-shell --link deepnile://friend/<the 121 characters>` (139
+    bytes, the most a frame reads: LK-I13) ends 0, having given the first window the text in its WM_COPYDATA; the
+    first frame, hidden, shows its window; its page gets exactly {"shell":"link","kind":"friend","invite":"<the 121
+    characters>"} (LK-I11: the text, never an address); the page's link_taken makes the frame forget it (a later
+    hello_state brings no second message, LK-I12); a second keyed link, all of it in capitals, comes to the page in
+    lower case; the frame's log has the keyed line and the hand-over's line twice each, the code's line never, and
+    no run of 20 characters of the text; no other log of the data folder has one"""
+    e = Engine().start()
+    s = None
+    try:
+        s, h, hid = link_frame(e.data)
+        rc, took = link_start(e.data, ["--link", LINK + L_INVITE])
+        shown = bool(wait_for(lambda: u32.IsWindowVisible(h), 5))
+        raw, lk = link_seen(s, 1)
+        first = raw == [KEYED_MSG]
+        time.sleep(0.5)                                # the page's link_taken reaches the frame
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+        time.sleep(1.0)
+        forgot = s.page.evaluate("window.__raw.length") == 1
+        rc2, _ = link_start(e.data, ["--link", (LINK + L_INVITE).upper()])
+        raw2, lk2 = link_seen(s, 2)
+        second = raw2[1:] == [KEYED_MSG]
+        log = s.log()
+        lines = (log.count(LINK_KEYED), log.count(LINK_HANDED), log.count(LINK_TOOK), log.count(LINK_NOT_WHOLE))
+        leak = invite_pieces(log) + invite_pieces(logs_beside(e.data))
+        words = [w for w in ("deepnile:", "friend/") if w in log.lower()]
+        still = s.p.poll() is None
+        ok = hid and rc == 0 and took < 8 and shown and first and forgot and rc2 == 0 and second and lines == (2, 2, 0, 0) and not leak and not words and still
+        report("SH33", ok, f"the frame hidden {hid}; a keyed link's start ended {rc} in {took:.1f} s: the window shown {shown}, the page got the kind and the 121 characters and nothing else {first} "
+               f"({len(raw)} message); after its link_taken a hello_state brought no second {forgot}; a second keyed link, in capitals, ended {rc2} and its text came in lower case {second}; "
+               f"the log's lines (keyed, handed, a code's, not whole) {lines}; runs of 20 characters of the text in the logs: {leak}; of an address in the frame's log: {words or 'nothing'}; "
+               f"the first frame goes on {still}; what bridge.js handed on (said, not counted): {handed_on(lk2)} (needs a frame of round P143 or later, named by DN_SHELL)")
+    finally:
+        if s:
+            quit_frame(s)
+            s.close()
+        e.close()
+
+
+def sh34():
+    """140.5 and 137.5, a keyed link that starts the frame: no frame runs, so the link start goes on as a plain start
+    with the invite held for its page. The frame is a copy in a folder of the suite's, as an install lays it, and
+    the page beside it is the suite's own (SPY_PAGE: a link start takes no --ui and no --page, LK-I7), which keeps
+    every link message from its first moment. The start stays as the frame: its log says a link started it (the same
+    line as for a code: it does not say which), its window is shown, and the page, which was not there when the link
+    came, gets the 121 characters at its hello_state; the frame forgot them at the page's link_taken (a later
+    hello_state brings no message); no log and no file of the data folder has a run of 20 characters of the text.
+    THE PAGE IS REACHED as SH30 reaches it, through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: if this build of WebView2
+    does not take it, the case says the page was not reached and fails there"""
+    import shutil
+    e = Engine().start()
+    s = None
+    try:
+        stage = tempdir("dn-link-")
+        exe = os.path.join(stage, "dn-shell.exe")
+        shutil.copy2(SHELL, exe)
+        shutil.copytree(UI, os.path.join(stage, "ui"))
+        for name, text in (("index.html", SPY_PAGE), ("spy.js", SPY_JS), ("spy2.js", SPY2_JS)):
+            with open(os.path.join(stage, "ui", "main", name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        s = Shell(e.data)
+        env = dict(os.environ, DN_TEST_LINK_DATA=e.data,
+                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={s.port} --remote-debugging-address=127.0.0.1")
+        s.p = subprocess.Popen([exe, "--link", LINK + L_INVITE], env=env)
+        started = bool(wait_for(lambda: LINK_STARTED in s.log(), 20))
+        h = wait_for(lambda: frame_any(s.p.pid), 20)
+        shown = bool(h) and bool(wait_for(lambda: u32.IsWindowVisible(h), 20))
+        stayed = s.p.poll() is None
+        reached = link_attach(s)
+        got = forgot = False
+        n = 0
+        lk = []
+        if reached:
+            seen_js(s.page, "window.__raw && window.__raw.length >= 1", 10000)
+            raw, lk = s.page.evaluate("window.__raw"), s.page.evaluate("window.__lk")
+            n = len(raw)
+            got = raw == [KEYED_MSG]
+            time.sleep(0.5)
+            s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+            time.sleep(1.0)
+            forgot = s.page.evaluate("window.__raw.length") == 1
+        log = s.log()
+        plain = log.count("START dn-shell") == 1 and "test switches on" in log and LINK_HANDED not in log and LINK_KEYED not in log
+        leak = invite_pieces(log) + invite_pieces(logs_beside(e.data))
+        held, unread = files_with_invite(e.data)
+        ok = started and plain and shown and stayed and reached and got and forgot and not leak and not held
+        report("SH34", ok, f"no frame was running: the keyed link's start stayed as the frame {stayed}, one START and the link's line {started and plain}, its window shown {shown}; "
+               f"the page reached through WebView2's own variable {reached}" + ("" if reached else " (NOT REACHED: nothing of the page could be read)") +
+               f"; the page got the kind and the 121 characters at its hello_state and nothing else {got} ({n} message); a later hello_state brought no message {forgot}; "
+               f"runs of 20 characters of the text in the logs: {leak}; files of the data folder that hold one: {held or 'none'} ({unread} could not be read); "
+               f"what bridge.js handed on (said, not counted): {handed_on(lk)}")
+    finally:
+        if s and s.p:
+            quit_frame(s)
+            s.close()
+        e.close()
+
+
+def sh35():
+    """140.5, LK-I13 and 137.5 for the long form. An address of 140 bytes is dropped as `long` before it is read: a
+    whole keyed link with one more character, and a code's link filled to 140 bytes; each start ends 0, the log has
+    the one line with the reader's word, the hidden window stays hidden and the page gets nothing. A keyed link that
+    is not whole is the other thing: one character outside base32 (a digit 1) in its 121, and one of 120 characters:
+    the window is shown and the page is told twice that a link is not whole, {"shell":"link","kind":"friend",
+    "bad":true}, with nothing of the text. Nothing is taken as an invite, and the log has no run of 20 characters
+    of the text"""
+    e = Engine().start()
+    s = None
+    try:
+        s, h, hid = link_frame(e.data)
+        longs = [("a whole keyed link and one character more", LINK + L_INVITE + "a"), ("a code's link filled to 140 bytes", LINK + L_CODE + "0" * 113)]
+        sizes = [len(a) for _, a in longs]
+        ends = []
+        for _, address in longs:
+            before = s.log().count(LINK_DROPPED % "long")
+            rc, took = link_start(e.data, ["--link", address])
+            ends.append((rc, round(took, 1), s.log().count(LINK_DROPPED % "long") - before))
+        time.sleep(1.0)
+        hidden = not u32.IsWindowVisible(h)
+        log = s.log()
+        quiet = LINK_KEYED not in log and LINK_TOOK not in log and LINK_NOT_WHOLE not in log and LINK_HANDED not in log
+        bad = [f"{name}: ended {rc} in {t} s, its line {n}" for (name, _), (rc, t, n) in zip(longs, ends) if rc != 0 or t > 8 or n != 1]
+        # a keyed link that is not whole: the page is told, and it is the first thing the page hears
+        rc1, _ = link_start(e.data, ["--link", LINK + L_INVITE[:5] + "1" + L_INVITE[6:]])
+        shown = bool(wait_for(lambda: u32.IsWindowVisible(h), 5))
+        raw1, _ = link_seen(s, 1)
+        rc2, _ = link_start(e.data, ["--link", LINK + L_INVITE[:120]])
+        raw2, lk2 = link_seen(s, 2)
+        not_whole = len(raw1) == 1 and raw2 == [BAD_MSG] * 2
+        log = s.log()
+        leak = invite_pieces(log) + invite_pieces(logs_beside(e.data))
+        ok = hid and sizes == [140, 140] and not bad and hidden and quiet and rc1 == 0 and rc2 == 0 and shown and not_whole \
+            and log.count(LINK_NOT_WHOLE) == 2 and LINK_KEYED not in log and not leak
+        report("SH35", ok, f"with a hidden frame, {len(longs)} addresses of {sizes} bytes: " + ("each ended 0 with its one line and the reader's word `long`" if not bad else " | ".join(bad)) +
+               f"; the window still hidden {hidden}, nothing taken or handed {quiet}; a keyed link with a character outside base32 ended {rc1} and one of 120 characters {rc2}: "
+               f"the window shown {shown}, and all the page ever got is two messages that a link was not whole, with nothing of the text {not_whole} ({len(raw2)} messages); "
+               f"the log's not-whole line {log.count(LINK_NOT_WHOLE)} times, the keyed line {log.count(LINK_KEYED)}; runs of 20 characters of the text in the logs: {leak}; "
+               f"what bridge.js handed on (said, not counted): {handed_on(lk2)}")
+    finally:
+        if s:
+            quit_frame(s)
+            s.close()
+        e.close()
+
+
+def sh36():
+    """140.6 and LK-I12: an invite's text is in no log and no file. One data folder is given everything SH33 to SH35
+    give theirs: a keyed link to the running frame, the same in capitals, an address of 140 bytes that holds the
+    whole text, a keyed link with a character outside base32 and one cut to 120 characters. Then the frame's log has
+    the exact line "a friend's link (keyed): its invite goes to the page" twice and no run of 20 characters of the
+    text, in either case; every line of it that speaks of a link is one of the frame's fixed lines; the other logs
+    of the folder have no run; and no file under the data folder has one (read as bytes, and as UTF-16)"""
+    e = Engine().start()
+    s = None
+    try:
+        s, h, hid = link_frame(e.data)
+        gave = [link_start(e.data, ["--link", a])[0] for a in
+                (LINK + L_INVITE, (LINK + L_INVITE).upper(), LINK + L_INVITE + "a", LINK + L_INVITE[:5] + "1" + L_INVITE[6:], LINK + L_INVITE[:120])]
+        raw, _ = link_seen(s, 4)
+        came = raw == [KEYED_MSG, KEYED_MSG, BAD_MSG, BAD_MSG]
+        time.sleep(1.0)
+        log = s.log()
+        fixed = (LINK_KEYED, LINK_NOT_WHOLE, LINK_HANDED, LINK_DROPPED % "long")
+        spoke = [ln for ln in log.splitlines() if " LINK " in ln or "friend's link" in ln]
+        other = sum(1 for ln in spoke if not any(ln.endswith(x) for x in fixed))
+        counts = (log.count(LINK_KEYED), log.count(LINK_NOT_WHOLE), log.count(LINK_HANDED), log.count(LINK_DROPPED % "long"))
+        leak = invite_pieces(log)
+        beside = invite_pieces(logs_beside(e.data))
+        held, unread = files_with_invite(e.data)
+        longest = max((len(x) for x in re.findall(r"[a-z2-7]+", log.lower())), default=0)
+        ok = hid and gave == [0] * 5 and came and counts == (2, 2, 4, 1) and other == 0 and not leak and not beside and not held
+        report("SH36", ok, f"five link starts ended {gave}; the page got the text twice and \"not whole\" twice {came}; the frame's log: the keyed line, the not-whole line, the hand-over's and "
+               f"the dropped one's {counts} times, {len(spoke)} lines speak of a link and {other} of them are not the frame's fixed lines; runs of 20 characters of the text in it: {leak} "
+               f"(its longest run of base32 characters is {longest} long); in the folder's other logs: {beside}; files of the data folder that hold one: {held or 'none'} "
+               f"({unread} could not be read: held open by the running programs)")
+    finally:
+        if s:
+            quit_frame(s)
+            s.close()
+        e.close()
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH6": sh6, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH10": sh10,
          "SH11": sh11, "SH12": sh12, "SH13": sh13, "SH14": sh14, "SH15": sh15, "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21,
          "SH22": sh22, "SH23": sh23, "SH24": sh24, "SH25": sh25, "SH26": sh26, "SH27": sh27, "SH28": sh28,
-         "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32}
+         "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32, "SH33": sh33, "SH34": sh34, "SH35": sh35, "SH36": sh36}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

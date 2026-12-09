@@ -67,6 +67,8 @@
       wv.postMessage({ shell: "link_taken" });
       if (m.kind !== "friend") return;
       var l = { kind: "friend", code: typeof m.code === "string" && /^[0-9]{9}$/.test(m.code) ? m.code : null };
+      /* section 140.5 (LK-I11): or an invite's 121 characters, checked again here; kept in memory alone and never drawn (LK-I12) */
+      if (!l.code && typeof m.invite === "string" && /^k[a-z2-7]{120}$/.test(m.invite)) l.invite = m.invite;
       if (linkfns.length) linkfns.forEach(function (f) { f(l); }); else linkheld = l;
       return;
     }

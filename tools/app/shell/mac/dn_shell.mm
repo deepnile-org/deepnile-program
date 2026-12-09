@@ -6,7 +6,8 @@
 //
 //   DeepNile [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--background] [--test [--test-scheme dark|light]
 //            [--test-clip-ms N] [--update-calm-s N] [--engine-args WORDS]] [--version] [--selftest]
-//   A friend's invite link (deepnile://friend/<nine digits>, section 137) comes from LaunchServices, never the command line.
+//   A friend's invite link (deepnile://friend/<nine digits>, section 137; or a keyed invite's 121 characters there,
+//   section 140) comes from LaunchServices, never the command line.
 //   DeepNile --update-run ...   the update's runner, a copy in a temporary folder with no window (93.5; install.inc;
 //                               a test's --test-ls, 119.1)
 //
@@ -57,8 +58,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.9";
-static const char* ROUND = "P141";
+static const char* VERSION = "0.1.10";
+static const char* ROUND = "P143";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
 
@@ -249,24 +250,47 @@ static void window_do(const string& d) {          // the page's own three button
 // link: the window is shown and the page gets nine digits; one that is not whole: the page is told; anything else:
 // dropped, logged by the reader's word alone (LK-I2). One link is held, two minutes at most, until the page answers
 // link_taken (a page still loading gets it at its hello_state). The code is in no log (LK-I5).
-struct LinkHeld { bool on = false, bad = false; string code; int64_t at = 0; };
+// Section 140.5 (round P143): a keyed link is the third kind: 139 bytes of an address are read at most (LK-I13) and
+// its invite's 121 characters go to the page as "invite". They are a secret until used (140.6, LK-I12): in no log
+// line, and every std::string this frame makes of them is wiped (the held one, the page's message, the script that
+// carries it; each built in one buffer that never grows). Not ours to wipe: the NSURL and the NSString the system
+// made of the address, the NSString the script is given to the web view as, and WebKit's own copy of it.
+struct LinkHeld { bool on = false, bad = false; string code, invite; int64_t at = 0; };
 static LinkHeld g_link;
-static void link_wipe() { dnlink::wipe(g_link.code); g_link = LinkHeld(); }
+static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link = LinkHeld(); }
 static void link_tell() {
     if (!g_link.on) return;
     if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
-    string m = g_link.bad ? string("{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}") : "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"" + g_link.code + "\"}";
-    to_page(m);
+    // what is held is the one reader's own output (nine digits, or a-z and 2-7): plain ASCII, nothing to escape but
+    // the message's own quotes
+    string m; m.reserve(64 + dnlink::INVITE_CHARS);
+    m += "{\"shell\":\"link\",\"kind\":\"friend\",";
+    if (g_link.bad) m += "\"bad\":true}";
+    else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }
+    else { m += "\"code\":\""; m += g_link.code; m += "\"}"; }
+    if (g_view) {                                 // as to_page's script (dnmac::to_page_script), built here so that it can be wiped
+        string script; script.reserve(2 * m.size() + 48);
+        script += "window.__dnFrame&&window.__dnFrame(\"";
+        for (char ch : m) { if (ch == '"' || ch == '\\') script += '\\'; script += ch; }
+        script += "\")";
+        [g_view evaluateJavaScript:ns_of(script) completionHandler:nil];
+        dnlink::wipe(script);
+    }
     dnlink::wipe(m);
 }
 static void link_from_outside(const string& address) {   // on the main thread
-    string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
-    if (address.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(address, code, &why);
+    string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+    if (address.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(address, code, invite, &why);
     if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return; }
     link_wipe();
-    g_link.on = true; g_link.bad = kind == dnlink::FRIEND_BAD; g_link.code = g_link.bad ? string() : code; g_link.at = mono_ms();
-    dnlink::wipe(code);
-    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" : "a friend's link: its code goes to the page's field");
+    g_link.on = true; g_link.at = mono_ms();
+    // held: the reader's own output and nothing else (digits, or an invite's text read once more)
+    if (kind == dnlink::FRIEND && dnlink::nine_digits(code)) g_link.code = code;
+    else if (kind == dnlink::INVITE && dnlink::invite_text(invite, g_link.invite)) { }
+    else { dnlink::wipe(g_link.invite); g_link.bad = true; }
+    dnlink::wipe(code); dnlink::wipe(invite);
+    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" :
+                     !g_link.invite.empty() ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field");
     show_window();
     link_tell();
 }
@@ -279,7 +303,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); link_tell(); }   // 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
+        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") window_do(m.str("do"));
         else if (what == "size") {                // the first run's small window, or the main one (section 29), centred
@@ -474,14 +498,18 @@ static void look_changed() {                      // followed live: the ground f
     return NO;
 }
 // 137.4: an address LaunchServices hands this program, running or just started (the window is made before the run
-// loop, so it is there). Four at once at most; each read as text, 64 bytes at most (LK-I6)
+// loop, so it is there). Four at once at most; each read as text, 139 bytes at most (LK-I13, 140.5: a longer one is
+// never turned into bytes and is dropped as `long`). The bytes made here are wiped (140.6); the system's own NSURL
+// and NSString are not ours to wipe
 - (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls {
     (void)app;
     NSUInteger n = 0;
     for (NSURL* u in urls) {
         if (n++ >= 4) { log_line("REFUSED", "more than four addresses handed over at once: the rest dropped"); break; }
         NSString* s = u.absoluteString;
-        link_from_outside(s.length <= dnlink::MAX_BYTES ? str_of(s) : string(dnlink::MAX_BYTES + 1, 'x'));
+        string a = s.length <= dnlink::MAX_BYTES ? str_of(s) : string(dnlink::MAX_BYTES + 1, 'x');
+        link_from_outside(a);
+        dnlink::wipe(a);
     }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return NO; }

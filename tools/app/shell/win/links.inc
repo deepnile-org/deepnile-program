@@ -27,45 +27,63 @@ static void open_fixed(const string& what, bool ar) {
 static void links_tell() { to_page("{\"shell\":\"links\",\"system\":[\"datetime\",\"driver\"]}"); to_page("{\"shell\":\"platform\",\"os\":\"windows\"}"); }
 // ---------------------------------------------------------------- section 137 (round P139): a friend's invite link from outside
 // The start that Windows gave the address reads it (dnlink::outside, the one reader) and hands the first window nine
-// digits, or the word "bad" for a friend's link that is not whole: never an address (LK-I4). The first frame checks
+// digits (or, 140.5, an invite's text), or the word "bad" for a friend's link that is not whole: never an address (LK-I4). The first frame checks
 // them again, shows its window and gives the page {"shell":"link"}; it holds one link, two minutes at most, until the
 // page answers link_taken (a page still loading gets it at its hello_state). The code is in no log (LK-I5).
+// Section 140.5 (round P143): a keyed link is the third kind. Its 121 characters travel as the nine digits do (to the
+// page as "invite", between two starts in the same WM_COPYDATA) and are a secret until used (140.6, LK-I12): in no log
+// line, and every copy this frame makes of them is wiped (the held one, the page's message, its wide copy, the
+// message between two starts). Not ours to wipe: the command line Windows built, and WebView2's own copy of the message.
 static const ULONG_PTR LINK_MARK = 0x444E4C4B;   // "DNLK": a second start's WM_COPYDATA
-struct LinkHeld { bool on = false, bad = false; string code; uint64_t at = 0; };
+struct LinkHeld { bool on = false, bad = false; string code, invite; uint64_t at = 0; };
 static LinkHeld g_link;
-static void link_wipe() { dnlink::wipe(g_link.code); g_link = LinkHeld(); }
-static void link_hold(bool bad, const string& code) {
+static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link = LinkHeld(); }
+// What is held is the one reader's own output and nothing else: nine digits, or an invite's text as invite_text
+// gives it (121 characters of a-z and 2-7), so the page's message below needs no escaping. Anything else is held as
+// a link that is not whole.
+static void link_hold(bool bad, const string& code, const string& invite) {
     link_wipe();
-    g_link.on = true; g_link.bad = bad; g_link.code = bad ? string() : code; g_link.at = GetTickCount64();
+    g_link.on = true; g_link.at = GetTickCount64();
+    if (!bad && dnlink::nine_digits(code)) g_link.code = code;
+    else if (!bad && dnlink::invite_text(invite, g_link.invite)) { }
+    else { dnlink::wipe(g_link.invite); g_link.bad = true; }
 }
 static void link_tell() {
     if (!g_link.on) return;
     if (GetTickCount64() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
-    string m = g_link.bad ? string("{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}") : "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"" + g_link.code + "\"}";
+    string m; m.reserve(64 + dnlink::INVITE_CHARS);   // one buffer, never grown: no copy of it is left behind unwiped
+    m += "{\"shell\":\"link\",\"kind\":\"friend\",";
+    if (g_link.bad) m += "\"bad\":true}";
+    else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }   // 140.5
+    else { m += "\"code\":\""; m += g_link.code; m += "\"}"; }
     wstring w = W(m);
     if (g_view) g_view->PostWebMessageAsJson(w.c_str());
     if (!w.empty()) SecureZeroMemory(&w[0], w.size() * sizeof(wchar_t));
     dnlink::wipe(m);
 }
-static void link_take(bool bad, const string& code) {   // the first frame, on its window's thread
+static void link_take(bool bad, const string& code, const string& invite) {   // the first frame, on its window's thread
     if (g_mode != Mode::FRAME) { log_line("REFUSED", "a friend's link while this window is the installer's or the removal's: dropped"); return; }
-    link_hold(bad, code);
-    log_line("LINK", bad ? "a friend's link that is not whole: the page is told" : "a friend's link: its code goes to the page's field");
+    link_hold(bad, code, invite);
+    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" :
+                     !g_link.invite.empty() ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field");
     show_window();
     link_tell();
 }
+// a second start's message: the word "bad", nine digits, or an invite's 121 characters, each checked again here
+// (LK-I11); 121 bytes at most are read of it
 static LRESULT link_copydata(const COPYDATASTRUCT* cd) {
     if (!cd || cd->dwData != LINK_MARK) return FALSE;
-    string d = cd->lpData && cd->cbData <= 16 ? string((const char*)cd->lpData, cd->cbData) : string();
-    bool known = d == "bad" || dnlink::nine_digits(d);
-    if (d == "bad") link_take(true, "");
-    else if (known) link_take(false, d);
-    else log_line("REFUSED", "a link message of another form: dropped");
+    string d = cd->lpData && cd->cbData <= dnlink::INVITE_CHARS ? string((const char*)cd->lpData, cd->cbData) : string();
+    bool known = true;
+    if (d == "bad") link_take(true, "", "");
+    else if (dnlink::nine_digits(d)) link_take(false, d, "");
+    else if (dnlink::invite_ok(d)) link_take(false, "", d);
+    else { known = false; log_line("REFUSED", "a link message of another form: dropped"); }
     dnlink::wipe(d);
     return known ? TRUE : FALSE;
 }
 static bool link_send(HWND first) {             // a second start: what it holds, to the first window
-    string d = g_link.bad ? string("bad") : g_link.code;
+    string d = g_link.bad ? string("bad") : !g_link.invite.empty() ? g_link.invite : g_link.code;
     COPYDATASTRUCT cd{}; cd.dwData = LINK_MARK; cd.cbData = (DWORD)d.size(); cd.lpData = (PVOID)d.data();
     DWORD_PTR res = 0;
     bool ok = SendMessageTimeoutW(first, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 5000, &res) != 0 && res == TRUE;

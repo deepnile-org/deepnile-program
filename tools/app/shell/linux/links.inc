@@ -8,17 +8,33 @@ static int g_links_opened = 0;
 // The start the desktop gave the address reads it (dnlink::outside in main) and hands the first frame nine digits over
 // the frame's socket (single.inc). Here the first frame shows its window and gives the page {"shell":"link"}; a page
 // still loading gets it at its hello_state. Never while the window is the installer's or the removal's.
+// 140.5 (round P143): a keyed link's 121 characters go the same way, as "invite". They are a secret (140.6, LK-I12):
+// the message and the script that carries it are each built in one buffer that never grows, given to the view here
+// (not through to_page, whose copies are not wiped) and wiped. What is held is the reader's own output (digits, or
+// a-z and 2-7), so the message is plain ASCII with no byte to escape but its own quotes.
 static void link_tell() {
     if (!g_link.on) return;
     if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
-    string m = g_link.bad ? string("{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}") : "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"" + g_link.code + "\"}";
-    to_page(m);
+    string m; m.reserve(64 + dnlink::INVITE_CHARS);
+    m += "{\"shell\":\"link\",\"kind\":\"friend\",";
+    if (g_link.bad) m += "\"bad\":true}";
+    else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }
+    else { m += "\"code\":\""; m += g_link.code; m += "\"}"; }
+    if (g_view) {
+        string script; script.reserve(2 * m.size() + 48);   // as to_view's: the frame's word as a JavaScript string
+        script += "window.__dnFrame&&window.__dnFrame(\"";
+        for (char ch : m) { if (ch == '"' || ch == '\\') script += '\\'; script += ch; }
+        script += "\")";
+        webkit_web_view_evaluate_javascript(g_view, script.c_str(), (gssize)script.size(), nullptr, nullptr, nullptr, nullptr, nullptr);
+        dnlink::wipe(script);
+    }
     dnlink::wipe(m);
 }
-static void link_take(bool bad, const string& code, const string& token) {
+static void link_take(bool bad, const string& code, const string& invite, const string& token) {
     if (!frame_mode()) { log_line("REFUSED", "a friend's link while this window is the installer's or the removal's: dropped"); return; }
-    link_hold(bad, code);
-    log_line("LINK", bad ? "a friend's link that is not whole: the page is told" : "a friend's link: its code goes to the page's field");
+    link_hold(bad, code, invite);
+    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" :
+                     !g_link.invite.empty() ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field");
     show_window(token);
     link_tell();
 }

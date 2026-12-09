@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.98";
-static const char* ROUND = "P142";
+static const char* VERSION = "0.1.99";
+static const char* ROUND = "P143";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -1469,6 +1469,7 @@ static double rc_made();                                 // recnew.inc: the time
 static bool g_frs_want = false;                         // section 133 (P135): the node's list of friends asked again (friends.inc)
 static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
 static void frs_event(const J& e);                      // friends.inc: a `pake` event of the friend's run
+static void frs_inv_event(const J& e);                  // friends.inc: an `invite` event (section 140, P143)
 #include "profile.inc"  // the children from the release profile (section 52)
 static bool history_key(unsigned char out[32]);   // below (section 34)
 static string hist_keep(const unsigned char k[32]);   // below (section 94.3)
@@ -1898,7 +1899,8 @@ static const char* OPS[] = {"hello", "state.get", "state.watch", "unwatch", "pre
                             "advice.get", "advice.decline",
                             "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get",
                             "device.list", "device.rename", "device.remove",
-                            "friend.list", "friend.invite", "friend.invite.cancel", "friend.accept", "friend.rename", "friend.remove"};
+                            "friend.list", "friend.invite", "friend.invite.cancel", "friend.accept", "friend.rename", "friend.remove",
+                            "friend.link", "friend.take"};   // 140.4 (P143): friend.link was missing since P139
 static void request_stop(const string& why);
 
 static J tail_lines(int n) {
@@ -2581,7 +2583,7 @@ static int selftest() {
     dnder::selftest(st_check);     // section 74: macOS's key reader, checked on every system
     {   // section 137 (P139): the friend's invite link, the one reader the frames compile too
         const char* lw = dnlink::selftest_fail();
-        check(!lw, lw ? (string("137: the friend's link: ") + lw).c_str() : "137: a friend's link gives its nine digits; every other form refused by its word; the pages' own address dropped");
+        check(!lw, lw ? (string("137: the friend's link: ") + lw).c_str() : "137: a friend's link gives its nine digits, a keyed one its 121 characters and the time it ends (140); every other form refused by its word; the pages' own address dropped");
     }
     {   // section 138 (P140): the owner's public id and an amount's rule
         const char* cw = cr_selftest_fail();
@@ -2590,6 +2592,10 @@ static int selftest() {
     {   // sections 132, 133, 135 (P142): the real node's forms (mt-node v9.8m to v9.8q), read by pure functions
         const char* pw = p142_selftest_fail();
         check(!pw, pw ? (string("P142: the real node's forms: ") + pw).c_str() : "P142: the node's refusals of a rename, a removal, a friend's code, a name, an ending, new words and a stop each give the engine's own word; a friend's run's failure words; recstat with due= and hear= is checking, without them (v9.8p) waiting; a stat's rec read");
+    }
+    {   // section 140 (P143): the keyed invite's words (mt-node v9.8r, directory-spec 3b.12), read by pure functions
+        const char* iw = frs_inv_selftest_fail();
+        check(!iw, iw ? (string("140: the keyed invite: ") + iw).c_str() : "140: an invite's failure words and the node's refusals of its lines each give the engine's own word; the answer of invite-new gives the text and its life, another form none; invite-status read, an older node's answer not");
     }
     {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
         const string w = mtid::tpm_form_selftest();

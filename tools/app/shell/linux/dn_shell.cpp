@@ -11,8 +11,9 @@
 //   dn-shell --sandbox-check   WebKit's sandbox can start here: exit 0, or 5 (section 105); test switches (with --test
 //   only): --test-sandbox apparmor|off, --test-sandbox-answer get|close, --test-sandbox-user apparmor|off
 //   --test-links gtk|own (with --test only): a test opens its links for real, by GtkUriLauncher or by 121's way
-//   dn-shell --link ADDRESS   a friend's invite link handed over by the desktop (section 137): these two words and no
-//                             other; a test names the data folder by the environment (DN_TEST_LINK_DATA)
+//   dn-shell --link ADDRESS   a friend's invite link handed over by the desktop (sections 137 and 140: nine digits, or
+//                             a keyed invite's text; 139 bytes read at most): these two words and no other; a test
+//                             names the data folder by the environment (DN_TEST_LINK_DATA)
 //
 // Exit codes: 0 the window closed (or a first frame was brought forward); 3 no web view; 5 WebKit's sandbox cannot
 // start here (its message shown, 105.2); 1 anything else.
@@ -54,8 +55,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.2.21";
-static const char* ROUND = "P139";
+static const char* VERSION = "0.2.22";
+static const char* ROUND = "P143";
 static const char* SCHEME = "deepnile";
 static const string BASE = "deepnile://app/";
 
@@ -219,16 +220,25 @@ static unsigned long x11_id_of(GtkWindow* w);
 static void upd_now();                       // install.inc: "Restart to update" (91.3)
 // section 137 (round P139): a friend's invite link from outside. One link held, two minutes at most, until the page
 // answers link_taken; nine digits or the fact of a link that is not whole, never an address (LK-I4); in no log (LK-I5)
-struct LinkHeld { bool on = false, bad = false; string code; int64_t at = 0; };
+// Section 140.5 (round P143): a keyed link is the third kind. Its 121 characters travel as the nine digits do and are
+// a secret until used (140.6, LK-I12): in no log line, and every copy this frame makes of them is wiped. Not ours to
+// wipe: the command line the desktop built, and WebKit's own copy of the page's message.
+struct LinkHeld { bool on = false, bad = false; string code, invite; int64_t at = 0; };
 static LinkHeld g_link;
-static void link_wipe() { dnlink::wipe(g_link.code); g_link = LinkHeld(); }
-static void link_hold(bool bad, const string& code) {
+static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link = LinkHeld(); }
+// What is held is the one reader's own output and nothing else: nine digits, or an invite's text as invite_text
+// gives it (121 characters of a-z and 2-7), so the page's message needs no escaping. Anything else is held as a link
+// that is not whole.
+static void link_hold(bool bad, const string& code, const string& invite) {
     link_wipe();
-    g_link.on = true; g_link.bad = bad; g_link.code = bad ? string() : code; g_link.at = mono_ms();
+    g_link.on = true; g_link.at = mono_ms();
+    if (!bad && dnlink::nine_digits(code)) g_link.code = code;
+    else if (!bad && dnlink::invite_text(invite, g_link.invite)) { }
+    else { dnlink::wipe(g_link.invite); g_link.bad = true; }
 }
 static void link_tell();                     // links.inc
 static bool frame_mode();                    // install.inc: this window is the program's own, not the installer's or the removal's
-static void link_take(bool bad, const string& code, const string& token);
+static void link_take(bool bad, const string& code, const string& invite, const string& token);
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (section 4; 75)
 #include "single.inc"                     // one window a user and data folder (75; SH8)
@@ -415,7 +425,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tray_tell(); links_tell(); link_tell(); }   // section 83; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4: the page has the code; the frame forgets it (LK-I5)
+        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") {
             string d = m.str("do");
@@ -655,12 +665,15 @@ int main(int argc, char** argv) {
     }
 
     if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
-        string code; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        // 140.5: 139 bytes at most are read (LK-I13); a keyed link gives its invite's text, a secret (140.6): the
+        // copies made here are wiped (argv itself stays: the starts further down hand it on, and it is the desktop's)
+        string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
         if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
-        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(link_addr, code, &why);
+        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(link_addr, code, invite, &why);
+        dnlink::wipe(link_addr);
         if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
-        link_hold(kind == dnlink::FRIEND_BAD, code);
-        dnlink::wipe(code);
+        link_hold(kind == dnlink::FRIEND_BAD, code, invite);
+        dnlink::wipe(code); dnlink::wipe(invite);
     }
     if (g_mode == Mode::FRAME && sys_installed()) sys_frame_start(argv);   // 99.7: this user's own install wins; the entry
     {   // 105: WebKit's sandbox can start here, or no web view at all (SB-I1): before the lock and before GTK

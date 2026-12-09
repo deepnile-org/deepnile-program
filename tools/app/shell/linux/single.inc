@@ -50,13 +50,18 @@ static string activation_token() {
 static int single_second() {
     if (g_background) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
     // 137.4: a start that holds a friend's link hands the first frame its nine digits, or the fact of a link that is
-    // not whole: never the address (LK-I4)
+    // not whole: never the address (LK-I4). 140.5: a keyed link's 121 characters go as `linkk <text> [token]`; the line
+    // is one buffer that never grows, wiped below (140.6)
     bool linked = g_link.on;
-    string line = !linked ? string("show") : g_link.bad ? string("linkbad") : "link " + g_link.code;
+    string line; line.reserve(8 + dnlink::INVITE_CHARS + 1 + 256 + 2);
+    if (!linked) line += "show";
+    else if (g_link.bad) line += "linkbad";
+    else if (!g_link.invite.empty()) { line += "linkk "; line += g_link.invite; }
+    else { line += "link "; line += g_link.code; }
     link_wipe();
     string tok = activation_token();
-    if (!tok.empty()) line += " " + tok;
-    line += "\n";
+    if (!tok.empty()) { line += ' '; line += tok; }
+    line += '\n';
     int64_t until = mono_ms() + 5000;
     while (mono_ms() < until) {                 // the first may still be starting: tried again for up to 5 s
         struct sockaddr_un a; socklen_t al = 0;
@@ -87,12 +92,16 @@ static int single_second() {
     return 1;
 }
 
-// the first frame's side: a request read on the main loop, at most 512 bytes within 2 s
+// the first frame's side: a request read on the main loop, at most 512 bytes within 2 s (the longest whole line is
+// `linkk`, its 121 characters and a token of 256: 384 bytes). 140.6: a request may hold an invite's text, so what was
+// read is wiped at every end: the connection's buffer (reserved once, so it never leaves a copy behind) and the
+// read's own bytes
 struct OneConn { int fd; string buf; guint io; guint timer; };
 static void one_end(OneConn* c) {
     if (c->io) g_source_remove(c->io);
     if (c->timer) g_source_remove(c->timer);
     close(c->fd);
+    dnlink::wipe(c->buf);
     delete c;
 }
 static gboolean one_timeout(gpointer p) { OneConn* c = (OneConn*)p; c->timer = 0; log_line("REFUSED", "a second start's request that never came whole"); one_end(c); return G_SOURCE_REMOVE; }
@@ -103,6 +112,7 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return G_SOURCE_CONTINUE;
     if (n <= 0) { c->io = 0; one_end(c); return G_SOURCE_REMOVE; }
     c->buf.append(b, (size_t)n);
+    { volatile char* vb = b; for (size_t i = 0; i < sizeof b; i++) vb[i] = 0; }   // 140.6
     size_t k = c->buf.find('\n');
     if (k == string::npos) {
         if (c->buf.size() > 512) { log_line("REFUSED", "a second start's request too long"); c->io = 0; one_end(c); return G_SOURCE_REMOVE; }
@@ -112,9 +122,13 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
     string tok;
     bool ok = line == "show";
     // 137.4: "link NNNNNNNNN [token]" and "linkbad [token]" beside "show [token]": the word, then the token's rule
-    int linked = 0;                              // 1 a friend's link, 2 one that is not whole
-    string code, rest;
+    // 140.5: "linkk <121 characters> [token]", a keyed link's invite, read again by the one reader before it is
+    // believed (LK-I11); never logged, wiped below
+    int linked = 0;                              // 1 a friend's link, 2 one that is not whole, 3 a keyed one
+    string code, invite, rest;
+    const size_t kend = 6 + dnlink::INVITE_CHARS;   // "linkk " and the text
     if (line.compare(0, 5, "link ") == 0 && line.size() >= 14 && (line.size() == 14 || line[14] == ' ')) { code = line.substr(5, 9); linked = dnlink::nine_digits(code) ? 1 : 0; rest = line.size() > 15 ? line.substr(15) : string(); if (line.size() == 15) linked = 0; }
+    else if (line.compare(0, 6, "linkk ") == 0 && line.size() >= kend && (line.size() == kend || line[kend] == ' ')) { invite = line.substr(6, dnlink::INVITE_CHARS); linked = dnlink::invite_ok(invite) ? 3 : 0; rest = line.size() > kend + 1 ? line.substr(kend + 1) : string(); if (line.size() == kend + 1) linked = 0; }
     else if (line == "linkbad") linked = 2;
     else if (line.compare(0, 8, "linkbad ") == 0 && line.size() > 8) { linked = 2; rest = line.substr(8); }
     if (linked) {
@@ -128,7 +142,7 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
         for (char ch : tok) if (ch < 0x21 || ch > 0x7e) ok = false;
     }
     if (ok && linked) {
-        link_take(linked == 2, code, tok);
+        link_take(linked == 2, code, invite, tok);
         ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
         (void)put;
     } else if (ok) {
@@ -136,7 +150,7 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
         ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
         (void)put;
     } else log_line("REFUSED", "a second start's request the frame does not know");
-    dnlink::wipe(code); dnlink::wipe(line); dnlink::wipe(c->buf);
+    dnlink::wipe(code); dnlink::wipe(invite); dnlink::wipe(line); dnlink::wipe(c->buf);
     c->io = 0; one_end(c);
     return G_SOURCE_REMOVE;
 }
@@ -145,6 +159,7 @@ static gboolean one_accept(gint fd, GIOCondition, gpointer) {
     if (c < 0) return G_SOURCE_CONTINUE;
     if (!peer_is_me(c)) { close(c); log_line("REFUSED", "a second start of another user"); return G_SOURCE_CONTINUE; }
     OneConn* oc = new OneConn{c, "", 0, 0};
+    oc->buf.reserve(1200);                       // 512 with no end and one more read of 600: it never grows (140.6)
     oc->io = g_unix_fd_add(c, (GIOCondition)(G_IO_IN | G_IO_HUP | G_IO_ERR), one_read, oc);
     oc->timer = g_timeout_add(2000, one_timeout, oc);
     return G_SOURCE_CONTINUE;

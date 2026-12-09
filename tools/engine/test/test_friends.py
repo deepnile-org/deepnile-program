@@ -144,12 +144,12 @@ def fd3():
         row = wait_for(lambda: next((f for f in lst(c).get("friends", []) if f.get("id") == FC[:16] and f.get("name") == C_NAME), None), 10) or {}
         file_ok = wait_for(lambda: friends(e) == [SELF, C1], 10)
         rr = r.get("r") or {}
-        ok = (ok_up and empty == ("bad_request", "name") and r.get("ok") and rr.get("code") == CODE and rr.get("life_s") == 86400 and rr.get("link") is None
+        ok = (ok_up and empty == ("bad_request", "name") and r.get("ok") and rr.get("code") == CODE and rr.get("life_s") == 86400 and rr.get("link") == LINK + CODE   # (P143: "no link" was stale since P139)
               and len(line) == 5 and line[:2] == ["pake", "show"] and line[2].startswith("fr-") and line[3:] == ["friend", "sign"]
               and i1.get("state") == "showing" and i1.get("code") == CODE and i1.get("name") == C_NAME and 86000 < i1.get("life_s", 0) <= 86400
               and busy == ("busy", "inviting") and bool(four) and bool(done) and named == f"dir friend name {FC} {q(C_NAME)}"
               and row.get("state") == "mutual" and row.get("on") == 1 and bool(file_ok))
-        report("FD3", ok, f"an empty name {empty}; the invite's answer holds the code and 24 hours {rr.get('code') == CODE}/{rr.get('life_s')}, no link {rr.get('link') is None}; the node's line "
+        report("FD3", ok, f"an empty name {empty}; the invite's answer holds the code and 24 hours {rr.get('code') == CODE}/{rr.get('life_s')}, the code's link {rr.get('link') == LINK + CODE}; the node's line "
                f"{[x if not x.startswith('fr-') else 'fr-…' for x in line]}; the watch says showing with the name {i1.get('state')}/{i1.get('name') == C_NAME}; a second invite {busy}; "
                f"a wrong try shows 4 left {bool(four)}; done {bool(done)}; the typed name given to the node for his key {named == f'dir friend name {FC} {q(C_NAME)}'}; "
                f"the list holds him, mutual, one on {row.get('state')}/{row.get('on')}; his device in the friends file {bool(file_ok)}")
@@ -385,7 +385,7 @@ def fd12():
                  ("a query", LINK + "428913705?a=1", "code"), ("a fragment", LINK + "428913705#x", "code"), ("a trailing slash", LINK + "428913705/", "code"),
                  ("no code", LINK, "code"), ("a percent form", LINK + "%34%32%38913705", "code"), ("the pages' own address", "deepnile://app/main/index.html", "kind"),
                  ("another word", "deepnile://friends/428913705", "kind"), ("a port", "deepnile://friend:80/428913705", "kind"), ("one slash", "deepnile:/friend/428913705", "kind"),
-                 ("another scheme", "https://friend/428913705", "scheme"), ("an empty text", "", "scheme"), ("65 bytes", LINK + "428913705" + "0" * 38, "long"),
+                 ("another scheme", "https://friend/428913705", "scheme"), ("an empty text", "", "scheme"), ("65 bytes", LINK + "428913705" + "0" * 38, "code"), ("140 bytes", LINK + "428913705" + "0" * 113, "long"),   # (140.4: the bound is 139)
                  ("a space", LINK + "428 913 705", "form"), ("a space before", " " + LINK + "428913705", "form"), ("digits of another script", LINK + "٤٢٨913705", "form"),
                  ("a number, not a text", 428913705, "form"), ("a list", [LINK + "428913705"], "form")]
         got = [(n, err(c.call("friend.link", {"link": v})), w) for n, v, w in cases]
@@ -504,7 +504,349 @@ def fd16():
         e.close()
 
 
-TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13, "FD14": fd14, "FD15": fd15, "FD16": fd16}
+# ---------------------------------------------------------------- program-spec 140 (P143): the keyed invite
+# The fake node answers directory-spec 3b.12's four lines when friends.json holds "invite" (a node of v9.8r), and the
+# older node's usage line when it does not. INV is the suite's own made-up text: no home ever made it.
+INV = "kafnfuws2" + "ljnfuws2" * 12 + "pbldievf" + "uws2ljnf"
+INV_ENDS = 0x12345678   # the time the made-up text says it ends: long past
+SHOW = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]}
+
+
+def inv_live(seconds=3600):
+    """a text of the form that ends SECONDS from now: the made-up one with its four bytes of time written again (its
+    six check bytes then say nothing true: the fake node checks the form alone, as the engine does)"""
+    import base64
+    import struct
+    import time
+    b = bytearray(base64.b32decode(INV[1:].upper()))
+    b[65:69] = struct.pack("<I", int(time.time()) + seconds)
+    return "k" + base64.b32encode(bytes(b)).decode().lower()
+
+
+def new_friend(k, d):
+    return [fr(k, made=1765300000, ndev=1, up_=1, seen=0), fdev(k, d)]
+
+
+def fd17():
+    """the invite made: the node is asked for an invite after the code; the answer is keyed; signing ends the code; done names the friend"""
+    new = {"answer": f"invite {INV} life 86400",
+           "events": [[0.1, {"state": "waiting"}], [1.5, {"state": "signing"}], [1.0, {"state": "done", "friend": FC, "_lines": new_friend(FC, C1)}]]}
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={"new": new})
+    try:
+        known(c, 0)
+        import time
+        t0 = time.time()
+        r = c.call("friend.invite", {"name": C_NAME})
+        rr = r.get("r") or {}
+        lines = [x for x in taken(e) if x.startswith("dir friend invite-")]
+        pk = [x.split(" ")[1] for x in taken(e, "frpake")]
+        i1 = invite(c) or {}
+        busy = err(c.call("friend.invite", {"name": "Another"}))
+        signing = wait_for(lambda: (invite(c) or {}).get("state") == "joining", 6)
+        i2 = invite(c) or {}
+        code_ended = wait_for(lambda: "pake cancel friend" in taken(e, "frpake"), 4)
+        done = wait_for(lambda: (invite(c) or {}).get("state") == "done", 6)
+        i3 = invite(c) or {}
+        named = wait_for(lambda: next((x for x in taken(e) if x.startswith("dir friend name " + FC + " ")), None), 8) or ""
+        row = wait_for(lambda: next((f for f in lst(c).get("friends", []) if f.get("id") == FC[:16] and f.get("name") == C_NAME), None), 10) or {}
+        ok = (ok_up and r.get("ok") and rr.get("code") == CODE and rr.get("keyed") is True and rr.get("link") == LINK + INV and len(rr.get("link") or "") == 139
+              and t0 + 86000 < rr.get("ends", 0) < t0 + 86500 and pk[:1] == ["show"] and len(lines) == 1 and lines[0].startswith("dir friend invite-new fi-")
+              and i1.get("state") == "showing" and i1.get("keyed") is True and i1.get("side") == "home" and i1.get("link") == LINK + INV and i1.get("code") == CODE and i1.get("name") == C_NAME
+              and busy == ("busy", "inviting") and bool(signing) and i2.get("step") == "signing" and "link" not in i2 and "code" not in i2 and bool(code_ended)
+              and bool(done) and i3.get("keyed") is True and named == f"dir friend name {FC} {q(C_NAME)}" and row.get("state") == "mutual")
+        report("FD17", ok, f"friend.invite: the code {rr.get('code') == CODE}, keyed {rr.get('keyed')}, a link of 139 characters that is the node's text {rr.get('link') == LINK + INV}, "
+               f"ends a day from now {t0 + 86000 < rr.get('ends', 0) < t0 + 86500}; the node's lines: the code first {pk[:1]}, then one invite-new with a name of its own {len(lines) == 1}; "
+               f"the watch shows it, keyed, with link and code {i1.get('state')}/{i1.get('keyed')}; a second invite {busy}; the link opened: joining, step {i2.get('step')!r}, no link and no code "
+               f"left in the object {'link' not in i2 and 'code' not in i2}, the code ended at the node {bool(code_ended)}; done {bool(done)}, still said keyed {i3.get('keyed')}; "
+               f"the typed name given for the new key {named == f'dir friend name {FC} {q(C_NAME)}'}; listed {row.get('state')} (140.1, 140.4, LK-I16)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd18():
+    """an older node (no invite lines): the code and the nine digits' link, as section 137 gave them"""
+    e, c, ok_up = home([], pake={"show": SHOW})
+    try:
+        known(c, 0)
+        rr = c.call("friend.invite", {"name": C_NAME}).get("r") or {}
+        i1 = invite(c) or {}
+        asked = [x for x in taken(e) if x.startswith("dir friend invite-new ")]
+        ok = (ok_up and rr.get("code") == CODE and rr.get("keyed") is False and rr.get("link") == LINK + CODE and i1.get("keyed") is False and i1.get("link") == LINK + CODE
+              and len(asked) == 1 and "invite " + INV[:8] not in e.log())
+        report("FD18", ok, f"an older node: the invite was asked for once {len(asked) == 1} and not given; the answer is not keyed {rr.get('keyed') is False} and its link is the code's "
+               f"{rr.get('link') == LINK + CODE}; the watch the same {i1.get('link') == LINK + CODE} (140.1)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd19():
+    """friend.link for a keyed link: its text, its time, over; the refusals; nothing asked of the node"""
+    e, c, ok_up = home([], invite={})
+    try:
+        known(c, 0)
+        wait_for(lambda: any(x == "dir friend invite-status" for x in taken(e)), 5)
+        before = len(taken(e)) + len(taken(e, "frpake"))
+        live = inv_live()
+        a = c.call("friend.link", {"link": LINK + INV}).get("r") or {}
+        b = c.call("friend.link", {"link": "DEEPNILE://FRIEND/" + live.upper()}).get("r") or {}
+        cases = [("120 characters", LINK + INV[:-1], "code"), ("122 characters", LINK + INV + "a", "long"), ("a digit that base32 lacks", LINK + INV[:40] + "1" + INV[41:], "code"),
+                 ("another first letter", LINK + "j" + INV[1:], "code"), ("another form byte", LINK + INV[:2] + "a" + INV[3:], "code"),
+                 ("a slash after it", LINK + INV[:-1] + "/", "code"), ("a query in it", LINK + INV[:-2] + "?a", "code"), ("140 bytes", LINK + INV + "/", "long"),
+                 ("nine digits and then the text", LINK + "428913705" + INV[:100], "code")]
+        got = [(n, err(c.call("friend.link", {"link": v})), w) for n, v, w in cases]
+        wrong = [f"{n}: {g}" for n, g, w in got if g != ("bad_request", w)]
+        after = len(taken(e)) + len(taken(e, "frpake"))
+        ok = (ok_up and a == {"invite": INV, "ends": INV_ENDS, "over": True} and b.get("invite") == live and b.get("over") is False and "code" not in b
+              and not wrong and after == before and invite(c) is None)
+        report("FD19", ok, f"friend.link: a keyed link gives its text, the time it ends and that it is over {a == {'invite': INV, 'ends': INV_ENDS, 'over': True}}; one in upper case that ends "
+               f"in an hour: the text in lower case, not over, no code {b.get('invite') == live and b.get('over') is False and 'code' not in b}; {len(cases)} refusals each by its word "
+               f"{wrong or 'all'}; the node asked nothing {after == before}; no run began {invite(c) is None} (140.4, LK-I10, LK-I13, LK-I14)")
+        c.close()
+    finally:
+        e.close()
+
+
+def fd20():
+    """friend.take: refused before the node; the node's line; looking, signing, done with the name; the node's refusals"""
+    out = []
+    take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [1.2, {"state": "signing"}], [0.8, {"state": "done", "friend": FC, "_lines": new_friend(FC, C1)}]]}
+    e, c, ok_up = home([], invite={"take": take})
+    try:
+        known(c, 0)
+        live = inv_live()
+        n0 = len([x for x in taken(e) if x.startswith("dir friend invite-take")])
+        pre = [err(c.call("friend.take", {"invite": v, "name": "N"})) for v in (INV[:-1], "428913705", LINK + live, "", 7)]
+        over = err(c.call("friend.take", {"invite": INV, "name": "N"}))
+        noname = err(c.call("friend.take", {"invite": live, "name": "  "}))
+        n1 = len([x for x in taken(e) if x.startswith("dir friend invite-take")])
+        r = c.call("friend.take", {"invite": live.upper(), "name": " " + C_NAME + " "})
+        line = next((x for x in taken(e) if x.startswith("dir friend invite-take ")), "").split(" ")
+        i1 = invite(c) or {}
+        busy = err(c.call("friend.take", {"invite": live, "name": "Another"}))
+        busy2 = err(c.call("friend.invite", {"name": "Another"}))
+        signing = wait_for(lambda: (invite(c) or {}).get("step") == "signing", 6)
+        done = wait_for(lambda: (invite(c) or {}).get("state") == "done", 6)
+        named = wait_for(lambda: next((x for x in taken(e) if x.startswith("dir friend name " + FC + " ")), None), 8) or ""
+        nopake = taken(e, "frpake") == []
+        ok = (ok_up and all(x == ("bad_request", "invite") for x in pre) and over == ("bad_request", "over") and noname == ("bad_request", "name") and n0 == n1 == 0
+              and r.get("ok") and len(line) == 5 and line[3] == live and line[4].startswith("fi-")
+              and i1.get("state") == "joining" and i1.get("keyed") is True and i1.get("side") == "new" and i1.get("step") == "looking" and i1.get("name") == C_NAME
+              and "link" not in i1 and "invite" not in i1 and live not in json.dumps(i1) and busy == busy2 == ("busy", "inviting")
+              and bool(signing) and bool(done) and named == f"dir friend name {FC} {q(C_NAME)}" and nopake)
+        out.append(("a take to its end", ok, f"texts that do not read refused before the node {pre} (lines sent {n1}); one that is over {over}; no name {noname}; the take ok {r.get('ok')}; "
+                    f"the node got the text in lower case and a name of its own {len(line) == 5 and line[3] == live}; the watch: joining, keyed, looking, no text in it "
+                    f"{i1.get('state')}/{i1.get('step')}/{live not in json.dumps(i1)}; a second take and an invite meanwhile {busy}/{busy2}; signing {bool(signing)}; done {bool(done)}; "
+                    f"the name given {named == f'dir friend name {FC} {q(C_NAME)}'}; no line to the code's slot {nopake}"))
+        c.close()
+    finally:
+        e.close()
+    for ans, want in (("err the invite's text does not check", ("bad_request", "invite")), ("err the invite is over", ("bad_request", "over")), ("err your own invite", ("bad_request", "own")),
+                      ("err no answer", ("not_available", "linked")), ("err invite needs --owner-key (the owner's home device)", ("not_available", "not_home")),
+                      ("err peers file", ("not_ready", "node")), ("err no link pairing", ("not_ready", "node")),
+                      ("err dir friend list | name KEYHEX NAME | end KEYHEX | look | status", ("not_available", "old"))):
+        e, c, ok_up = home([], invite={"take": {"answer": ans, "events": []}})
+        try:
+            known(c, 0)
+            got = err(c.call("friend.take", {"invite": inv_live(), "name": A_NAME}))
+            none = invite(c) is None
+            raw = ans in e.log()
+            out.append((ans[:28], ok_up and got == want and none and not raw, f"{got}, no run left {none}, the node's own line in the log {raw}"))
+            c.close()
+        finally:
+            e.close()
+    report("FD20", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (140.3, 140.4)")
+
+
+def fd21():
+    """3b.12's words for an invite's run that failed, on each side, each as the engine's own and never the node's"""
+    out = []
+    words = (("expired", "expired"), ("used", "used"), ("your own invite", "own"), ("old owner", "own"), ("clocks apart", "clock"), ("too many friends", "full"),
+             ("no answer", "no_answer"), ("bad offer", "no_answer"), ("no link pairing", "no_answer"), ("peers file", "other"), ("a word of a later node", "other"))
+    for word, want in words:
+        take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.3, {"state": "signing"}], [0.3, {"state": "failed", "why": word}]]}
+        e, c, ok_up = home([], invite={"take": take})
+        try:
+            known(c, 0)
+            r = c.call("friend.take", {"invite": inv_live(), "name": A_NAME})
+            end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+            i = invite(c) or {}
+            raw = word in json.dumps(i) and word != want
+            out.append(("taken: " + word, ok_up and r.get("ok") and bool(end) and i.get("why") == want and i.get("keyed") is True and i.get("side") == "new" and not raw, f"{i.get('why')}"))
+            c.close()
+        finally:
+            e.close()
+    for word, want in (("expired", "expired"), ("clocks apart", "clock"), ("no answer", "no_answer"), ("your own invite", "own")):
+        new = {"answer": f"invite {INV} life 86400", "events": [[0.1, {"state": "waiting"}], [0.4, {"state": "failed", "why": word}]]}
+        e, c, ok_up = home([], pake={"show": SHOW}, invite={"new": new})
+        try:
+            known(c, 0)
+            c.call("friend.invite", {"name": A_NAME})
+            end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+            i = invite(c) or {}
+            code_ended = wait_for(lambda: "pake cancel friend" in taken(e, "frpake"), 4)
+            out.append(("made: " + word, ok_up and bool(end) and i.get("why") == want and i.get("keyed") is True and i.get("side") == "home" and "link" not in i and bool(code_ended),
+                        f"{i.get('why')}, the code ended with it {bool(code_ended)}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD21", not bad, f"{len(out)} endings of an invite's run, each said as the engine's own word and never as the node's; a made invite's failure ends its code: {bad or 'all as wanted'} (140.2, 140.3, LK-I17)")
+
+
+def fd22():
+    """the cancel on each side; `busy invite` from a run the engine has none of; the code's end ends the invite, and a code's failure too"""
+    out = []
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={})
+    try:
+        known(c, 0)
+        c.call("friend.invite", {"name": A_NAME})
+        r = c.call("friend.invite.cancel")
+        both = "pake cancel friend" in taken(e, "frpake") and "dir friend invite-cancel made" in taken(e)
+        gone = wait_for(lambda: invite(c) is None, 4)
+        wait_for(lambda: False, 0.5)   # the node's two `failed cancelled` come after: they must start nothing
+        still = invite(c) is None
+        c.call("friend.take", {"invite": inv_live(), "name": A_NAME})
+        r2 = c.call("friend.invite.cancel")
+        taken_side = "dir friend invite-cancel taken" in taken(e)
+        nomore = taken(e, "frpake").count("pake cancel friend") == 1
+        r3 = c.call("friend.invite", {"name": A_NAME})
+        out.append(("the cancel", ok_up and r.get("ok") and both and bool(gone) and still and r2.get("ok") and taken_side and nomore and (r3.get("r") or {}).get("keyed") is True,
+                    f"a made invite: the code and the invite both ended at the node {both}, gone {bool(gone)} and still gone {still}; an invite being taken: its own cancel {taken_side}, "
+                    f"no line to the code's slot for it {nomore}; a new invite after both, keyed {(r3.get('r') or {}).get('keyed')}"))
+        c.close()
+    finally:
+        e.close()
+    none = "INVITE side=made state=none\nINVITE side=taken state=none"   # (a status that showed the made one would have the engine show it as found: FD23)
+    for side in ("made", "taken"):
+        e, c, ok_up = home([], pake={"show": SHOW}, invite={"orphan": side, "status": none})
+        try:
+            known(c, 0)
+            r = c.call("friend.invite", {"name": A_NAME}) if side == "made" else c.call("friend.take", {"invite": inv_live(), "name": A_NAME})
+            lines = [x.split(" ")[2] + (" " + x.split(" ")[3] if "cancel" in x else "") for x in taken(e) if x.startswith("dir friend invite-") and "status" not in x]
+            want = ["invite-new", "invite-cancel made", "invite-new"] if side == "made" else ["invite-take", "invite-cancel taken", "invite-take"]
+            i = invite(c) or {}
+            out.append((f"a {side} invite the engine had none of", ok_up and r.get("ok") and lines == want and i.get("keyed") is True, f"{r.get('ok')}, the node's lines {lines}, keyed {i.get('keyed')}"))
+            c.close()
+        finally:
+            e.close()
+    done = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}], [0.8, {"state": "done", "friend": FC, "_lines": new_friend(FC, C1)}]]}
+    tries = {"answer": f"code {CODE} life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}], [0.8, {"state": "failed", "why": "5 wrong tries"}]]}
+    for name_, show, state, why in (("the code typed first", done, "done", None), ("five wrong tries of the code", tries, "failed", "tries")):
+        e, c, ok_up = home([], pake={"show": show}, invite={})
+        try:
+            known(c, 0)
+            c.call("friend.invite", {"name": C_NAME})
+            end = wait_for(lambda: (invite(c) or {}).get("state") == state, 6)
+            i = invite(c) or {}
+            ended = wait_for(lambda: "dir friend invite-cancel made" in taken(e), 4)
+            out.append((name_, ok_up and bool(end) and bool(ended) and i.get("keyed") is False and i.get("why") == why, f"{i.get('state')} {i.get('why')}, the invite ended at the node {bool(ended)}, "
+                        f"the run said as the code's {i.get('keyed') is False}"))
+            c.close()
+        finally:
+            e.close()
+    report("FD22", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (140.1, 140.4, LK-I16)")
+
+
+def fd23():
+    """the node restarted while a keyed invite shows: the link kept, the code dropped; and an invite found at the engine's start"""
+    import signal
+    from test_pair import node_pids
+    from test_profile import node_state
+    out = []
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={"kept": 5000})   # a node that starts again holds a made invite with 5,000 s left, as one taken up from its file
+    try:
+        known(c, 0)
+        found0 = wait_for(lambda: (invite(c) or {}).get("found") is True, 8)   # (the first node too: the engine did not make it)
+        i0 = invite(c) or {}
+        out.append(("an invite found at the engine's start", ok_up and bool(found0) and i0.get("state") == "showing" and i0.get("keyed") is True and i0.get("link") is None
+                    and i0.get("code") is None and i0.get("name") == "" and 4000 < i0.get("life_s", 0) <= 5000,
+                    f"shown {i0.get('state')}, keyed {i0.get('keyed')}, no link {i0.get('link') is None}, no code {i0.get('code') is None}, no name {i0.get('name') == ''}, about 5,000 s left {i0.get('life_s')}"))
+        r = c.call("friend.invite.cancel")
+        cancelled = wait_for(lambda: "dir friend invite-cancel made" in taken(e), 4)
+        out.append(("its cancel", r.get("ok") and bool(cancelled) and invite(c) is None, f"the node told {bool(cancelled)}, gone {invite(c) is None}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={})
+    try:
+        known(c, 0)
+        rr = c.call("friend.invite", {"name": C_NAME}).get("r") or {}
+        frscript(e, lines=[], pake={"show": SHOW}, invite={"kept": 5000})   # what the next node will hold
+        pids = node_pids(e)
+        for p in pids:
+            try:
+                os.kill(p, signal.SIGTERM)
+            except OSError:
+                pass
+        nocode = wait_for(lambda: (invite(c) or {}).get("state") == "showing" and (invite(c) or {}).get("code") is None, 15)
+        i1 = invite(c) or {}
+        back = wait_for(lambda: node_state(c) == "up" and len(node_pids(e)) > len(pids), 30)
+        kept = wait_for(lambda: 4000 < (invite(c) or {}).get("life_s", 0) <= 5000, 15)
+        i2 = invite(c) or {}
+        out.append(("the node restarted while the invite showed", ok_up and rr.get("keyed") is True and bool(nocode) and i1.get("link") == LINK + INV and i1.get("name") == C_NAME
+                    and bool(back) and bool(kept) and i2.get("state") == "showing" and i2.get("link") == LINK + INV and i2.get("code") is None,
+                    f"the run stayed with its link and name and no code {bool(nocode)}; the node back {bool(back)}; the new node's word taken, the time left its own {bool(kept)} ({i2.get('life_s')}); "
+                    f"still showing the link {i2.get('link') == LINK + INV}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={})
+    try:
+        known(c, 0)
+        c.call("friend.invite", {"name": C_NAME})
+        frscript(e, lines=[], pake={"show": SHOW}, invite={})   # the next node holds none: its file was gone
+        pids = node_pids(e)
+        for p in pids:
+            try:
+                os.kill(p, signal.SIGTERM)
+            except OSError:
+                pass
+        failed = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 45)
+        i3 = invite(c) or {}
+        out.append(("the node came back with no invite", ok_up and bool(failed) and i3.get("why") == "node_gone" and "link" not in i3, f"{i3.get('state')} {i3.get('why')}, no link left {'link' not in i3}"))
+        c.close()
+    finally:
+        e.close()
+    report("FD23", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (140.2)")
+
+
+def fd24():
+    """LK-I12: after an invite made and used, one taken, a refused take and links read, the log and the diagnostics file hold no text, link, key or name"""
+    new = {"answer": f"invite {INV} life 86400", "events": [[0.1, {"state": "waiting"}], [0.5, {"state": "signing"}], [0.4, {"state": "done", "friend": FC, "_lines": new_friend(FC, C1)}]]}
+    take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.4, {"state": "failed", "why": "used"}]]}
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={"new": new, "take": take})
+    try:
+        known(c, 0)
+        c.call("friend.invite", {"name": C_NAME})
+        wait_for(lambda: (invite(c) or {}).get("state") == "done", 8)
+        c.call("friend.invite.cancel")
+        live = inv_live()
+        c.call("friend.link", {"link": LINK + live})
+        c.call("friend.link", {"link": LINK + live[:-1]})
+        c.call("friend.take", {"invite": live, "name": "Typed name"})
+        wait_for(lambda: (invite(c) or {}).get("state") == "failed", 8)
+        c.call("friend.invite.cancel")
+        frscript(e, lines=new_friend(FC, C1), pake={"show": SHOW}, invite={"take": {"answer": "err the invite's text does not check", "events": []}})
+        c.call("friend.take", {"invite": live, "name": "Second name"})
+        wait_for(lambda: False, 0.6)
+        log = e.log()
+        d = c.call("diag.make")
+        text = log + json.dumps(d, ensure_ascii=False)
+        runs = [n for n, v in (("the made invite's text", INV), ("the taken invite's text", live)) for k in range(0, 121 - 20, 7) if v[k:k + 20] in text]
+        leaks = sorted(set(runs)) + [n for n, v in (("a link", LINK), ("an owner key", FC), ("a device key", C1), ("a name", C_NAME), ("the typed name", "Typed name"), ("the second name", "Second name"),
+                                                    ("the code", CODE)) if v in text]
+        ok = ok_up and not leaks and "the invite: showing, with its code" in log and "the node refused the invite's take (invite)" in log
+        report("FD24", ok, f"the log and the diagnostics file after an invite made and used, links read, an invite taken and told used, and a refused take: {leaks or 'no text, no link, no key, no name and no code'} "
+               f"(LK-I12, FRD-I4); the log's own lines there {'the invite: showing, with its code' in log}/{'the node refused the invite' in log}")
+        c.close()
+    finally:
+        e.close()
+
+
+TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13, "FD14": fd14, "FD15": fd15, "FD16": fd16,
+         "FD17": fd17, "FD18": fd18, "FD19": fd19, "FD20": fd20, "FD21": fd21, "FD22": fd22, "FD23": fd23, "FD24": fd24}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -309,6 +309,8 @@ def friend(line):
     sc = fr_script()
     w = line.split(" ")
     what = w[2] if len(w) > 2 else ""
+    if what.startswith("invite-"):   # program-spec 140 (P143): directory-spec 3b.12's lines (mt-node v9.8r)
+        return frinvite(sc, w) + "\n"
     if what == "list":
         if "raw" in sc:
             return sc["raw"]
@@ -353,8 +355,111 @@ def friend_refusal(sc, w):
     return None if live else "err no such friend"
 
 
+# program-spec 140 (P143): the keyed invite's two slots (directory-spec 3b.12: one invite made, one being taken)
+INV_TEXT = "kafnfuws2" + "ljnfuws2" * 12 + "pbldievf" + "uws2ljnf"   # a made-up text of the right form: no home ever made it
+INV_USAGE = "err dir friend invite-new NAME | dir friend invite-take TEXT NAME | dir friend invite-cancel made|taken | dir friend invite-status"
+INV_OLD = "err dir friend list | name KEYHEX NAME | end KEYHEX | look | status"   # what a node before v9.8r answers
+INV = {"made": {"live": False, "gen": 0, "state": "none", "until": 0.0}, "taken": {"live": False, "gen": 0, "state": "none", "until": 0.0}}
+INV_DEFAULT = {"new": {"answer": "invite " + INV_TEXT + " life 86400", "events": [[0.1, {"state": "waiting"}]]},
+               "take": {"answer": "ok", "events": [[0.1, {"state": "looking"}]]}}
+
+
+def inv_text_ok(t):
+    """3b.12's text as far as its form goes: k (either case) and 120 base32 characters whose first byte is the form 1"""
+    t = t.lower()
+    return len(t) == 121 and t[0] == "k" and all(ch in "abcdefghijklmnopqrstuvwxyz234567" for ch in t[1:]) and t[1] == "a" and t[2] in "efgh"
+
+
+def frinvite(sc, w):
+    """`dir friend invite-new NAME`, `invite-take TEXT NAME`, `invite-cancel made|taken`, `invite-status` (directory-spec
+    3b.12, mt-node v9.8r; program-spec 140, P143), answered in the real node's forms as friends.json's "invite" scripts
+    them: {"new"|"take": {"answer", "events": [[seconds, an invite event's fields], ...]}, "orphan": "made"|"taken" (that
+    slot holds a run from the start, one whose end the engine never saw, until a cancel), "kept": seconds (a made invite
+    that waits from the start with that long left: the node took it up from its file)}. No "invite" in the script:
+    the usage line of a node before v9.8r. Its events are `{"ev": "invite", "side": "made"|"taken", ...}`; an event's
+    "_lines" are added to the script's lines first (the new friend), as frpake's. A slot holds one run: a second
+    `invite-new` or `invite-take` is `busy invite`; a run lives from an answer `invite ...` or `ok` until its `done` or
+    `failed` event or a cancel, and a cancelled run's later events are not said. "home": false in the script: `err invite
+    needs --owner-key (the owner's home device)`. A text that is not of the form: `err the invite's text does not check`"""
+    if "invite" not in sc:
+        return INV_OLD
+    isc = sc.get("invite") or {}
+    what = w[2]
+    for side in ("made", "taken"):
+        if isc.get("orphan") == side and not INV[side].get("orphan_done"):
+            INV[side].update(orphan_done=True, live=True, state="waiting" if side == "made" else "looking", until=mono() + 80000)
+    if isc.get("kept") and not INV["made"].get("kept_done"):
+        INV["made"].update(kept_done=True, live=True, state="waiting", until=mono() + float(isc["kept"]))
+    if what == "invite-status" and len(w) == 3:
+        if "status" in isc:
+            return isc["status"].rstrip("\n")
+        out = []
+        for side in ("made", "taken"):
+            s = INV[side]
+            if s["state"] == "none":
+                out.append(f"INVITE side={side} state=none")
+            else:
+                left = max(0, int(s["until"] - mono())) if s["live"] else 0
+                tail = "q_in=0 used_out=0" if side == "made" else "q_out=0 beacons=0"
+                out.append(f"INVITE side={side} state={s['state']} why={s.get('why', '-')} left={left} fstep=0 f_out=0 f_in=0 f_bad=0 f_early=0 {tail}")
+        return "\n".join(out)
+    if what == "invite-cancel" and len(w) == 4 and w[3] in ("made", "taken"):
+        s = INV[w[3]]
+        if not s["live"]:
+            return "err no invite"
+        s["live"] = False
+        s["gen"] += 1
+        s["state"] = "failed"
+        s["why"] = "cancelled"
+        say({"ev": "invite", "side": w[3], "state": "failed", "why": "cancelled"})
+        return "ok"
+    new, take = what == "invite-new" and len(w) == 4, what == "invite-take" and len(w) == 5
+    if not new and not take:
+        return INV_USAGE
+    side = "made" if new else "taken"
+    s = INV[side]
+    if s["live"]:
+        return "busy invite"
+    if sc.get("home") is False:
+        return "err invite needs --owner-key (the owner's home device)"
+    name = w[-1]
+    if not 1 <= len(name) <= 64:
+        return "err NAME: 1 to 64 characters"
+    if take and not inv_text_ok(w[3]):
+        return "err the invite's text does not check"
+    step = isc.get("new" if new else "take") or INV_DEFAULT["new" if new else "take"]
+    ans = step.get("answer", INV_DEFAULT["new" if new else "take"]["answer"])
+    s["gen"] += 1
+    gen = s["gen"]
+    s["live"] = ans == "ok" or ans.startswith("invite ")
+    if s["live"]:
+        s.update(state="waiting" if new else "looking", why="-", until=mono() + 86400)
+
+    def later():
+        for d, ev in step.get("events", INV_DEFAULT["new" if new else "take"]["events"]):
+            time.sleep(d)
+            if s["gen"] != gen:   # a cancel or a later line took the slot: this run's events are over
+                return
+            ev = dict(ev)
+            s["state"] = ev.get("state", s["state"])
+            if ev.get("state") in ("done", "failed"):
+                s["live"] = False
+                s["why"] = ev.get("why", "-").replace(" ", "_")
+            add = ev.pop("_lines", None)
+            if add:
+                sc2 = fr_script()
+                sc2["lines"] = sc2.get("lines", []) + add
+                fr_keep(sc2)
+            say(dict({"ev": "invite", "side": side}, **ev))
+            if add:
+                say({"ev": "friend", "what": "made"})
+    if s["live"]:
+        threading.Thread(target=later, daemon=True).start()
+    return ans
+
+
 FRPAKE = {"side": "", "live": False, "gen": 0}
-FRPAKE_DEFAULT = {"show": {"answer": "code 517204963 life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]},
+FRPAKE_DEFAULT ={"show": {"answer": "code 517204963 life 86400", "events": [[0.1, {"state": "showing", "tries_left": 5}]]},
                   "enter": {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}]]},
                   "cancel": {"answer": "ok", "events": [[0.05, {"state": "failed", "why": "cancelled"}]]}}
 

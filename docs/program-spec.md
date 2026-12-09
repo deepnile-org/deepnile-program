@@ -12928,7 +12928,7 @@ web view, and a navigation the view refuses is never handed to the system (27, 7
 ### 137.5 Failure cases
 | case | what happens | what the person sees |
 |---|---|---|
-| an address past 64 bytes, or with a byte outside printable ASCII | dropped by the frame; logged by its word | nothing |
+| an address past 64 bytes (139 since section 140), or with a byte outside printable ASCII | dropped by the frame; logged by its word | nothing |
 | `deepnile://app/...`, `deepnile://settings`, any other word | dropped; logged by its word | nothing |
 | a friend's link with eight digits, ten, a letter, a query, a fragment, a slash after | `bad` to the page | "That invite link isn't complete…" |
 | the link start's command line holds other words (an address built to add switches) | every other word ignored; when it is not exactly `--link <address>` the start ends 1, logged | nothing |
@@ -13024,7 +13024,8 @@ person's. A text the reader refuses leaves the field as it was and says "That is
 code. Type the nine digits here."; a text over 200 characters is not sent to the engine at all. A pasted code is left
 to the field. The field's hint: "Nine digits, or paste the invite link. Spaces don't matter."
 **The QR picture.** `ui/main/qr.js` draws the invite's link as a QR symbol with no library: byte mode, error
-correction level M, version 3 (29 by 29 modules; the link is 27 bytes and version 2 at level M holds 26), the mask
+correction level M, version 3 (29 by 29 modules; the link is 27 bytes and version 2 at level M holds 26; since
+section 140 the smallest version from 1 to 10 that holds the text, 8 for a keyed link), the mask
 with the lowest penalty, as an SVG of black modules on white with four light modules around it. In the invite's card
 it stands under the link with "Or let them point a phone's camera at this picture. It holds the same link."; its
 label for a screen reader is "A QR picture of the invite link above", and the link as text above it is its text
@@ -13622,3 +13623,307 @@ open DeepNile again.", `ty.quits`) now has its place on the Mac too.
 menu's Quit unchanged); SH14, SH16, SH26 and SH27 again (the background frames, which now carry the item; the hook's
 count of windows now holds the item's own window and, once made, the flyout's); and by hand, every line of 139.14's
 last item.
+
+## 140. The keyed invite in the program: a link that needs no code (round P143; the network's directory-spec 3b.12, mt-node v9.8r of round 959; sections 133 and 137 widened; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec before its code)
+
+**What it is.** Section 133 gives a code of nine digits that two people say to each other. Section 137 writes that
+code as an address. directory-spec 3b.12 adds an invite that carries everything a pairing needs: the text `k` and 120
+base32 characters, one use, 24 hours, no code typed and nothing to guess. This section is the program's half of it:
+what the engine asks the node, what each person sees at every state, and how the text is kept secret until it is used.
+
+**What gives way in section 137.** 137 said a keyed invite "would be another word after `deepnile://`, never more
+parts on this one". 3b.12 was written after it and puts the text where the nine digits stand: `deepnile://friend/`
+and the 121 characters, 139 bytes. That is what is built, so 137's sentence, its bound of 64 bytes (137.1, LK-I6) and
+its rule that a page is given nine digits and nothing else (LK-I4) are widened here (140.4, 140.7). Nothing else of
+137 changes: the nine digits' link is read and made as before.
+
+### 140.1 One invite, two ways to hand it over
+A person is never asked to choose a mechanism. The card "Add a friend" ("Send them an invite, or open one they
+sent you.") keeps its two doors, named for what the person has in hand; a card that is refused because one is
+already open says "Another invite is still open. Cancel it first.":
+- **"Invite a friend".** The name the owner gives this friend, then "Make the invite". The card then shows **one
+  invite** with two ways to hand it over:
+  - **the link**, first: "Send this link to <name> and to no one else. Whoever opens it first becomes your friend,
+    once." The link whole (139 characters, left to right, picked as one piece), "Copy the link", and under it "It
+    works until <weekday, hour:minute>."
+  - **the code**, second, as the other way: "Talking to them right now? Read them this code instead:" with the nine
+    digits in three groups and "Copy".
+  - "Cancel the invite" ends both at once.
+- **"I have an invite".** One field, its hint: "Type the nine digits, or paste the invite link. Spaces don't
+  matter." Nine digits go on as in 133. A pasted link of
+  either form is read by the engine (137.10); a keyed one opens the card of 140.3.
+
+The link is the keyed invite when the node offers one. The engine learns that from the node's answer: after the
+code's line (`pake show`, 133.2) it sends `dir friend invite-new`, and an answer `invite <text> life <seconds>`
+whose text reads as an invite makes the link keyed. Any other answer (an older node's usage line, a refusal) leaves
+the card as section 137 drew it: the code first, the nine digits' link under it. Nobody is told which of the two a
+link is; the words beside each say what it does.
+
+**One invite at a time.** The engine holds one run (133.1's `g_fr`); the node holds one invite made and one taken
+(3b.12). While an invite shows, "Invite a friend" is not offered. **What making a new one does to the old:** the
+person cancels the open invite first ("Cancel the invite"), and from that press the old link and the old code make
+no friend: the engine sends `pake cancel friend` and `dir friend invite-cancel made`. A person who opens a cancelled
+link later sees 140.3's "Looking" until the link's own time, then "ran out" (named, 140.9: a cancelled invite says
+nothing to a later holder).
+
+**The run is one thing.** The code and the keyed invite of one card are one invite to the person, so the first end
+of either ends both:
+- one of them reaches its `signing` or `done`: the engine cancels the other (`pake cancel friend`, or
+  `dir friend invite-cancel made`) so that one invite makes one friend. The window between the two is the length
+  of one pairing; a second person who finishes inside it becomes a friend too, listed without a name (named, 140.9).
+- one of them fails (five wrong tries of the code; the keyed step's failure): the run fails with that reason and the
+  other is cancelled. A new invite is made with one press.
+
+### 140.2 What the inviting side sees
+| the state | the node's word | what the card shows |
+|---|---|---|
+| waiting | `invite` made `waiting`; the code `showing` | the link, its Copy, "It works until <time>.", the code as the other way, "Cancel the invite" |
+| the link was opened | `invite` made `signing` | "The link was opened. Adding your friend…" and "Cancel" |
+| the code was typed | the code's `pairing` or `signing` on this side | "Adding your friend…" |
+| done | `done` of either | "<name> is now your friend." and, when the link was the way: "If <name> tells you the link was already used, someone else opened it first. End this friendship in the list and invite again." then "OK" |
+| run out | `failed` "expired" (the invite's or the code's) | "The invite ran out before anyone's computer reached yours." and the line of 140.8, "Try again" |
+| five wrong tries of the code | the code's `failed` "5 wrong tries" | 133.4's words; the link is cancelled with it |
+| the clocks | `failed` "clocks apart" | 133.4's words |
+| too many friends | `failed` "too many friends" | 133.4's words |
+| the person who opened it is this owner | `failed` "your own invite", "old owner" | "That invite is from one of your own computers." |
+| no answer in the step | `failed` "no answer", "bad offer", "no link pairing" | "The other computer didn't answer. Check that both are online, then try again with a new invite." |
+| anything else | another word, or the node stopped with no invite left | "It didn't finish. Try again with a new invite." |
+| cancelled | the engine's own line | the card back at its two doors; the node's `failed` "cancelled" changes nothing (133.9) |
+
+**The 24 hours as a time.** `friend.invite`'s answer and the list's `invite` carry `ends`, seconds since 1970 by this
+computer's clock (now, plus the life the node said). The page writes it as the weekday and the hour and minute in the
+person's language ("It works until Thursday 14:05."). The card shows no countdown.
+
+**The node restarts while a keyed invite shows.** The node keeps its living invite on disk and takes it up again
+(3b.12); the code lives in its memory alone and is gone. So the engine does not fail the run: it drops the code from
+the card (the link stays, with "The code stopped working when DeepNile restarted. The link still works."), asks
+`dir friend invite-status` once the node is up, and keeps the run when the made side says `waiting` or `signing`;
+any other answer ends the run "It didn't finish". **The engine itself restarts:** it has forgotten the run, the name
+and the link. At the node's start it asks `dir friend invite-status`, and a made side that is `waiting` is shown as
+an invite with no link and no name: "An invite link you sent earlier still works until <time>. If you no longer want
+it, cancel it." with "Cancel the invite". When it is opened the card says "Your new friend was added. Give them a
+name in the list.", and the friend is listed as "Friend" with "Give this friend a name" (133.3's own case). While a
+link shows and the node restarts, the code's line gives way to "The code stopped working when DeepNile restarted.
+The link still works."
+
+### 140.3 What the invited side sees
+A keyed link reaches the page from outside (140.5) or by a paste into the field (137.10). Either way the page asks
+the engine's one reader (`friend.link`) and, for a keyed link, shows the card that takes it. **Nothing has been sent
+to the node and nothing is accepted** (LK-I10).
+
+**The card that takes an invite.**
+- "An invite link is ready. It works until <time>." (the time is read from the text itself, 140.4).
+- **Who is not known yet:** "This link doesn't say who sent it. Accept only if you know who it came from." A link
+  carries a key and a secret, never a name, so the page cannot show the inviter, and says so before it asks anything.
+- "Your name for this friend", with "Only you see it."
+- "Accept" (disabled until a name is typed) and "Back" (drops the invite from the page's memory).
+
+The invite's text is never drawn on this side: not in the field, not in a hint, not for a screen reader.
+
+| the state | the node's word | what the card shows |
+|---|---|---|
+| looking | `invite` taken `looking` | "Looking for their computer…", "This finishes when both computers are on. You can go on using DeepNile; it keeps trying until <time>.", "Cancel" |
+| signing | `signing` | "Adding your friend…", "Cancel" |
+| done | `done` | "<name> is now your friend.", "OK" |
+| used | `failed` "used" | "Someone has already used this invite link. If it wasn't you, tell the person who sent it: they can end that friendship in their list and send you a new link." |
+| run out | `failed` "expired" | "The invite ran out before your computer and theirs found each other." and the line of 140.8 |
+| the clocks | "clocks apart" | 133.4's words |
+| too many friends | "too many friends" | 133.4's words |
+| this owner's own | "your own invite", "old owner" | "That invite is from one of your own computers." |
+| no answer in the step | "no answer", "bad offer", "no link pairing" | "The other computer didn't answer. Check that both are online, then try again with a new invite." |
+| anything else, or the node stopped | another word | "It didn't finish. Open the invite link again, or ask for a new one." (the taking side keeps nothing over a restart, 3b.12) |
+
+**What the page finds before the card opens** (137.3's table, for a keyed link):
+
+| what the page finds | what it does | the words |
+|---|---|---|
+| this computer is the home, no invite open, the text reads, its time has not come | opens the card above | "An invite link is ready…" |
+| DeepNile is not set up yet | drops the invite | "Finish setting up DeepNile, then open the invite link again." |
+| a joined computer | drops the invite | "An invite link works on the computer that approves new computers. Open it there." |
+| an invite of this home is showing, or one is being taken | drops the invite; the open card stays | "Another invite is still open. Cancel it first." |
+| the text does not read (the reader's `code`) | nothing to drop | "That invite link isn't complete. Ask for it again." |
+| the link's own time has passed, by this computer's clock | drops the invite | "That invite has run out. Ask for a new one." |
+
+**What the node refuses at the press**, each in words:
+
+| the node's answer to `dir friend invite-take` | the engine's answer | the words |
+|---|---|---|
+| `err the invite's text does not check` | `bad_request` `{why: "invite"}` | "That invite link isn't complete. Ask for it again." |
+| `err the invite is over` | `bad_request` `{why: "over"}` | "That invite has run out. Ask for a new one." |
+| `err your own invite` | `bad_request` `{why: "own"}` | "That invite is from one of your own computers." |
+| `err no answer` (a lasting session already links the two computers) | `not_available` `{why: "linked"}` | "This computer already knows the one that made the invite. Look for them in your list." |
+| `busy invite` twice (below) | `busy` `{why: "inviting"}` | "Another invite is still open. Cancel it first." |
+| `err invite needs --owner-key …` | `not_available` `{why: "not_home"}` | 133.3's line for a joined computer |
+| the older node's usage line | `not_available` `{why: "old"}` | "DeepNile on this computer can't open invite links yet. Ask for a code instead." |
+| anything else, or no answer | `not_ready` (F01) | F01's card |
+
+`busy invite` while the engine itself holds no run (the node kept one whose end the engine missed) is handled as
+133.9 handles `busy friend`: the engine sends `dir friend invite-cancel taken` (for an invite it is making: `made`)
+and the line once more; a second `busy` is answered as busy.
+
+### 140.4 The engine (0.1.99)
+- **The one reader** (`tools/engine/link.h`) reads both forms. `friend_parse` answers nine digits, or an invite's
+  121 characters in lower case, or one of 137.1's five words; `long` is now "past 139 bytes", and `code` covers a
+  part after the slash that is neither nine digits nor an invite's text. Of an invite's text the reader checks the
+  length, the first letter (`k` or `K`), the alphabet (`a`-`z`, `2`-`7`, either case) and the first byte it decodes
+  to (the form, 1). The text's last six bytes are a hash that the node checks (3b.12); the frames link no hash, so a
+  text changed on its way is refused at the press ("isn't complete") and not before. `invite_text` also gives the
+  time the invite ends (its bytes 65 to 68).
+- **`friend.invite {"name"}`** as 133.2, and after the code's line `dir friend invite-new <local name>`. Its answer
+  -> `{"code","life_s","link","keyed","ends"}`: `keyed` true and `link` the 139 characters when the node gave an
+  invite; else `keyed` false and `link` 137's.
+- **`friend.link {"link"}`** -> `{"code"}` for the nine digits' form as before, and for a keyed link
+  `{"invite","ends","over"}`: the text in lower case, the time it ends, and whether that time has passed by this
+  computer's clock. It still asks the node nothing and accepts nothing.
+- **`friend.take {"invite","name"}`** (the home only; new): the text read again by the one reader (else
+  `bad_request` `invite`), its time (`bad_request` `over`), the name fitted as 133.2's, one run at a time, 256
+  friends at most; then `dir friend invite-take <text> <local name>`. -> `{}` when the node took the line; the run's
+  end comes by the watch. The engine's own copies of the text are wiped when the op answers, whatever the answer;
+  the request as it was parsed and the buffers a line travels in are not, and the pass over memory owes them (140.9).
+- **`friend.invite.cancel {}`** ends whatever lives: `pake cancel friend` for a code, `dir friend invite-cancel made`
+  for an invite made, `invite-cancel taken` for one being taken. `err no invite` and `err no pairing runs` are quiet.
+- **The list's `invite` object** gains `side` (`home` or `new`), `keyed`, `ends`, and for a keyed run `step`
+  (`looking` or `signing`); while a keyed invite shows it may carry no `code` (the node restarted) and no `link`
+  and `name` (an invite found at the engine's start).
+- **The node's `invite` event** (3b.12) goes to the keyed run and to nothing else; an event of a side the engine
+  holds no keyed run for is logged by its state alone and, on `done`, asks the friends' list again. The node's `why`
+  is turned into one word of the engine's and never shown: "expired" -> `expired`; "used" -> `used`; "your own
+  invite" and "old owner" -> `own`; "clocks apart" -> `clock`; "too many friends" -> `full`; "no answer", "bad
+  offer" and "no link pairing" -> `no_answer`; every other word -> `other`. "cancelled" is the engine's own line and
+  changes nothing.
+- **The name:** as 133.1: at `done` the event carries the new friend's owner key and the engine sends
+  `dir friend name <key> <name>` once.
+- **The hello's list** names `friend.link` (missing since P139) and `friend.take`.
+
+### 140.5 The frames: the long form from outside
+137.4 stands, with three changes on every system:
+- **The length.** A frame reads at most 139 bytes of an address (it was 64). A longer one is dropped as `long`.
+- **A keyed link** (`dnlink::outside` answers `INVITE`): the 121 characters go to the page as
+  `{"shell":"link","kind":"friend","invite":"k…"}` and the window is shown. The page's bridge checks the text again
+  (`k` and 120 characters of `a`-`z`, `2`-`7`) and answers `link_taken`; the frame then wipes it. Until then the
+  frame holds it two minutes at most, as it holds a code.
+- **Between two starts** the text travels as the nine digits do: Windows' `WM_COPYDATA` carries the 121 characters
+  (its bound was 16 bytes, now 121); Linux's socket line is `linkk <121 characters> [token]` beside `link` and
+  `linkbad`. The first frame reads the text again with the one reader before it believes it. On the Mac the system
+  hands the address to the running program and nothing travels.
+- **The log.** A frame's log line for a keyed link is "a friend's link (keyed): its invite goes to the page", and
+  never a character of the text. The lines for a code, for a link that is not whole and for a dropped address are
+  137.4's. Read in the three frames before this round: none of them logged an address, a code or a part of one; the
+  one place that could carry the text into a log is a refusal that prints what it was given, and there is none.
+- **The installers** register the scheme, not a length: nothing in them bounds an address (read: the MSI's
+  `"%1"`, the desktop entry's `%u`, the bundle's `CFBundleURLTypes`). They are not changed.
+
+### 140.6 The text is a secret until it is used
+The text is the whole right to become this owner's friend once (3b.12). So:
+- **On the home that made it** it lives in the engine's memory while the invite shows (`g_fr`), in `friend.invite`'s
+  answer and in the list's `invite` object for the card that shows it, and nowhere else. It is wiped at the first
+  state that is not "showing".
+- **On the side that takes it** it is in the frame's memory two minutes at most, in the page's memory ten minutes
+  at most and never drawn, in `friend.take`'s request, and on the engine's line to the node. Each wipes it when it
+  is used or dropped; leaving the place Friends drops it.
+- **Never:** a log line of the engine or a frame, an event of another kind, the problem reports, the diagnostics
+  file, a conversation's history, a file of the program. A node's answer that could hold the text (`invite …`) is
+  never passed to the log, masked or not; a refusal is logged by its kind alone.
+- The node's own file `owner/invite` (3b.12) is the node's, as private as the owner key beside it.
+- The clipboard holds the link after "Copy the link" as it holds a copied code: that is the person's act.
+
+### 140.7 Invariants
+137.6's LK-I1 to LK-I9 hold for the nine digits as written. Added and widened:
+- **LK-I10** A keyed link alone never makes a friend. From outside or pasted, it opens the card of 140.3;
+  `dir friend invite-take` is sent only by `friend.take`, and `friend.take` only by the person's press on Accept with
+  a name typed.
+- **LK-I11** (LK-I4 widened) The page is given nine digits or an invite's 121 characters, never an address; a
+  second start gives the first the same and no more; each receiver checks the form again.
+- **LK-I12** (LK-I5 widened) An invite's text is in no log, no report, no diagnostics file, no history and no file
+  of the program. It is drawn only in the card of the home that made it. The frame holds a taken one two minutes at
+  most, the page ten, the engine for the length of one op.
+- **LK-I13** (LK-I6 widened) No more than 139 bytes of an outside address are ever read.
+- **LK-I14** A code's link and a keyed link never read as each other: `friend_parse` fills exactly one of the two.
+- **LK-I15** The link the engine gives for an invite is its text and nothing else:
+  `friend_parse(invite_make(text))` is the text.
+- **LK-I16** One invite card makes one friend with a name: the first `signing` or `done` of the code or of the
+  keyed invite cancels the other (within one pairing's length, 140.1).
+- **LK-I17** Every ending of an invite, on either side, is said in words for people; the node's own word reaches
+  no page.
+- **LK-I18** The page never names the inviter before the friendship exists: nothing it holds says who that is.
+
+### 140.8 Two computers with no direct path (the network's gap, named)
+3b.12 says it plainly: where neither of two homes can receive first, no relay can carry an invite's first contact
+today, and the invite ends "expired" on both, at its own time. The nine digits have the same reach (link-pake-spec
+4.2: "not found" across two such homes). The program cannot tell this ending from an invite nobody opened in time,
+so both sides get one more line under "ran out":
+
+"Try again while both computers are on: a new invite link, or a code read aloud, which answers within minutes. If
+neither works, the two internet connections can't reach each other directly, and DeepNile can't connect them yet."
+
+The code is named there as the quick way to find out (it answers in minutes where a link waits a day), not as a way
+around the gap: it is not one. When the network's round that closes the gap is built (3b.12's meeting key) this line
+loses its last sentence.
+
+### 140.9 Named
+1. One invite made and one taken at a time (the node's; 3b.12).
+2. A cancelled invite says nothing to a person who opens its link later: they look until the link's own time.
+3. "Used" is not told after the inviting home's restart (3b.12): the person meant then sees "ran out".
+4. Inside one pairing's length a code and a link of one card can each make a friend; the second has no name.
+5. An invite found at the engine's start has no link to show again and no name; the text is given once.
+6. The reader does not verify the text's hash (the frames link none): a text changed on its way is refused at the
+   press, by the node.
+7. The time an invite ends is the inviting home's clock's; on the invited side it is shown by this computer's
+   clock, and two clocks up to ten minutes apart still pair (3b.12).
+8. The words of 133.4 for a code that was "not found" ("That code didn't work. Check it and try again.") do not say
+   that two homes with no direct path end the same way; left as they are, for the pass over the texts.
+9. The QR picture stays off (137.10). A keyed link is 139 bytes and needs version 8 at level M (49 by 49 modules),
+   where the nine digits' link needs version 3: `qr.js` now takes the smallest version from 1 to 10 that holds the
+   text, and `test_qr.py` gains QR5 to QR8 for it.
+10. The Mac's frame is code only in this round; Linux's as 140.11 says.
+11. The engine asks the node `dir friend invite-status` once at each start of the node on a home with an owner, to
+    find an invite the node kept. A node that has not read its file yet answers none and the invite is then not
+    shown until the next start; the end's trials say whether this happens.
+12. The frames' README files still describe the nine digits' link alone.
+13. A cancel pressed while `friend.invite` is still being answered can leave the run standing (as with the code
+    before this round); the card's "Cancel the invite" then ends it.
+
+### 140.10 Tests (written in this round, not run)
+- The reader's cases in the engine's `--selftest` (the line "137: …" widened to the two forms) and the Mac frame's;
+  one new line "140: …" for the engine's pure pieces (an invite's failure words, the node's refusals, the answer of
+  `invite-new` and the lines of `invite-status` read).
+- The engine's suite `test_friends.py` against the fake node, which answers the four invite lines in the real
+  node's forms when its script holds `"invite"` and the older node's usage line when it does not: **FD17** the
+  invite made: the node got `invite-new` after `pake show`, the answer is keyed with a link of 139 characters and
+  `ends`, the watch shows it; `signing` cancels the code; `done` gives the typed name to the new friend's key;
+  **FD18** an older node: the nine digits' link, `keyed` false; **FD19** `friend.link` for a keyed link: the text,
+  the time, `over`; each refusal; the node asked nothing; **FD20** `friend.take`: the node's line, looking, signing,
+  done with the name; each refusal of the node by its word; a text that does not read and one that is over refused
+  before the node; **FD21** every failure word of 3b.12 on each side as the engine's own; **FD22** the cancel on
+  each side, `busy invite` from a run the engine has none of (its script answers `invite-status` with none, or the
+  engine would take the run up as found), the code's end cancelling the invite and the other way; **FD23** the node restarted while a keyed invite shows (the link kept, the code dropped), and an invite found
+  at the engine's start; **FD24** the log and the diagnostics file after FD17 to FD23 hold no text, no link, no key
+  and no name (LK-I12); **FD12** and **FD3** brought to the new bound and the link.
+- The window's suite `test_friends_ui.py`: **MW61** the invite card with a keyed link: the link first, its Copy,
+  the time, the code as the other way, the words that say to send it to one person, one cancel for both; **MW62** the states of the inviting side in both
+  languages (opened, done with its second line, each failure's words, ran out with 140.8's line); **MW63** a keyed
+  link from outside: the card that takes it, the words that the sender is not known, Accept disabled without a
+  name, nothing sent to the node before the press, the text nowhere in the page's document; **MW64** the taking
+  side's states and each ending's words, and the cancel while it looks; **MW65** what the page finds before the card
+  (a joined computer, another invite open, a text that is not whole, an invite that has run out), and that leaving
+  the place or pressing Back keeps nothing of it; a computer not set up is 137's MW case, not repeated; **MW66** a
+  keyed link pasted into the field (cut, run out, whole in upper case with the typed name kept); **MW67** an invite
+  found at the engine's start with its cancel, and the card after the node restarted ("The code stopped working when
+  DeepNile restarted. The link still works.").
+- The frames' cases for the long form: `test_shell.py` and `test_shell_linux.py` **SH33** to **SH36** (a keyed link
+  to a running frame, one that starts the frame, 140 bytes dropped, the log holds no character of the text),
+  Linux's **SHL24** (the socket's `linkk` line, malformed ones refused); the Mac's `test_shell_mac.py` has SH33,
+  SH35 and SH36 only (it never had the cases of a link that starts the frame).
+
+### 140.11 As built
+Written at the round's end in results/manager-findings.md ("P143 result"): what compiled, on which systems, and
+what could not be.
+
+### 140.12 Owed to the end's trials
+Every case of 140.10 by name; `test_friends.py` and `test_friends_ui.py` whole on the engine 0.1.99; `test_qr.py`
+QR1 to QR8; the three frames built and their link cases; and what no stand-in replaces: two real homes of two
+owners on mt-node v9.8r, an invite made on one and its link opened on the other from a browser, from a chat
+program and by a paste, with DeepNile running, hidden and not running; each ending seen once in both languages:
+done, used (a third home opening the same link), run out, cancelled on each side, the inviting home off and on
+again while the link waits, the node restarted while the card shows; and two homes with no direct path, where both
+must read 140.8's line.
