@@ -5,7 +5,8 @@
 // run on the Mac are owed (section 77's list of what to check first).
 //
 //   DeepNile [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--background] [--test [--test-scheme dark|light]
-//            [--test-clip-ms N] [--update-calm-s N] [--engine-args WORDS]] [--version] [--selftest]
+//            [--test-clip-ms N] [--test-pdf-dir DIR] [--test-save-dir DIR] [--test-cloud DIR] [--update-calm-s N]
+//            [--engine-args WORDS]] [--version] [--selftest]
 //   A friend's invite link (deepnile://friend/<nine digits>, section 137; or a keyed invite's 121 characters there,
 //   section 140) comes from LaunchServices, never the command line.
 //   DeepNile --update-run ...   the update's runner, a copy in a temporary folder with no window (93.5; install.inc;
@@ -19,6 +20,7 @@
 #import <QuartzCore/QuartzCore.h>            // the flyout's round corners: its box's layer (139.6)
 #import <CoreServices/CoreServices.h>       // LaunchServices: the runner's LSRegisterURL (93.5 step 6)
 #import <Security/Security.h>                // the runner's check of the new bundle's signature (UM-I6)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>   // the save panel's PDF type (141.3)
 
 #include <crt_externs.h>
 #include <dispatch/dispatch.h>
@@ -58,8 +60,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.10";
-static const char* ROUND = "P143";
+static const char* VERSION = "0.1.11";
+static const char* ROUND = "P144";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
 
@@ -138,7 +140,7 @@ static bool g_background = false;            // section 35: started at sign-in, 
 static bool g_hidden = false;
 static bool g_shown = false;                 // the first page's load finished
 static int64_t g_t0 = 0;
-static int g_clip_ms = 60000;                // --test-clip-ms: kept for M3b's copy (section 31)
+static int g_clip_ms = 60000;                // the words' copy is wiped after it (31; 141.2); --test-clip-ms makes it sooner
 static string g_test_scheme;                 // --test-scheme: stands in for the system's appearance
 static NSWindow* g_win = nil;
 static DNWebView* g_view = nil;
@@ -204,6 +206,15 @@ static int status_menu_send(const string& title);
 static J status_json();
 static DNWebView* fly_page();
 static void status_close();
+// 141 (round P144): the rest of M3b (clip.inc, links.inc, sheet.inc, place.inc, included after install.inc); what
+// view.inc and the test hook use of them
+static void place_page(const string& uri);
+static J clip_json();
+static J panel_json();
+static bool panel_end(bool ok);
+static J place_json();
+static void place_move(double x, double y, double w, double h);
+static void place_zoom();
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (sections 4, 74; 77)
 #include "single.inc"                     // one window a user and data folder (77; SH8)
@@ -211,6 +222,10 @@ static void status_close();
 #include "view.inc"                       // the web view, its one origin and its refusals (77; P-I4)
 #include "hook.inc"                       // the test hook, with --test only (77; MC-I4)
 #include "install.inc"                    // the updates: the kept bundle, the calm moment, the runner (93; P85)
+#include "clip.inc"                       // the recovery words' copy and its wipe, the support address (141.2; 31)
+#include "links.inc"                      // Help's fixed links (141.5; 44)
+#include "sheet.inc"                      // the recovery sheet's print and PDF, save-as (141.3, 141.4; 32, 38)
+#include "place.inc"                      // the window remembers its place and size (141.6; 43)
 
 // ---------------------------------------------------------------- the page: messages both ways
 
@@ -302,7 +317,7 @@ static void from_page(const string& text) {
         string what = sh->is_str() ? sh->s : "";
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
-        else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); link_tell(); }   // 137.4: a link that waits for a page
+        else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); links_tell(); link_tell(); }   // 83: its system links (none); 137.4: a link that waits for a page
         else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") window_do(m.str("do"));
@@ -315,6 +330,17 @@ static void from_page(const string& text) {
         }
         else if (what == "bar" || what == "buttons") {}   // Windows' top strip and snap layouts (27, 33): no use here
         else if (what == "update_now") upd_now();        // Settings' "Restart to update" (42.4c; 93.4)
+        else if (what == "copy_secret") {         // 141.2 (31): the recovery words to the pasteboard, marked, wiped later
+            J* t = const_cast<J*>(m.get("text")); // m is this function's own: its copy of the words is wiped once given
+            bool ok = t && t->is_str() && copy_secret(t->s);
+            if (t && t->is_str()) dnlink::wipe(t->s);
+            to_page(dnmac::copied_msg(ok, g_clip_ms));
+        }
+        else if (what == "clear_secret") wipe_secret("the words step ended", false);
+        else if (what.compare(0, 6, "sheet_") == 0) sheet_from_page(what, m);   // 141.3 (32)
+        else if (what == "save_as") save_as(m.str("name"), m.str("title"));     // 141.4 (38): the owner chooses where
+        else if (what == "open") open_fixed(m.str("what"), m.flag("ar"));       // 141.5 (44): a fixed list only
+        else if (what == "copy_address") copy_address();
         else if (what == "remove_info") {         // the removal is M4's (said, nothing installed to remove); 124's update word
             string words, reply;
             dnmac::later_of(what, words, reply);
@@ -322,7 +348,7 @@ static void from_page(const string& text) {
             J r = J::obj(); r.set("shell", "remove_info"); r.set("installed", false); r.set("update", update_word_here());
             to_page(dn::dump(r));
         }
-        else {                                    // a page message of M3b or M4: said, never waited for
+        else {                                    // a page message of M4: said, never waited for
             string words, reply;
             if (const char* its_round = dnmac::later_of(what, words, reply)) {
                 log_line("LATER", words + ": " + its_round + "'s, not in this frame yet");
@@ -349,9 +375,10 @@ static void bring_forward() {                     // as a Mac title bar's press:
     [g_win makeKeyAndOrderFront:nil];
 }
 static void first_show() {                        // a start by hand: shown and given the focus; a test's takes no focus
-    if (g_test) { [g_win orderFrontRegardless]; return; }
+    if (g_test) { [g_win orderFrontRegardless]; place_shown(); return; }
     activate_app();
     [g_win makeKeyAndOrderFront:nil];
+    place_shown();                                // 141.6: a place kept as zoomed is zoomed at the first show
 }
 static void show_window() {                       // a second start, a reopen, or the hook
     if (!g_win) return;
@@ -368,6 +395,7 @@ static void show_window() {                       // a second start, a reopen, o
         [g_win orderFrontRegardless];             // macOS 14 may refuse the activation: the window still comes front
         dispatch_async(dispatch_get_main_queue(), ^{ if (!NSApp.active) activate_app(); });   // once the policy took
     }
+    place_shown();                                // 141.6: started in the background and kept as zoomed: zoomed now
     tell_window();
     reveal_soon();
 }
@@ -375,6 +403,8 @@ static bool g_hide_after_fs = false;              // out of full screen first, t
 static void hide_window() {
     if (!g_win) return;
     if (g_win.styleMask & NSWindowStyleMaskFullScreen) { g_hide_after_fs = true; [g_win toggleFullScreen:nil]; return; }
+    wipe_secret("the window was hidden", false);  // 141.2: a copy of the words that still waits (31)
+    kept_write("the window was hidden");          // 141.6: the place, while the window is still shown (43)
     [g_win orderOut:nil];
     g_hidden = true;
     if (!g_test) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];   // no Dock icon while hidden
@@ -438,6 +468,8 @@ static void finish() {
     if (g_finished) return;
     g_finished = true;
     g_quit = true;
+    kept_write("the frame ended");                // 141.6: the window's place (43)
+    wipe_secret("the frame ended", true);         // 141.2: the words' copy, while it is still the frame's own (31)
     status_close();                               // 139.9: the item out of the bar, the flyout away
     chan_shutdown();
     if (g_chan.joinable()) g_chan.join();
@@ -535,17 +567,25 @@ static void look_changed() {                      // followed live: the ground f
 - (void)windowDidResize:(NSNotification*)note {
     (void)note;
     if ((bool)g_win.zoomed != g_last_zoomed) tell_window();
+    place_changed();                              // 141.6: kept half a second after it stops changing (43)
     dispatch_async(dispatch_get_main_queue(), ^{ [g_win layoutIfNeeded]; tell_platform(false); });   // after AppKit's layout
 }
+// 141.6 (43): the window's place. A move, a resize's end; the rectangle before a zoom and before full screen is taken
+// as each is asked, so no frame of AppKit's own animation is kept
+- (void)windowDidMove:(NSNotification*)note { (void)note; place_changed(); }
+- (void)windowDidEndLiveResize:(NSNotification*)note { (void)note; place_changed(); }
+- (BOOL)windowShouldZoom:(NSWindow*)window toFrame:(NSRect)frame { (void)window; (void)frame; place_before_change(); return YES; }
+- (void)windowWillEnterFullScreen:(NSNotification*)note { (void)note; place_before_change(); }
 - (void)windowDidBecomeKey:(NSNotification*)note { (void)note; tell_window(); }
 - (void)windowDidResignKey:(NSNotification*)note { (void)note; tell_window(); }
 - (void)windowDidMiniaturize:(NSNotification*)note { (void)note; tell_window(); }
-- (void)windowDidDeminiaturize:(NSNotification*)note { (void)note; tell_window(); }
+- (void)windowDidDeminiaturize:(NSNotification*)note { (void)note; tell_window(); place_changed(); }
 - (void)windowDidEnterFullScreen:(NSNotification*)note { (void)note; tell_window(); tell_platform(false); }
 - (void)windowDidExitFullScreen:(NSNotification*)note {
     (void)note;
     tell_window();
     tell_platform(false);
+    place_changed();
     if (g_hide_after_fs) { g_hide_after_fs = false; hide_window(); }
 }
 - (void)windowDidChangeOcclusionState:(NSNotification*)note {
@@ -646,7 +686,7 @@ static void make_window() {
     g_win.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     g_win.contentMinSize = NSMakeSize(760, 540);
     g_win.tabbingMode = NSWindowTabbingModeDisallowed;
-    g_win.restorable = NO;                                // the window's place is section 43's (M3b), not the system's
+    g_win.restorable = NO;                                // the window's place is section 43's (place.inc; MB-I8), not the system's
     g_win.movableByWindowBackground = NO;
     g_win.collectionBehavior = g_win.collectionBehavior | NSWindowCollectionBehaviorFullScreenPrimary;
     g_win.delegate = g_app;
@@ -675,7 +715,15 @@ int main(int argc, char** argv) {
         g_background = g_hidden = has_arg(argc, argv, "--background");
         string cm = arg_after(argc, argv, "--test-clip-ms"), ts = arg_after(argc, argv, "--test-scheme");
         bool upd_test = has_arg(argc, argv, "--engine-args") || has_arg(argc, argv, "--update-calm-s") || has_arg(argc, argv, "--test-ls");
-        if ((!cm.empty() || !ts.empty() || upd_test) && !g_test) return 1;   // a test switch needs --test (MC-I4)
+        // 141.1: the suite's stand-ins for the two save panels, and its own cloud folder
+        bool m3b_test = has_arg(argc, argv, "--test-pdf-dir") || has_arg(argc, argv, "--test-save-dir") || has_arg(argc, argv, "--test-cloud");
+        if ((!cm.empty() || !ts.empty() || upd_test || m3b_test) && !g_test) return 1;   // a test switch needs --test (MC-I4)
+        {
+            string pd = arg_after(argc, argv, "--test-pdf-dir"), sd = arg_after(argc, argv, "--test-save-dir"), cd = arg_after(argc, argv, "--test-cloud");
+            if (!pd.empty()) g_test_pdf_dir = absolute(pd);
+            if (!sd.empty()) g_test_save_dir = absolute(sd);
+            if (!cd.empty()) g_test_cloud = absolute(cd);
+        }
         g_engine_args = arg_after(argc, argv, "--engine-args");
         g_test_ls = g_test && has_arg(argc, argv, "--test-ls");
         { string uc = arg_after(argc, argv, "--update-calm-s"); if (!uc.empty()) g_update_calm_s = std::max(0, atoi(uc.c_str())); }
@@ -751,6 +799,9 @@ int main(int argc, char** argv) {
         on_signal(SIGHUP, "SIGHUP");
 
         make_window();
+        g_sheet_end = [[DNSheetEnd alloc] init];          // a print operation's end (141.3)
+        place_start();
+        kept_restore();                                   // 141.6 (43): where its owner left it, before it is first shown
         set_ground(g_sys_dark);                           // before anything paints: the ground (W-I4)
         if (!make_view()) { log_line("FAILED", "no web view"); g_closed_why = "the frame ended: no web view"; finish(); return 3; }
         g_win.contentView = g_view;                       // the whole window, under the lights

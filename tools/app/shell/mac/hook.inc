@@ -19,6 +19,14 @@
 //   {"id":N,"do":"status_press","button":"left"|"right"}   the item's press, through the frame's own rule (the
 //                                        menu is built and counted, never opened on the screen)
 //   {"id":N,"do":"status_menu","item":"Quit DeepNile"}   one item of the icon's menu sent, by either title
+// and the rest of M3b's (141.7; round P144):
+//   {"id":N,"do":"clip"}               the words' copy: whether one waits, the counts, the pasteboard's kinds by name
+//                                        (never its content)
+//   {"id":N,"do":"place"}              the window's rectangle and the screens in the kept file's coordinates, the writes
+//   {"id":N,"do":"move","x":X,"y":Y,"w":W,"h":H}   the window moved and sized, as a drag's end leaves it
+//   {"id":N,"do":"zoom"}               the green light's zoom, on or off
+//   {"id":N,"do":"panel"}              whether a save panel is open, its kind and its name; the counts of prints and PDFs
+//   {"id":N,"do":"panel_end","ok":true|false}   the open save panel's Save or Cancel, as its press
 // The page's CSP is not touched: this is the frame's own code, an embedder's, which a page's policy does not govern.
 
 struct HookConn { int fd = -1; dispatch_queue_t q = nil; std::atomic<bool> dead{false}; };
@@ -261,6 +269,24 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
         int s = status_menu_send(m.str("item"));
         J r = J::obj(); r.set("found", s >= 0); r.set("sent", s == 1);
         hook_send(c, reply_ok(rid, dn::dump(r)));
+    }
+    // 141.7 (round P144): the rest of M3b
+    else if (what == "clip") hook_send(c, reply_ok(rid, dn::dump(clip_json())));
+    else if (what == "place") hook_send(c, reply_ok(rid, dn::dump(place_json())));
+    else if (what == "panel") hook_send(c, reply_ok(rid, dn::dump(panel_json())));
+    else if (what == "move") {                    // the window moved and sized, as a drag's end leaves it
+        if (!(m.num("w") > 0) || !(m.num("h") > 0)) { hook_send(c, reply_err(rid, "no size")); return; }
+        place_move(m.num("x"), m.num("y"), m.num("w"), m.num("h"));
+        dispatch_async(dispatch_get_main_queue(), ^{ hook_send(cc, reply_ok(rid, dn::dump(place_json()))); });
+    }
+    else if (what == "zoom") {                    // the green light's zoom, on or off
+        place_zoom();
+        dispatch_async(dispatch_get_main_queue(), ^{ hook_send(cc, reply_ok(rid, dn::dump(place_json()))); });
+    }
+    else if (what == "panel_end") {               // the open save panel's own button: "ok" true is Save, false is Cancel
+        bool was = panel_end(m.flag("ok"));
+        J r = J::obj(); r.set("was_open", was);
+        dispatch_async(dispatch_get_main_queue(), ^{ hook_send(cc, reply_ok(rid, dn::dump(r))); });
     }
     else hook_send(c, reply_err(rid, "unknown"));
 }

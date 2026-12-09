@@ -3,10 +3,12 @@
 test port, on the real engine with test_profile's profile and the ledger's stand-in source (the JSON file test_credits
 scripts, named by --credits-source). The network's ledger is not built (138.1): these cases are about the window and
 the engine's ops, not about a ledger. Every key, id and figure is the suite's own.
+MW68-MW74 (138.11, round P144): the node as the source, fake_node.py's `dir pay` scripted by MARKDIR/pay.json; the
+addresses are the fake's own (test_credits.pay_addr), never the ledger's real check. Written, not run.
 
     python tools/app/test/test_credits_ui.py [MW46 ...]
 
-DN_ENGINE (default dn-engine-p140.exe) and DN_SHELL (default dn-shell-p139.exe) choose the programs.
+DN_ENGINE (default dn-engine-p144.exe) and DN_SHELL (default dn-shell-p143.exe) choose the programs.
 """
 import os
 import re
@@ -15,8 +17,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p140.exe"))
-os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p139.exe"))
+os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p144.exe"))
+os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p143.exe"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "engine", "test"))
 from engtest import report, run, wait_for  # noqa: E402
@@ -24,6 +26,7 @@ import test_devices as TD  # noqa: E402
 from test_devices import NEWK, SELF, dev  # noqa: E402
 import test_credits as TC  # noqa: E402
 from test_credits import D0, DAY, HISTORY, JOINED_ID, NOBODY, PEER, PEER2, asked, id_ok, script, source  # noqa: E402
+from test_credits import A_BAD, A_ME, A_PEER, pay_lines, pay_script  # noqa: E402
 from test_pair import home_keys, new_keys  # noqa: E402
 from test_pair_ui import Win, waitj  # noqa: E402
 
@@ -437,8 +440,162 @@ def mw58():
         w.close()
 
 
+# ---------------------------------------------------------------- 138.11 (round P144): the node as the source
+NODEBAL = """() => { const g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  fig: (document.querySelector('#cr-fig b') || {}).textContent || null, ing: tx('cr-ing'), sending: tx('cr-sending'), reg: tx('cr-reg'), hold: tx('cr-hold'),
+  form: !!g('cr-to'), mine: tx('cr-mine-t'), tolabel: (document.querySelector('label[for=cr-to]') || {}).textContent || null, toh: tx('cr-toh'),
+  sent: tx('cr-sent'), wait: tx('cr-histwait') }; }"""
+FATES = """() => [...document.querySelectorAll('#cr-hist .cr-item')].map(r => ({ kind: r.getAttribute('data-kind'), state: r.getAttribute('data-state'),
+  what: r.querySelector('.cr-what b').textContent, fate: (r.querySelector('.cr-fate') || {}).textContent || '', amt: r.querySelector('.cr-amt').textContent }))"""
+
+
+def node_win(who="home", late=False, **change):
+    """the window on an engine whose node answers `dir pay` (late: the script is written only after the window is up)"""
+    def pre(e):
+        if who == "home":
+            home_keys(e)
+            TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0)])
+        else:
+            new_keys(e)
+            TD.script(e, lines=[dev(SELF, "Home PC", "Windows 11", home=1, up_=1, seen=0), dev(NEWK, "This laptop", "Windows 11", self_=1, up_=1, seen=0)])
+        if not late:
+            pay_script(e, **(dict({"home": 0}, **change) if who != "home" else change))
+    return Win(who, pre=pre)
+
+
+def mw68():
+    """the node comes up after the window: the menu's row appears with the state's word, with no restart of anything"""
+    w = node_win()
+    try:
+        p = w.p
+        came = bool(waitj(p, "DNMain.state().credits === true", 15000))
+        p.evaluate("document.getElementById('menu-btn').click()")
+        rows = p.evaluate("[...document.querySelectorAll('#menu [data-place]')].filter(b => !b.hidden).map(b => b.getAttribute('data-place'))")
+        p.evaluate("document.getElementById('menu-btn').click()")
+        got = place(w)
+        fig = p.evaluate(NODEBAL)["fig"]
+        ok = w.node_ok and came and "credits" in rows and got and fig == "47,321"
+        report("MW68", ok, f"credits turned true after the node was up {came}; the menu's rows {rows}; the place opens {got}; the figure {fig!r} (54,321.999 less 7,000 being confirmed, rounded down) (138.11)")
+    finally:
+        w.close()
+
+
+def mw69():
+    """the words say address; credits being confirmed with no day; an owner the ledger has not listed yet"""
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        b = p.evaluate(NODEBAL)
+        s = p.evaluate(SEND)
+        ok1 = (got and b["tolabel"] == w.w("cr.s.to") and "address" in (b["tolabel"] or "").lower() and b["mine"] == w.w("cr.id.t") and s["myid"] == A_ME
+               and b["ing"] == w.w("cr.b.ing0").replace("{n}", "7,000") and "{" not in (b["ing"] or "{") and s["hint"] == w.w("cr.s.amth").replace("{n}", "47,321"))
+        pay_script(w.e, registered=0, credits=0, confirming=0, held=0, sendable=0, address="-")
+        reg = waitj(p, "!!document.getElementById('cr-reg')", 15000)
+        b2 = p.evaluate(NODEBAL)
+        ok = w.node_ok and ok1 and bool(reg) and b2["reg"] == w.w("cr.b.reg") and b2["fig"] is None
+        report("MW69", ok, f"\"{b['tolabel']}\", \"{b['mine']}\", the address shown {s['myid'] == A_ME}; \"{b['ing']}\" (no day); \"{s['hint']}\"; not listed yet: \"{b2['reg']}\", no figure {b2['fig'] is None} (138.11)")
+    finally:
+        w.close()
+
+
+def mw70():
+    """a hold: the words before any draft, no form, the address still there"""
+    out = []
+    for hold in ("held", "move"):
+        w = node_win(hold=hold, withheld=2000000 if hold == "held" else 0)
+        try:
+            p = w.p
+            got = place(w)
+            b = p.evaluate(NODEBAL)
+            s = p.evaluate(SEND)
+            out.append((hold, w.node_ok and got and b["hold"] == w.w("cr.s." + hold) and not b["form"] and s["review"] is None and s["myid"] == A_ME and b["fig"] is not None,
+                        f"\"{b['hold']}\"; a form {b['form']}; the address {s['myid'] == A_ME}; the figure {b['fig']!r}; send lines to the node {len(pay_lines(w.e, 'send'))}"))
+        finally:
+            w.close()
+    report("MW70", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (CRD-I15; the owner's decision of 9 Dec 2026)")
+
+
+def mw71():
+    """a mistyped address refused under its field before any draft; then "On its way.", the waiting row, the credits on their way"""
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        bad = review(w, A_BAD, "5", wait="bad")
+        s0 = p.evaluate(SEND)
+        drafted = review(w, A_PEER, "12.345")
+        click(w, "#cr-send [data-c=send]")
+        said = waitj(p, "!!document.getElementById('cr-sent')", 8000)
+        b = p.evaluate(NODEBAL)
+        row = waitj(p, "!!document.querySelector('#cr-hist .cr-item[data-state=waiting]')", 8000)
+        rows = p.evaluate(FATES)
+        way = waitj(p, "!!document.getElementById('cr-sending')", 15000)
+        b2 = p.evaluate(NODEBAL)
+        lines = pay_lines(w.e, "send")
+        ok = (w.node_ok and got and bad and s0["tof"] == w.w("cr.f.id") and not s0["draft"] and drafted and bool(said) and b["sent"] == w.w("cr.s.going") and bool(row)
+              and rows[0]["state"] == "waiting" and rows[0]["fate"] == w.w("cr.h.way") and bool(way) and b2["sending"] == w.w("cr.b.sending").replace("{n}", "12.345")
+              and lines == [f"dir pay send {A_BAD} 0", f"dir pay send {A_PEER} 0", f"dir pay send {A_PEER} 12345000"])
+        report("MW71", ok, f"one character wrong: \"{s0['tof']}\" under the address, no draft {not s0['draft']}; then the draft {drafted}; after Send \"{b['sent']}\"; the top row {rows[:1]}; \"{b2['sending']}\"; "
+               f"the node's lines {lines} (CRD-I14, CRD-I17)")
+    finally:
+        w.close()
+
+
+def mw72():
+    """failed rows: the words of three numbers and of a transfer that got no answer; no sign before the figure"""
+    now = int(time.time())
+    sends = [{"id": "%064x" % n, "to": A_PEER, "amount": 1000000 * n, "time": now - 60 * n, "state": "refused", "code": n} for n in (9, 11, 5)]
+    sends.append({"id": "e" * 64, "to": A_PEER, "amount": 2000000, "time": now - 5, "state": "dead", "code": 0})
+    w = node_win(sends=sends, history=[])
+    try:
+        p = w.p
+        got = place(w)
+        waitj(p, "document.querySelectorAll('#cr-hist .cr-item[data-state=failed]').length === 4", 10000)
+        rows = p.evaluate(FATES)
+        by = {r["amt"].strip(): r["fate"] for r in rows}
+        want = {"9": w.w("cr.w.to"), "11": w.w("cr.w.over"), "5": w.w("cr.w.clock"), "2": w.w("cr.w.dead")}
+        ok = w.node_ok and got and by == want
+        report("MW72", ok, f"the rows' words by amount {by}; none carries a sign {all(k[:1].isdigit() for k in by)} (138.11's table)")
+    finally:
+        w.close()
+
+
+def mw73():
+    """the history is read from the network: "Reading the history…", then the rows"""
+    w = node_win(page_delay=3.0)
+    try:
+        p = w.p
+        got = place(w)
+        wait = waitj(p, "!!document.getElementById('cr-histwait')", 6000)
+        text = p.evaluate(NODEBAL)["wait"]
+        rows = waitj(p, "document.querySelectorAll('#cr-hist .cr-item').length === 3 && !document.getElementById('cr-histwait')", 15000)
+        kinds = [r["kind"] for r in p.evaluate(FATES)]
+        ok = w.node_ok and got and bool(wait) and text == w.w("cr.h.wait") and bool(rows) and kinds == ["sent", "received", "test"]
+        report("MW73", ok, f"\"{text}\" while the page is asked {bool(wait)}; then the rows, newest first {kinds}; the lab's entry as \"{w.w('cr.h.test')}\" (CRD-I18)")
+    finally:
+        w.close()
+
+
+def mw74():
+    """Arabic: the new texts as words.js has them, the address left to right"""
+    w = node_win(hold="held", withheld=1000000)
+    try:
+        p = w.p
+        p.evaluate("DNE.call('prefs.set', { language: 'ar' })")
+        waitj(p, "document.documentElement.lang === 'ar'", 6000)
+        got = place(w)
+        b = p.evaluate(NODEBAL)
+        dirs = p.evaluate("[document.documentElement.dir, (document.getElementById('cr-myid') || {}).dir]")
+        ok = w.node_ok and got and b["hold"] == w.w("cr.s.held", "ar") and b["mine"] == w.w("cr.id.t", "ar") and b["ing"] == w.w("cr.b.ing0", "ar").replace("{n}", "7,000") and dirs == ["rtl", "ltr"]
+        report("MW74", ok, f"\"{b['hold']}\"; \"{b['mine']}\"; \"{b['ing']}\"; the page {dirs[0]}, the address {dirs[1]} (138.5's rules)")
+    finally:
+        w.close()
+
+
 TESTS = {"MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
-         "MW56": mw56, "MW57": mw57, "MW58": mw58}
+         "MW56": mw56, "MW57": mw57, "MW58": mw58,
+         "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

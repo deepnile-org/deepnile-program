@@ -142,11 +142,13 @@
       st.agreed = m.r.first_run && m.r.first_run.step !== "legal"; if (st.agreed) loadShare();
       st.known = true;
       if (m.r.recovery) recTake(m.r.recovery.change);
+      if (typeof m.r.credits === "boolean" && window.DNCredits && DNCredits.source) DNCredits.source(m.r.credits);   /* 138.11: the node as the source of credits */
       render();
       if (window.DNFriends && !$("place-friends").hidden) DNFriends.render();   /* 137.3: a link that waited for this answer */
     });
     DNE.watch("state.watch", function (ev, d) {
       if (d.update && window.DNSettings) DNSettings.update(d.update);   /* 42.4c: the updates card follows the engine */
+      if (typeof d.credits === "boolean" && window.DNCredits && DNCredits.source) DNCredits.source(d.credits);   /* 138.11: the place comes with the node's path to the ledger, and goes with it */
       if (d.recovery) recTake(d.recovery.change, d.recovery.ended);   /* section 135: a change of recovery words that waits; P142: how one ended */
       if (d.check && window.DNTalk && DNTalk.check) DNTalk.check(d.check);   /* 97.4: the install check's change reaches the asking page */
       if (d.first_run) { var was = st.agreed; st.agreed = d.first_run.step !== "legal"; if (st.agreed && !was) loadShare(); render(); }

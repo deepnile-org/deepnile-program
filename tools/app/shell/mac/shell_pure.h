@@ -247,21 +247,14 @@ inline string refusal(const dn::J& id, const string& code, const string& key) {
     dn::J e = dn::J::obj(); e.set("code", code); e.set("key", key); e.set("d", dn::J::obj()); m.set("err", e);
     return dn::dump(m);
 }
-// a page message of M3b or M4: its round, its words for the log, and the answer the page waits for (none: empty);
-// nullptr when the message is not one of them
+// a page message of M4: its round, its words for the log, and the answer the page waits for (none: empty); nullptr
+// when the message is not one of them. M3b's own (the words' copy, the sheet, save-as, Help's links) are the frame's
+// since round P144 (141) and are no longer answered "not done"
 inline const char* later_of(const string& what, string& words, string& reply) {
     words.clear(); reply.clear();
     dn::J r = dn::J::obj();
     const char* rnd = nullptr;
-    if (what == "copy_secret") { rnd = "M3b"; words = "the recovery words' copy (section 31)"; r.set("shell", "copied"); r.set("ok", false); }
-    else if (what == "clear_secret") { rnd = "M3b"; words = "the recovery words' wipe (section 31)"; }
-    else if (what.compare(0, 6, "sheet_") == 0) {
-        rnd = "M3b"; words = "the recovery sheet (section 32)";
-        r.set("shell", "sheet"); r.set("do", what == "sheet_print" ? "print" : what == "sheet_show" ? "show" : "pdf"); r.set("ok", false);
-    }
-    else if (what == "save_as") { rnd = "M3b"; words = "save as (section 38)"; r.set("shell", "save_as"); r.set("cancelled", false); }
-    else if (what == "open" || what == "copy_address") { rnd = "M3b"; words = "Help's links (section 44)"; }
-    else if (what == "remove_info") { rnd = "M4"; words = "the removal (section 36)"; r.set("shell", "remove_info"); r.set("installed", false); }
+    if (what == "remove_info") { rnd = "M4"; words = "the removal (section 36)"; r.set("shell", "remove_info"); r.set("installed", false); }
     else if (what.compare(0, 6, "setup_") == 0 || what.compare(0, 7, "remove_") == 0) { rnd = "M4"; words = "the installer and the removal (section 36)"; }
     if (rnd && !r.o.empty()) reply = dn::dump(r);
     return rnd;
@@ -639,6 +632,164 @@ inline string status_click(int id, int share, bool up) {
 // 139.2: the item's look: 1 the paused one, exactly while the owner has paused sharing; 0 the plain mark (SI-I3)
 inline int status_look(int share) { return share == SH_PAUSED ? 1 : 0; }
 
+// ---------------------------------------------------------------- the rest of M3b (141; round P144)
+
+// 141.2: the recovery words' text as the page sends it: valid UTF-8, no NUL, 1 to 1,000 characters. Its count of
+// characters (the log's number), or -1 when it is refused
+inline int secret_chars(const string& t) {
+    if (t.empty() || t.size() > 4000 || t.find('\0') != string::npos || !utf8_valid(t)) return -1;
+    int n = 0;
+    for (unsigned char c : t) if ((c & 0xC0) != 0x80) n++;
+    return n >= 1 && n <= 1000 ? n : -1;
+}
+// the wipe's rule (C-I3, MB-I2): the pasteboard is emptied only while its change count is the one kept after the
+// frame's own write; with no copy waiting, nothing is done
+enum ClipWipe { CW_NONE = 0, CW_WIPE = 1, CW_LEFT = 2 };
+inline ClipWipe clip_wipe(bool waiting, long long kept, long long now) {
+    if (!waiting) return CW_NONE;
+    return kept == now ? CW_WIPE : CW_LEFT;
+}
+inline string copied_msg(bool ok, int wipe_ms) {   // 31's answer: the seconds until the wipe only with ok
+    dn::J m = dn::J::obj(); m.set("shell", "copied"); m.set("ok", ok);
+    if (ok) m.set("wipe_s", (double)wipe_ms / 1000.0);
+    return dn::dump(m);
+}
+inline string wiped_msg(bool wiped) { dn::J m = dn::J::obj(); m.set("shell", "copied"); m.set("wiped", wiped); return dn::dump(m); }
+
+// 141.3: the sheet's answers (32's, as Windows' and Linux's): what is "print", "pdf" or "show"
+inline string sheet_msg(const char* what, bool ok, bool cancelled = false, bool cloud = false, const string& name = "") {
+    dn::J m = dn::J::obj(); m.set("shell", "sheet"); m.set("do", what); m.set("ok", ok);
+    if (cancelled) m.set("cancelled", true);
+    if (cloud) m.set("cloud", true);
+    if (!name.empty()) m.set("name", name);
+    return dn::dump(m);
+}
+const double A4_W = 595.2756, A4_H = 841.8898;   // 210 by 297 mm in points
+inline string base_name(const string& path) { size_t k = path.rfind('/'); return k == string::npos ? path : path.substr(k + 1); }
+// the folders a cloud service copies, by the home's real path: iCloud Drive, and the providers' folders (macOS 12.3)
+inline std::vector<string> cloud_roots(const string& real_home) {
+    string h = real_home;
+    while (h.size() > 1 && h.back() == '/') h.pop_back();
+    if (h.size() < 2 || h[0] != '/') return {};
+    return {h + "/Library/Mobile Documents", h + "/Library/CloudStorage"};
+}
+// a place (its real path) lies inside one of them; a root's own name beside it (".../CloudStorage2") does not count
+inline bool cloud_place(const string& real_path, const std::vector<string>& roots) {
+    for (auto& r : roots) {
+        string root = r;
+        while (root.size() > 1 && root.back() == '/') root.pop_back();
+        if (root.size() > 1 && inside_root(real_path, root)) return true;
+    }
+    return false;
+}
+
+// 141.4: the page's name for a file made a file's name, never a path: not UTF-8, empty, "." or "..": the default;
+// '/', ':' (the Finder's own separator) and control characters become '-'; 200 bytes at most, cut at a character's edge
+inline string save_name(const string& name) {
+    const char* const DEF = "DeepNile.txt";
+    if (name.empty() || !utf8_valid(name)) return DEF;
+    string n;
+    for (unsigned char c : name) n += (c < 0x20 || c == 0x7f || c == '/' || c == ':') ? '-' : (char)c;
+    if (n.size() > 200) {
+        size_t k = 200;
+        while (k > 0 && ((unsigned char)n[k] & 0xC0) == 0x80) k--;
+        n.resize(k);
+    }
+    if (n.empty() || n == "." || n == "..") return DEF;
+    return n;
+}
+inline string save_msg(const string& path, bool cancelled) {   // 38's answer: the path, or whether it was closed
+    dn::J r = dn::J::obj(); r.set("shell", "save_as");
+    if (!path.empty()) r.set("path", path); else r.set("cancelled", cancelled);
+    return dn::dump(r);
+}
+
+// 141.5: Help's fixed list (44; HP-I2, MB-I5): the page's word picks a line, never an address. "" when it is not one
+inline string link_of(const string& what, bool ar) {
+    string a = ar ? "ar/" : "";
+    if (what == "community") return "https://community.deepnile.org/";
+    if (what == "status") return "https://deepnile.net/status/";
+    if (what == "guide") return "https://docs.deepnile.org/" + a + "guide/";
+    if (what == "guide-sharing") return "https://docs.deepnile.org/" + a + "guide/sharing/";
+    if (what == "guide-privacy") return "https://docs.deepnile.org/" + a + "guide/privacy/";
+    if (what == "guide-wrong") return "https://docs.deepnile.org/" + a + "guide/when-something-goes-wrong/";
+    if (what == "legal") return "https://deepnile.com/" + a + "legal/";
+    return "";
+}
+// Windows' Settings pages (ms-settings:): the Mac has no documented address for them (as Linux)
+inline bool link_other_system(const string& what) { return what == "datetime" || what == "driver"; }
+// section 83: the system's own pages this frame opens: none
+inline const char* links_msg() { return "{\"shell\":\"links\",\"system\":[]}"; }
+
+// 141.6: the window's place (43). Every rectangle here is in the file's coordinates: whole points, the origin at the
+// main screen's top-left corner, y downward. AppKit counts from the main screen's bottom-left, y upward: one turn,
+// its own inverse, with the main screen's height
+inline Rect flip_rect(double main_h, const Rect& r) { return Rect{r.x, main_h - (r.y + r.h), r.w, r.h}; }
+struct Mon { Rect rect, work; };              // a screen and its work area (without the menu bar and the Dock)
+const double WIN_MIN_W = 760, WIN_MIN_H = 540, STRIP_H = 32, STRIP_IN_W = 120, STRIP_IN_H = 16;
+inline double overlap(const Rect& a, const Rect& b) {
+    double w = std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x), h = std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y);
+    return w > 0 && h > 0 ? w * h : 0;
+}
+// how much of a window's top strip lies in a work area (width and height; 0 and 0 when none)
+inline void strip_in(const Rect& win, const Rect& work, double& iw, double& ih) {
+    iw = std::min(win.x + win.w, work.x + work.w) - std::max(win.x, work.x);
+    ih = std::min(win.y + STRIP_H, work.y + work.h) - std::max(win.y, work.y);
+    if (iw <= 0 || ih <= 0) iw = ih = 0;
+}
+// 43's steps 1, 3 and 4 (step 2, the scale, has no case on the Mac: a point is a point on every screen); the main
+// screen is the first. False with no screen at all
+inline bool place_on(const Rect& kept, const std::vector<Mon>& ss, Rect& out) {
+    if (ss.empty()) return false;
+    int best = -1; double area = 0;
+    for (size_t i = 0; i < ss.size(); i++) { double a = overlap(kept, ss[i].rect); if (a > area) { area = a; best = (int)i; } }
+    const Mon& s = ss[best < 0 ? 0 : (size_t)best];            // 1. the screen it overlaps most, else the main one
+    double w = std::min(std::max(kept.w, WIN_MIN_W), s.work.w);   // 3. within the work area, and the frame's least
+    double h = std::min(std::max(kept.h, WIN_MIN_H), s.work.h);
+    double x = kept.x, y = kept.y;
+    if (best < 0) { x = s.work.x + (s.work.w - w) / 2; y = s.work.y + (s.work.h - h) / 2; }
+    else {                                                     // 4. the top strip within reach
+        double iw = 0, ih = 0;
+        strip_in(Rect{x, y, w, h}, s.work, iw, ih);
+        if (iw < STRIP_IN_W || ih < STRIP_IN_H) {
+            x = std::min(std::max(x, s.work.x), s.work.x + s.work.w - w);
+            y = std::min(std::max(y, s.work.y), s.work.y + s.work.h - h);
+        }
+    }
+    out = Rect{std::floor(x + 0.5), std::floor(y + 0.5), std::floor(w + 0.5), std::floor(h + 0.5)};
+    return true;
+}
+// the kept file's text read, or why it cannot be used (WP-I3; Windows' own reasons)
+inline bool kept_parse(const string& text, Rect& r, bool& max, string& why) {
+    dn::J m;
+    if (!dn::parse(text, m) || !m.is_obj()) { why = "the kept place is not readable JSON"; return false; }
+    if (!m.get("v") || !m.get("v")->is_num() || m.num("v") != 1) { why = "the kept place is of another version"; return false; }
+    double n[5]; const char* k[5] = {"x", "y", "w", "h", "dpi"};
+    for (int i = 0; i < 5; i++) {
+        const dn::J* v = m.get(k[i]);
+        if (!v || !v->is_num() || !(v->n >= -100000 && v->n <= 100000) || v->n != std::floor(v->n)) {
+            why = string("the kept place's ") + k[i] + " is missing or out of range"; return false;
+        }
+        n[i] = v->n;
+    }
+    if (n[2] <= 0 || n[3] <= 0) { why = "the kept place has no size"; return false; }
+    if (n[4] < 48 || n[4] > 960) { why = "the kept place's dpi is out of range"; return false; }
+    const dn::J* mx = m.get("max");
+    if (!mx || !mx->is_bool()) { why = "the kept place does not say whether it was maximized"; return false; }
+    r = Rect{n[0], n[1], n[2], n[3]}; max = mx->b;
+    return true;
+}
+// the file's text (WP-I4 writes it whole): whole points, dpi 96 always (one format with Windows' frame)
+inline dn::J kept_json(const Rect& r, bool max) {
+    dn::J j = dn::J::obj();
+    j.set("v", 1); j.set("x", std::floor(r.x + 0.5)); j.set("y", std::floor(r.y + 0.5));
+    j.set("w", std::floor(r.w + 0.5)); j.set("h", std::floor(r.h + 0.5)); j.set("dpi", 96); j.set("max", max);
+    return j;
+}
+inline string kept_text(const Rect& r, bool max) { return dn::dump(kept_json(r, max)) + "\n"; }
+// WP-I1: the page is the main one
+inline bool main_page(const string& uri, const string& base) { return uri.compare(0, base.size() + 5, base + "main/") == 0; }
+
 // ---------------------------------------------------------------- the content rules (75's four; P-I4's second layer)
 
 static const char* const CONTENT_RULES =
@@ -803,13 +954,13 @@ inline int selftest(string& report) {
     // the answers of M3b and M4
     {
         string words, reply;
-        c.is(same(later_of("copy_secret", words, reply), "M3b") && reply == "{\"shell\":\"copied\",\"ok\":false}", "the copy: not done");
-        c.is(same(later_of("sheet_print", words, reply), "M3b") && reply == "{\"shell\":\"sheet\",\"do\":\"print\",\"ok\":false}", "the sheet's print");
-        c.is(same(later_of("sheet_pdf_anyway", words, reply), "M3b") && reply == "{\"shell\":\"sheet\",\"do\":\"pdf\",\"ok\":false}", "the sheet's PDF");
-        c.is(same(later_of("save_as", words, reply), "M3b") && reply == "{\"shell\":\"save_as\",\"cancelled\":false}", "save as");
+        bool none = true;
+        for (const char* w : {"copy_secret", "clear_secret", "sheet_print", "sheet_pdf", "sheet_pdf_anyway", "sheet_show", "save_as", "open", "copy_address"})
+            none = none && later_of(w, words, reply) == nullptr && reply.empty();
+        c.is(none, "141: M3b's messages are the frame's own now: none is answered \"not done\"");
         c.is(same(later_of("remove_info", words, reply), "M4") && reply == "{\"shell\":\"remove_info\",\"installed\":false}", "the removal's info");
-        c.is(same(later_of("clear_secret", words, reply), "M3b") && reply.empty()
-             && same(later_of("setup_start", words, reply), "M4") && same(later_of("open", words, reply), "M3b"), "the ones with no answer");
+        c.is(same(later_of("setup_start", words, reply), "M4") && reply.empty() && same(later_of("remove_open", words, reply), "M4") && reply.empty(),
+             "the ones with no answer");
         c.is(later_of("theme", words, reply) == nullptr && later_of("regions", words, reply) == nullptr && later_of("update_now", words, reply) == nullptr,
              "the frame's own messages are not later's (update_now is the frame's since P85)");
         double w, h;
@@ -1123,6 +1274,164 @@ inline int selftest(string& report) {
         c.is(status_click(5, SH_PAUSED, true).empty() && status_click(5, SH_UNKNOWN, true).empty() && status_click(6, SH_SHARING, true).empty()
              && status_click(6, SH_UNKNOWN, true).empty() && status_click(5, SH_SHARING, false).empty() && status_click(6, SH_PAUSED, false).empty()
              && status_click(1, SH_SHARING, true).empty(), "139: a click that no longer matches the state, or with the channel down: nothing sent (SI-I4)");
+    }
+    // 141 (round P144): the recovery words' copy
+    {
+        string twentyfour;
+        for (int i = 0; i < 24; i++) twentyfour += (i ? " " : "") + string("abandon");
+        c.is(secret_chars(twentyfour) == 24 * 7 + 23 && secret_chars("x") == 1, "141: the words' text: its count of characters");
+        c.is(secret_chars(string(1000, 'x')) == 1000 && secret_chars(string(1001, 'x')) == -1 && secret_chars("") == -1, "141: 1 to 1,000 characters, no more, not empty");
+        string ar;                                   // 1,000 Arabic letters are 2,000 bytes and still 1,000 characters
+        for (int i = 0; i < 1000; i++) ar += "\xD8\xB9";
+        c.is(secret_chars(ar) == 1000 && secret_chars(ar + "\xD8\xB9") == -1, "141: counted by characters, not bytes");
+        c.is(secret_chars(string("ab\0cd", 5)) == -1 && secret_chars("a\xC3") == -1 && secret_chars("\xED\xA0\x80") == -1 && secret_chars(string(4001, 'x')) == -1,
+             "141: a NUL, or bytes that are not UTF-8: refused");
+        c.is(clip_wipe(true, 41, 41) == CW_WIPE && clip_wipe(true, 41, 42) == CW_LEFT && clip_wipe(true, 41, 40) == CW_LEFT && clip_wipe(true, 0, 0) == CW_WIPE,
+             "141: the wipe only while the pasteboard's count is the frame's own write's (MB-I2)");
+        c.is(clip_wipe(false, 41, 41) == CW_NONE && clip_wipe(false, 0, 7) == CW_NONE, "141: no copy waiting: nothing is emptied");
+        c.is(copied_msg(true, 60000) == "{\"shell\":\"copied\",\"ok\":true,\"wipe_s\":60}" && copied_msg(true, 1500) == "{\"shell\":\"copied\",\"ok\":true,\"wipe_s\":1.5}"
+             && copied_msg(false, 60000) == "{\"shell\":\"copied\",\"ok\":false}", "141: the copy's answers (31's)");
+        c.is(wiped_msg(true) == "{\"shell\":\"copied\",\"wiped\":true}" && wiped_msg(false) == "{\"shell\":\"copied\",\"wiped\":false}", "141: the wipe's word to the page");
+    }
+    // 141: the sheet's answers, the cloud's folders
+    {
+        c.is(sheet_msg("print", true) == "{\"shell\":\"sheet\",\"do\":\"print\",\"ok\":true}"
+             && sheet_msg("print", false, true) == "{\"shell\":\"sheet\",\"do\":\"print\",\"ok\":false,\"cancelled\":true}", "141: the print's answers");
+        c.is(sheet_msg("pdf", true, false, false, "DeepNile recovery sheet.pdf") == "{\"shell\":\"sheet\",\"do\":\"pdf\",\"ok\":true,\"name\":\"DeepNile recovery sheet.pdf\"}"
+             && sheet_msg("pdf", false, false, true) == "{\"shell\":\"sheet\",\"do\":\"pdf\",\"ok\":false,\"cloud\":true}"
+             && sheet_msg("pdf", false) == "{\"shell\":\"sheet\",\"do\":\"pdf\",\"ok\":false}" && sheet_msg("show", true) == "{\"shell\":\"sheet\",\"do\":\"show\",\"ok\":true}",
+             "141: the PDF's answers and Show in folder's");
+        c.is(base_name("/Users/o/Downloads/DeepNile recovery sheet.pdf") == "DeepNile recovery sheet.pdf" && base_name("a.pdf") == "a.pdf" && base_name("/a/").empty(),
+             "141: a file's name from its path");
+        std::vector<string> roots = cloud_roots("/Users/o");
+        c.is(roots.size() == 2 && roots[0] == "/Users/o/Library/Mobile Documents" && roots[1] == "/Users/o/Library/CloudStorage" && cloud_roots("/Users/o/") == roots
+             && cloud_roots("").empty() && cloud_roots("/").empty() && cloud_roots("Users/o").empty(), "141: the cloud's folders by the home's path");
+        c.is(cloud_place("/Users/o/Library/Mobile Documents/com~apple~CloudDocs/a.pdf", roots) && cloud_place("/Users/o/Library/CloudStorage/OneDrive-Personal/x/a.pdf", roots)
+             && cloud_place("/Users/o/Library/CloudStorage/a.pdf", roots), "141: a place in iCloud Drive or a provider's folder: named first");
+        c.is(!cloud_place("/Users/o/Downloads/a.pdf", roots) && !cloud_place("/Users/o/Library/CloudStorage", roots) && !cloud_place("/Users/o/Library/CloudStorage2/a.pdf", roots)
+             && !cloud_place("/Users/p/Library/CloudStorage/a.pdf", roots) && !cloud_place("/Volumes/USB/a.pdf", roots) && !cloud_place("", roots),
+             "141: Downloads, a drive, another user's folder, a folder that starts the same: not the cloud");
+        roots.push_back("/tmp/dn-cloud/");
+        c.is(cloud_place("/tmp/dn-cloud/DeepNile recovery sheet.pdf", roots) && !cloud_place("/tmp/dn-cloud-2/a.pdf", roots)
+             && !cloud_place("/a.pdf", std::vector<string>{"/", ""}) && !cloud_place("/a.pdf", std::vector<string>()), "141: a test's own cloud folder; an empty root or \"/\" names nothing");
+        c.is(A4_W > 595.2 && A4_W < 595.3 && A4_H > 841.8 && A4_H < 841.9, "141: A4 in points");
+    }
+    // 141: save-as's name and answers
+    {
+        c.is(save_name("DeepNile diagnostics.txt") == "DeepNile diagnostics.txt" && save_name("") == "DeepNile.txt" && save_name("\xD9\x85\xD8\xAD\xD8\xA7\xD8\xAF\xD8\xAB\xD8\xA9.md") == "\xD9\x85\xD8\xAD\xD8\xA7\xD8\xAF\xD8\xAB\xD8\xA9.md",
+             "141: a plain name stays, Arabic too; none: DeepNile.txt");
+        c.is(save_name("../../etc/passwd") == "..-..-etc-passwd" && save_name("/abs/olute.txt") == "-abs-olute.txt" && save_name("a:b.txt") == "a-b.txt"
+             && save_name(string("a\nb\tc\x7f.txt")) == "a-b-c-.txt" && save_name(string("a\0b", 3)) == "a-b", "141: a slash, a colon and control characters become '-': never a path");
+        c.is(save_name(".") == "DeepNile.txt" && save_name("..") == "DeepNile.txt" && save_name("...") == "..." && save_name("a\xC3") == "DeepNile.txt",
+             "141: \".\" and \"..\" alone, or bytes that are not UTF-8: the default name");
+        string longn;
+        for (int i = 0; i < 150; i++) longn += "\xD8\xB9";   // 300 bytes
+        string cut = save_name(longn), cut3 = save_name("x" + longn);
+        c.is(cut.size() == 200 && utf8_valid(cut) && cut3.size() == 199 && utf8_valid(cut3) && save_name(string(200, 'a')).size() == 200 && save_name(string(201, 'a')).size() == 200,
+             "141: 200 bytes at most, cut at a character's edge");
+        c.is(save_msg("/Users/o/Downloads/a.txt", false) == "{\"shell\":\"save_as\",\"path\":\"/Users/o/Downloads/a.txt\"}"
+             && save_msg("", true) == "{\"shell\":\"save_as\",\"cancelled\":true}" && save_msg("", false) == "{\"shell\":\"save_as\",\"cancelled\":false}", "141: save-as's answers (38's)");
+    }
+    // 141: Help's fixed list
+    {
+        c.is(link_of("community", false) == "https://community.deepnile.org/" && link_of("status", false) == "https://deepnile.net/status/"
+             && link_of("guide", false) == "https://docs.deepnile.org/guide/" && link_of("guide-sharing", false) == "https://docs.deepnile.org/guide/sharing/"
+             && link_of("guide-privacy", false) == "https://docs.deepnile.org/guide/privacy/"
+             && link_of("guide-wrong", false) == "https://docs.deepnile.org/guide/when-something-goes-wrong/" && link_of("legal", false) == "https://deepnile.com/legal/",
+             "141: Help's seven links (44's list)");
+        c.is(link_of("guide", true) == "https://docs.deepnile.org/ar/guide/" && link_of("guide-wrong", true) == "https://docs.deepnile.org/ar/guide/when-something-goes-wrong/"
+             && link_of("legal", true) == "https://deepnile.com/ar/legal/" && link_of("community", true) == "https://community.deepnile.org/"
+             && link_of("status", true) == "https://deepnile.net/status/", "141: in Arabic, where 44 has an Arabic address");
+        bool none = true, https = true;
+        for (const char* w : {"", "evil", "https://example.org/", "Guide", "guide ", "guide/../x", "datetime", "driver", "legal\n", "file:///etc/passwd", "deepnile://app/main/index.html"})
+            none = none && link_of(w, false).empty() && link_of(w, true).empty();
+        for (const char* w : {"community", "status", "guide", "guide-sharing", "guide-privacy", "guide-wrong", "legal"})
+            for (int ar = 0; ar < 2; ar++) { string u = link_of(w, ar == 1); https = https && u.compare(0, 8, "https://") == 0 && u.back() == '/' && utf8_valid(u) && u.find(' ') == string::npos; }
+        c.is(none, "141: any other word, an address among them, opens nothing (HP-I2)");
+        c.is(https, "141: every address of the list is https (MB-I5)");
+        dn::J lm;
+        c.is(link_other_system("datetime") && link_other_system("driver") && !link_other_system("guide") && !link_other_system("") && dn::parse(links_msg(), lm)
+             && lm.str("shell") == "links" && lm.get("system") && lm.get("system")->is_arr() && lm.get("system")->a.empty(), "141: Windows' two Settings pages have no address here; the page is told none");
+    }
+    // 141: the window's place
+    {
+        auto same_r = [](const Rect& a, double x, double y, double w, double h) { return a.x == x && a.y == y && a.w == w && a.h == h; };
+        auto reach = [](const Rect& p, const std::vector<Mon>& ss) {   // MB-I6, on some screen of the list
+            for (auto& mon : ss) {
+                double iw = 0, ih = 0;
+                strip_in(p, mon.work, iw, ih);
+                if (p.w <= mon.work.w && p.h <= mon.work.h && iw >= STRIP_IN_W && ih >= STRIP_IN_H) return true;
+            }
+            return false;
+        };
+        // AppKit's rectangles turned to the file's and back: a main screen 900 high, a window 760 high 100 above its bottom
+        Rect t = flip_rect(900, Rect{200, 100, 1120, 760});
+        Rect b = flip_rect(900, t);
+        c.is(same_r(t, 200, 40, 1120, 760) && same_r(b, 200, 100, 1120, 760), "141: AppKit's bottom-left to the file's top-left, and back");
+        Rect up = flip_rect(900, Rect{-1920, 100, 1920, 1080});   // a second screen to the left, standing higher than the main one
+        c.is(same_r(up, -1920, -280, 1920, 1080) && same_r(flip_rect(900, Rect{0, 0, 1440, 900}), 0, 0, 1440, 900), "141: a screen higher than the main one has a negative top");
+        // one screen of 1440 by 900: a bar of 25 at the top, a Dock of 70 at the bottom
+        std::vector<Mon> one = {Mon{Rect{0, 0, 1440, 900}, Rect{0, 25, 1440, 805}}};
+        Rect p{0, 0, 0, 0};
+        c.is(place_on(Rect{160, 60, 1120, 760}, one, p) && same_r(p, 160, 60, 1120, 760), "141: a kept place that fits opens where it was");
+        c.is(place_on(Rect{-20000, -20000, 1200, 780}, one, p) && same_r(p, 120, 38, 1200, 780) && reach(p, one), "141: its screen gone: centred in the main screen's work area, at the kept size");
+        c.is(place_on(Rect{100, 40, 2400, 1600}, one, p) && same_r(p, 100, 40, 1440, 805) && !reach(Rect{100, 40, 2400, 1600}, one), "141: larger than the work area: cut to it");
+        c.is(place_on(Rect{0, 25, 2400, 1600}, one, p) && same_r(p, 0, 25, 1440, 805) && reach(p, one), "141: cut, and its strip then in reach");
+        c.is(place_on(Rect{300, 100, 400, 300}, one, p) && same_r(p, 300, 100, 760, 540), "141: smaller than the frame's least: 760 by 540");
+        c.is(place_on(Rect{200, -300, 1000, 700}, one, p) && same_r(p, 200, 25, 1000, 700) && reach(p, one), "141: the top strip above the work area: moved in by the least amount");
+        c.is(place_on(Rect{200, 12, 1000, 700}, one, p) && same_r(p, 200, 12, 1000, 700), "141: 19 points of the strip under the bar are enough: left where it was");
+        c.is(place_on(Rect{200, 8, 1000, 700}, one, p) && same_r(p, 200, 25, 1000, 700), "141: 15 points are not: moved under the bar");
+        c.is(place_on(Rect{-900, 100, 1000, 700}, one, p) && same_r(p, 0, 100, 1000, 700) && place_on(Rect{1350, 100, 1000, 700}, one, p) && same_r(p, 440, 100, 1000, 700),
+             "141: less than 120 points of the strip left at a side: moved wholly inside");
+        c.is(place_on(Rect{-880, 100, 1000, 700}, one, p) && same_r(p, -880, 100, 1000, 700), "141: 120 points at a side are enough: left where it was");
+        c.is(place_on(Rect{200, 820, 1000, 700}, one, p) && same_r(p, 200, 130, 1000, 700) && reach(p, one), "141: the strip under the work area (in the Dock): moved up, wholly inside");
+        c.is(place_on(Rect{200.4, 60.6, 1000.2, 700.5}, one, p) && same_r(p, 200, 61, 1000, 701), "141: whole points");
+        // a second screen to the left, higher than the main one (negative coordinates), its own bar
+        std::vector<Mon> two = {one[0], Mon{Rect{-1920, -280, 1920, 1080}, Rect{-1920, -255, 1920, 1055}}};
+        c.is(place_on(Rect{-1700, -200, 1200, 800}, two, p) && same_r(p, -1700, -200, 1200, 800), "141: a place on the second screen, at negative coordinates: there");
+        c.is(place_on(Rect{-1700, -200, 1200, 800}, one, p) && same_r(p, 120, 28, 1200, 800), "141: the same place with that screen unplugged: centred on the main one");
+        c.is(place_on(Rect{-300, 100, 1000, 700}, two, p) && same_r(p, -300, 100, 1000, 700), "141: across two screens: the one it overlaps most (700 of 1000 on the main one)");
+        c.is(place_on(Rect{-700, 100, 1000, 700}, two, p) && same_r(p, -700, 100, 1000, 700), "141: mostly on the second, its strip in reach there: left");
+        c.is(!place_on(Rect{0, 0, 1000, 700}, std::vector<Mon>(), p), "141: no screen at all: not placed, said");
+        // a small screen: smaller than the frame's least
+        std::vector<Mon> small = {Mon{Rect{0, 0, 640, 480}, Rect{0, 25, 640, 455}}};
+        c.is(place_on(Rect{50, 50, 1120, 760}, small, p) && same_r(p, 50, 50, 640, 455), "141: a screen smaller than the frame's least: the work area's size, its strip in reach");
+        // MB-I6 over a sweep: every kept place, on two lists of screens
+        bool all = true;
+        for (const std::vector<Mon>* ss : {&one, &two})
+            for (double x = -2600; x <= 2200; x += 371)
+                for (double y = -900; y <= 1500; y += 233)
+                    for (double w : {300.0, 1120.0, 2000.0})
+                        for (double h : {200.0, 760.0, 1400.0}) { Rect q{0, 0, 0, 0}; all = all && place_on(Rect{x, y, w, h}, *ss, q) && reach(q, *ss) && q.w >= 760 && q.h >= 540; }
+        c.is(all, "141: MB-I6: wherever the kept place is, the window fits a work area and its top strip is in reach");
+        // the file
+        Rect r{0, 0, 0, 0}; bool mx = false; string why;
+        c.is(kept_text(Rect{160, 60, 1120, 760}, false) == "{\"v\":1,\"x\":160,\"y\":60,\"w\":1120,\"h\":760,\"dpi\":96,\"max\":false}\n", "141: the kept file's text (43's format, dpi 96)");
+        c.is(kept_parse(kept_text(Rect{-1700.4, -200.5, 1200, 800}, true), r, mx, why) && same_r(r, -1700, -200, 1200, 800) && mx, "141: written and read back, whole points, zoomed");
+        c.is(kept_parse("{\"v\":1,\"x\":-23800,\"y\":-23900,\"w\":1300,\"h\":820,\"dpi\":144,\"max\":false}", r, mx, why) && same_r(r, -23800, -23900, 1300, 820) && !mx,
+             "141: a file as Windows' frame writes it is read the same");
+        struct BadFile { const char* text; const char* why; };
+        bool bad = true;
+        for (const BadFile& f : {BadFile{"{not json", "the kept place is not readable JSON"}, BadFile{"[1,2]", "the kept place is not readable JSON"}, BadFile{"", "the kept place is not readable JSON"},
+                 BadFile{"{\"v\":2,\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":96,\"max\":false}", "the kept place is of another version"},
+                 BadFile{"{\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":96,\"max\":false}", "the kept place is of another version"},
+                 BadFile{"{\"v\":1,\"x\":1e9,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":96,\"max\":false}", "the kept place's x is missing or out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1.5,\"w\":1000,\"h\":700,\"dpi\":96,\"max\":false}", "the kept place's y is missing or out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":\"1000\",\"h\":700,\"dpi\":96,\"max\":false}", "the kept place's w is missing or out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"dpi\":96,\"max\":false}", "the kept place's h is missing or out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"max\":false}", "the kept place's dpi is missing or out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":0,\"h\":700,\"dpi\":96,\"max\":false}", "the kept place has no size"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"h\":-5,\"dpi\":96,\"max\":false}", "the kept place has no size"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":20,\"max\":false}", "the kept place's dpi is out of range"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":96}", "the kept place does not say whether it was maximized"},
+                 BadFile{"{\"v\":1,\"x\":1,\"y\":1,\"w\":1000,\"h\":700,\"dpi\":96,\"max\":1}", "the kept place does not say whether it was maximized"}}) {
+            string w2; Rect r2{7, 7, 7, 7}; bool m2 = true;
+            bad = bad && !kept_parse(f.text, r2, m2, w2) && w2 == f.why && r2.x == 7 && m2;
+        }
+        c.is(bad, "141: a file that cannot be used: each reason, and nothing taken from it (WP-I3)");
+        c.is(main_page("deepnile://app/main/index.html", B) && main_page("deepnile://app/main/index.html?x#y", B) && !main_page("deepnile://app/firstrun/index.html", B)
+             && !main_page("deepnile://app/shell/index.html", B) && !main_page("deepnile://app/mainx/index.html", B) && !main_page("deepnile://app/main", B)
+             && !main_page("about:blank", B) && !main_page("", B), "141: the main page alone keeps the place (WP-I1)");
     }
     // the hello and the rules
     {

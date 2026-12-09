@@ -34,9 +34,20 @@ def stat(parts):
     return json.dumps({"v": 1, "parts": parts}, separators=(",", ":")).encode().hex()
 
 
-def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, gone=0, up_=0, seen=-1, st="-"):
-    return (f"DEVICE {key} seq=1 since={since} home={home} self={self_} revoked={revoked} gone={gone} up={up_} "
+def dev(key, name="", system="", home=0, self_=0, since=1765000000, revoked=0, gone=0, up_=0, seen=-1, st="-", rec=None, rec_heard=None):
+    """a DEVICE line; rec (and rec_heard) given: mt-node v9.8t's two fields at its end (directory-spec 3b.11, round 961):
+    the made time of the owner's record that computer said it holds (0 not known), the seconds since it said so (-1 with
+    0; 0 on this computer's own line). Without them the line is an older node's."""
+    line = (f"DEVICE {key} seq=1 since={since} home={home} self={self_} revoked={revoked} gone={gone} up={up_} "
             f"seen={seen} name={q(name)} system={q(system)} stat={st}")
+    if rec is not None:
+        line += f" rec={rec} rec-heard={(0 if self_ else 30) if rec_heard is None and rec else (-1 if rec_heard is None else rec_heard)}"
+    return line
+
+
+def stat_rec(rec):
+    """a stat that says its program's record time alone (P142's `rec`)"""
+    return json.dumps({"v": 1, "parts": [], "rec": rec}, separators=(",", ":")).encode().hex()
 
 
 def script(e, **sc):
@@ -427,7 +438,38 @@ def dv13():
     report("DV13", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
 
 
-TESTS = {"DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
+def dv14():
+    """P144 (135.4): which computers hold older words, from the node's rec first; the stats' guess where the node says nothing"""
+    out = []
+    T0, T1 = 1765000000, 1765100000
+    # the Mac's node word says older while its program's stat says newer: the node's word is the one shown; the laptop
+    # was not heard by this node (rec=0) and its program said nothing in its stat: nothing is said of it
+    lines = [dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, rec=T1),
+             dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4, since=1765000100, st=stat_rec(T1 + 500), rec=T0),
+             dev(LAP, LAP_NAME, "Ubuntu 24.04", seen=700, since=1765000050, rec=0)]
+    e, c, ok_up = home(lines)
+    try:
+        r = known(c, 3)
+        by = {d.get("name"): d.get("words") for d in r.get("devices", [])}
+        out.append(("the node's word against a stat that says the opposite", ok_up and by.get(MAC_NAME) == "old", f"the Mac's row says {by.get(MAC_NAME)!r}"))
+        out.append(("rec=0 and no stat: not known", by.get(LAP_NAME) is None, f"the laptop's row says {by.get(LAP_NAME)!r}"))
+        # device.list is watched from here on: the list is asked again by the watch's own clock
+        script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0, rec=T0),
+                         dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4, since=1765000100, rec=T1),
+                         dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=3, since=1765000050, rec=T0)])
+        got = wait_for(lambda: {d.get("name"): d.get("words") for d in lst(c).get("devices", [])}.get(MAC_NAME) == "new", 20)
+        by2 = {d.get("name"): d.get("words") for d in lst(c).get("devices", [])}
+        out.append(("this computer is the one behind; another the same", bool(got) and by2.get(LAP_NAME) == "same", f"the Mac {by2.get(MAC_NAME)!r}, the laptop {by2.get(LAP_NAME)!r}"))
+        script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=4, since=1765000100)])
+        gone = wait_for(lambda: "words" not in (([d for d in lst(c).get("devices", []) if d.get("name") == MAC_NAME] or [{"words": 1}])[0]), 20)
+        out.append(("an older node's lines (no field), no stat", bool(gone), "the Mac's row carries no words"))
+        c.close()
+    finally:
+        e.close()
+    report("DV14", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out))
+
+
+TESTS = {"DV14": dv14, "DV1": dv1, "DV2": dv2, "DV3": dv3, "DV4": dv4, "DV5": dv5, "DV6": dv6, "DV7": dv7, "DV8": dv8, "DV9": dv9, "DV10": dv10, "DV11": dv11, "DV12": dv12, "DV13": dv13}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

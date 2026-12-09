@@ -1,9 +1,12 @@
 /* The place Credits (docs/program-spec.md 138, round P140). main.js shows the place; this file fills it from
    credits.get, credits.history and credits.watch: what the owner has, sending some to another person (on the computer
    that approves new computers alone: a draft is shown first and Send is pressed after it), and the history.
-   The network's ledger is not built (138.1): the engine answers these ops only against a test's stand-in source, so on
-   an install this place does not exist. The frame keeps hello, so the page learns it by asking credits.get once at
-   each start of the engine: any answer but unknown_op means the place is there.
+   The engine answers these ops from the node when the node has a path to the ledger of credits (138.11, P144), or
+   from a test's stand-in file (138.1); with neither this place does not exist. The page learns it by asking
+   credits.get at each start of the engine, and again when the engine's state says `credits: true` (the node comes up
+   after the engine): any answer but unknown_op means the place is there.
+   Against the node (138.11): the id is an address the node checks; `hold` takes the form away; `can_send` is the most a
+   draft may carry; a send is "on its way" until the ledger's own entry shows it; the history may be `pending`.
    Every figure is a whole number of thousandths of a credit and the engine gave it: this page turns a typed amount
    into thousandths and a figure into text, and does no other arithmetic (CRD-I9). Nothing here names money (CRD-I1). */
 (function () {
@@ -18,6 +21,10 @@
   function loc() { return ar() ? "ar-EG-u-nu-latn" : "en-GB"; }
   function nf(d) { return new Intl.NumberFormat(loc(), { minimumFractionDigits: d, maximumFractionDigits: d }); }
   function isFig(m) { return typeof m === "number" && m >= 0 && Math.floor(m) === m; }
+  /* the most a draft may carry: the engine's can_send (138.11: never a transfer on its way, nothing while held); the
+     stand-in gives none, and then it is the confirmed figure */
+  function can(b) { return b && isFig(b.can_send) ? b.can_send : b ? b.confirmed : null; }
+  function held(b) { return !!b && (b.hold === "held" || b.hold === "move"); }
 
   /* ---- a figure as text (138.2) */
   /* every thousandth it has: an amount a person signs, a sent or received row */
@@ -76,8 +83,8 @@
      view: the send card's state (fields | draft); typed: what the two fields hold across a draw; fail: a refusal and
      the field it stands under ({at: "to" | "amt" | "both", key, o}); draft: the engine's draft while it shows */
   var S = { on: false, bal: null, err: null, sub: null, asking: false, getting: false,
-            hist: { items: [], more: false, next: null, busy: false, fail: false, loaded: false },
-            view: "fields", typed: { to: "", amt: "" }, fail: null, draft: null, deadline: 0, left: 0, timer: 0, busy: false, sent: false, copied: false };
+            hist: { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null },   /* pend: "top" | "more": the engine is still reading that page (138.11) */
+            view: "fields", typed: { to: "", amt: "" }, fail: null, draft: null, deadline: 0, left: 0, timer: 0, busy: false, sent: false, going: false, copied: false };
   var host = null, balEl = null, sendEl = null, histEl = null, live = null;
 
   function say(w) { if (live) { live.textContent = ""; setTimeout(function () { live.textContent = w; }, 30); } }
@@ -108,8 +115,11 @@
     S.hist.busy = true;
     DNE.call("credits.history", { limit: Math.min(50, Math.max(20, S.hist.items.length)) }).then(function (m) {
       S.hist.busy = false;
-      if (m.ok && m.r && Array.isArray(m.r.items)) { S.hist.items = m.r.items; S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.fail = false; S.hist.loaded = true; }
-      else S.hist.fail = true;
+      if (m.ok && m.r && Array.isArray(m.r.items)) {
+        var wait = !!m.r.pending;
+        if (!(wait && !m.r.items.length && S.hist.items.length)) { S.hist.items = m.r.items; S.hist.more = !!m.r.more; S.hist.next = m.r.next; }   /* the rows shown stay while the page is read again */
+        S.hist.fail = false; S.hist.loaded = !wait || S.hist.loaded; S.hist.pend = wait ? "top" : null;
+      } else { S.hist.fail = true; S.hist.pend = null; }
       draw();
     });
   }
@@ -119,12 +129,13 @@
     var was = S.hist.items.length;
     DNE.call("credits.history", { before: S.hist.next, limit: 20 }).then(function (m) {
       S.hist.busy = false;
-      if (m.ok && m.r && Array.isArray(m.r.items)) { S.hist.items = S.hist.items.concat(m.r.items); S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.fail = false; }
-      else S.hist.fail = true;
-      draw(S.hist.more && !S.hist.fail ? { f: "more" } : { row: was });
+      if (m.ok && m.r && Array.isArray(m.r.items)) { S.hist.items = S.hist.items.concat(m.r.items); S.hist.more = !!m.r.more; S.hist.next = m.r.next; S.hist.fail = false; S.hist.pend = m.r.pending ? "more" : null; }
+      else { S.hist.fail = true; S.hist.pend = null; }
+      draw(S.hist.pend ? undefined : S.hist.more && !S.hist.fail ? { f: "more" } : { row: was });
     });
   }
-  function refresh() { getNow(); histTop(); }
+  /* a page the engine was still reading is asked again where it stopped; else the history from its top */
+  function refresh() { getNow(); if (S.hist.pend === "more") histMore(); else histTop(); }
   function load() {
     if (DNE.state !== "up" || !S.on) return;
     refresh();
@@ -139,7 +150,7 @@
   function leave() {
     if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; }
     tickOff();
-    S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.busy = false; S.sent = false; S.copied = false;
+    S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.busy = false; S.sent = false; S.going = false; S.copied = false;
     if (sendEl) sendEl.innerHTML = "";
   }
 
@@ -176,12 +187,14 @@
     if (e.code === "no_credits") return isFig(d.confirmed) && d.confirmed > 0 ? { at: "amt", key: ck("cr.f.over", d.confirmed), o: { n: bdi(exact(d.confirmed)) } } : { at: "amt", key: "cr.f.zero" };
     if (why === "ledger") return { at: "both", key: "cr.f.net" };
     if (why === "not_home") return { at: "both", key: "cr.s.nothome" };
+    if (why === "held" || why === "move") return { at: "both", key: "cr.s." + why };   /* 138.11: a held balance cannot send */
+    if (why === "waiting") return { at: "both", key: "cr.f.eight" };
     if (why === "draft") return { at: "both", key: "cr.d.dead" };
     return { at: "both", key: "dv.fail" };
   }
   function canReview() {
     var b = S.bal;
-    return !S.busy && !!b && !b.stale && isFig(b.confirmed) && b.confirmed > 0 && !!S.typed.to.trim() && !!S.typed.amt.trim();
+    return !S.busy && !!b && !b.stale && !held(b) && isFig(can(b)) && can(b) > 0 && !!S.typed.to.trim() && !!S.typed.amt.trim();
   }
   function review() {
     if (!canReview()) return;
@@ -210,7 +223,8 @@
       S.draft = null; S.view = "fields";
       if (r.ok && r.r && r.r.sent) {
         S.typed = { to: "", amt: "" }; S.fail = null; S.sent = true;
-        say(t("cr.s.sent"));
+        S.going = r.r.state === "waiting";   /* 138.11 (CRD-I17): the node has it; "Sent" is the ledger's own entry's word */
+        say(t(S.going ? "cr.s.going" : "cr.s.sent"));
         draw({ f: "sent" });
       } else { S.fail = failOf(r); draw({ f: "review" }); }
       refresh();
@@ -226,6 +240,7 @@
   function balHTML(b) {
     var h = '<h3 class="dn-h3" id="cr-bal-t">' + esc(t("cr.b.t")) + "</h3>";
     if (!b || !isFig(b.confirmed)) return h + '<p class="cr-off" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.b.none")) + "</p>";
+    if (b.registered === false) return h + '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-off" id="cr-reg" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.b.reg")) + "</p>";   /* 138.11: the ledger has not listed this owner yet */
     h += '<div class="dn-figure cr-fig" id="cr-fig">' + figure(b.confirmed) + "<small>" + esc(t(ck("cr.unit", b.confirmed))) + "</small>" +
       (b.proven ? "" : '<span class="dn-tag" id="cr-unproven">' + esc(t("cr.b.unproven")) + "</span>") + "</div>";   /* P-I30: proven, or marked */
     h += '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-never">' + esc(t("cr.b.never")) + "</p>";
@@ -234,7 +249,10 @@
       rows += '<p id="cr-ing">' + (c.length > 1
         ? fill(ck("cr.b.ings", b.confirming_total), { n: figure(b.confirming_total), m: figure(first.credits), day: bdi(day(first.until)) })
         : fill(ck("cr.b.ing", b.confirming_total), { n: figure(b.confirming_total), day: bdi(day(first.until)) })) + "</p>";
+    } else if (isFig(b.confirming_total) && b.confirming_total > 0) {   /* 138.11: the node gives the sum and no day */
+      rows += '<p id="cr-ing">' + fill(ck("cr.b.ing0", b.confirming_total), { n: figure(b.confirming_total) }) + "</p>";
     }
+    if (isFig(b.sending) && b.sending > 0) rows += '<p id="cr-sending">' + fill(ck("cr.b.sending", b.sending), { n: "<b>" + bdi(exact(b.sending)) + "</b>" }) + "</p>";
     if (isFig(b.staked) && b.staked > 0) rows += '<p id="cr-held">' + fill("cr.b.held", { n: figure(b.staked) }) + "</p>";
     if (b.stale) rows += '<p class="cr-off" id="cr-stale" role="status"><i class="dn-dot pr-warn"></i>' + fill("cr.b.stale", { ago: bdi(ago(typeof b.as_of === "number" ? Date.now() / 1000 - b.as_of : 0)) }) + "</p>";
     else if (b.proven && typeof b.proof_age_s === "number") rows += '<p id="cr-proof">' + fill("cr.b.proof", { ago: bdi(ago(b.proof_age_s)) }) + "</p>";
@@ -252,8 +270,10 @@
         '<p class="dn-lead">' + fill("cr.d.time", { t: '<bdi dir="ltr" class="pr-time" data-crtime>' + esc(mmss(S.left)) + "</bdi>" }) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="cancel" data-f="cancel"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.cancel")) +
         '</button><button type="button" class="dn-btn dn-main dn-small" data-c="send" data-f="send"' + (S.busy ? " disabled" : "") + ">" + esc(t("cr.d.go")) + "</button></div></div>";
+    } else if (b && b.home && held(b)) {   /* 138.11 (CRD-I15): said in words before any draft, and no form */
+      h += '<p class="cr-off" id="cr-hold" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.s." + b.hold)) + "</p>";
     } else if (b && b.home) {
-      var none = !isFig(b.confirmed) || b.confirmed === 0;
+      var most = can(b), none = !isFig(most) || most === 0;
       h += '<p class="dn-lead">' + esc(t("cr.s.lead")) + "</p>" +
         '<form class="pr-field" data-form="review" novalidate>' +
         '<label class="dn-label" for="cr-to">' + esc(t("cr.s.to")) + "</label>" +
@@ -261,8 +281,8 @@
         '<p class="pr-hint" id="cr-toh">' + esc(t("cr.s.toh")) + "</p>" + failP("to", "cr-tof") +
         '<label class="dn-label" for="cr-amt">' + esc(t("cr.s.amt")) + "</label>" +
         '<input class="dn-field cr-amtin" id="cr-amt" data-f="amt" inputmode="decimal" maxlength="24" spellcheck="false" autocomplete="off" aria-describedby="cr-amth" value="' + esc(S.typed.amt) + '">' +
-        '<p class="pr-hint" id="cr-amth">' + (none ? esc(t(b.stale && !isFig(b.confirmed) ? "cr.b.none" : "cr.f.zero")) : fill("cr.s.amth", { n: bdi(exact(b.confirmed)) })) + "</p>" + failP("amt", "cr-amtf") + failP("both", "cr-bothf") +
-        (S.sent ? '<p class="m-okline" role="status" id="cr-sent" data-f="sent" tabindex="-1"><i class="m-dot"></i><span>' + esc(t("cr.s.sent")) + "</span></p>" : "") +
+        '<p class="pr-hint" id="cr-amth">' + (none ? esc(t(b.stale && !isFig(b.confirmed) ? "cr.b.none" : "cr.f.zero")) : fill("cr.s.amth", { n: bdi(exact(most)) })) + "</p>" + failP("amt", "cr-amtf") + failP("both", "cr-bothf") +
+        (S.sent ? '<p class="m-okline" role="status" id="cr-sent" data-f="sent" tabindex="-1"><i class="m-dot"></i><span>' + esc(t(S.going ? "cr.s.going" : "cr.s.sent")) + "</span></p>" : "") +
         '<div class="dn-actions"><button type="submit" class="dn-btn dn-main dn-small" data-f="review"' + (canReview() ? "" : " disabled") + ">" + esc(t("cr.s.review")) + "</button></div></form>";
     } else {
       h += '<p class="cr-line" id="cr-nothome">' + esc(t("cr.s.nothome")) + "</p>";
@@ -275,32 +295,42 @@
     }
     return h;
   }
-  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", spent: "−", sent: "−", held: "−" };
+  var SIGN = { earned: "+", received: "+", welcome: "+", returned: "+", test: "+", spent: "−", sent: "−", held: "−" };
+  /* 138.11: a transfer the ledger has not shown yet: on its way, with the network, or not sent and why */
+  var WHY = { dropped: 1, dead: 1, form: 1, id: 1, key: 1, clock: 1, late: 1, replaced: 1, repeat: 1, to: 1, own: 1, over: 1, full: 1, held: 1, move: 1, other: 1 };
+  function fate(r) {
+    if (r.state === "waiting") return t("cr.h.way");
+    if (r.state === "registered") return t("cr.h.reg");
+    if (r.state === "failed") return t("cr.w." + (WHY[r.why] ? (r.why === "move" ? "held" : r.why) : "other"));
+    return "";
+  }
   function rowHTML(r, i) {
     if (!r || !SIGN[r.kind] || !isFig(r.credits)) return "";
     var dayRow = r.kind === "earned" || r.kind === "spent", peer = typeof r.peer === "string" && /^[0-9a-f]{40}$/.test(r.peer) ? r.peer : "";
     var whatH = r.kind === "sent" || r.kind === "received" ? (peer ? fill("cr.h." + r.kind, { id: idShort(peer) }) : esc(t("cr.h." + r.kind + "0"))) : esc(t("cr.h." + r.kind));
     var whatT = r.kind === "sent" || r.kind === "received" ? (peer ? plain("cr.h." + r.kind, { id: peer.slice(0, 4) + " " + peer.slice(-4) }) : t("cr.h." + r.kind + "0")) : t("cr.h." + r.kind);
     var d = day(r.t, dayRow), ing = r.state === "confirming" && r.until > 0;
-    var fig = SIGN[r.kind] + (dayRow ? shown(r.credits) : exact(r.credits));
-    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(r.peak ? [t("cr.h.peak")] : []);
-    return '<div class="cr-item" role="listitem" data-row="' + i + '" data-kind="' + esc(r.kind) + '" tabindex="-1" aria-label="' + esc(label.join(". ")) + '"><div class="cr-what"><b>' + whatH + "</b>" +
+    var f8 = fate(r), failed = r.state === "failed";
+    var fig = (failed ? "" : SIGN[r.kind]) + (dayRow ? shown(r.credits) : exact(r.credits));   /* a transfer that was not sent moved nothing: no sign */
+    var label = [whatT, d, fig + " " + t(ck("cr.unit", r.credits))].concat(ing ? [plain("cr.h.ing", { day: day(r.until) })] : []).concat(f8 ? [f8] : []).concat(r.peak ? [t("cr.h.peak")] : []);
+    return '<div class="cr-item" role="listitem" data-row="' + i + '" data-kind="' + esc(r.kind) + '" data-state="' + esc(String(r.state || "")) + '" tabindex="-1" aria-label="' + esc(label.join(". ")) + '"><div class="cr-what"><b>' + whatH + "</b>" +
       (r.peak && r.kind === "earned" ? '<span class="dn-tag">' + esc(t("cr.h.peak")) + "</span>" : "") +
-      "<small>" + bdi(d) + (ing ? '<span class="cr-ing">' + fill("cr.h.ing", { day: bdi(day(r.until)) }) + "</span>" : "") + "</small></div>" +
+      "<small>" + bdi(d) + (ing ? '<span class="cr-ing">' + fill("cr.h.ing", { day: bdi(day(r.until)) }) + "</span>" : "") + (f8 ? '<span class="cr-ing cr-fate">' + esc(f8) + "</span>" : "") + "</small></div>" +
       '<span class="cr-amt"><bdi dir="ltr">' + esc(fig) + "</bdi></span></div>";
   }
   function histHTML(b) {
     var h = '<h3 class="dn-h3" id="cr-hist-t">' + esc(t("cr.h.t")) + "</h3>", H = S.hist;
     var rows = H.items.map(rowHTML).join("");
-    var nothing = !!b && b.confirmed === 0 && b.confirming_total === 0 && b.staked === 0 && H.loaded && !H.items.length;   /* plan 10.9's NP5 */
+    var nothing = !!b && b.confirmed === 0 && b.confirming_total === 0 && b.staked === 0 && H.loaded && !H.items.length && !H.pend;   /* plan 10.9's NP5 */
     if (nothing) {
       return h + '<p class="cr-none" id="cr-none"><b>' + esc(t("cr.h.none")) + '</b></p><p class="dn-lead">' + esc(t("cr.h.nones")) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="share" data-f="share">' + esc(t("cr.h.share")) + "</button></div>";
     }
     if (rows) h += '<div class="cr-list" role="list" aria-labelledby="cr-hist-t">' + rows + "</div>";
-    else if (H.loaded && !H.fail) h += '<p class="cr-line" id="cr-norows">' + esc(t("cr.h.none")) + "</p>";
+    else if (H.loaded && !H.fail && !H.pend) h += '<p class="cr-line" id="cr-norows">' + esc(t("cr.h.none")) + "</p>";
+    if (H.pend && !H.fail) h += '<p class="cr-line" id="cr-histwait" role="status">' + esc(t("cr.h.wait")) + "</p>";   /* 138.11: the engine is reading that page from the network */
     if (H.fail) h += '<p class="m-bad" role="alert" id="cr-histfail">' + esc(t("cr.h.fail")) + "</p>";
-    if (H.more && rows) h += '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="more" data-f="more"' + (H.busy ? " disabled" : "") + ">" + esc(t("cr.h.more")) + "</button></div>";
+    if (H.more && rows && !H.pend) h += '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="more" data-f="more"' + (H.busy ? " disabled" : "") + ">" + esc(t("cr.h.more")) + "</button></div>";
     return h;
   }
 
@@ -369,14 +399,19 @@
 
   window.DNCredits = {
     on: function () { return S.on; },
-    show: function () { S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.sent = false; S.copied = false; draw(); load(); },
+    show: function () { S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.sent = false; S.going = false; S.copied = false; draw(); load(); },
+    /* 138.11: the engine's state says whether a source exists now (the node comes up after the engine, or loses its path) */
+    source: function (on) {
+      if (on && !S.on) { if (window.DNE && DNE.state === "up") probe(); }
+      else if (!on && S.on) { leave(); S.on = false; S.bal = null; if (window.DNMain && DNMain.credits) DNMain.credits(false); }
+    },
     hide: leave,
     render: function () { draw(); },
     engine: function (s) {
       if (s !== "up") {
         tickOff();
         S.on = false; S.sub = null; S.asking = false; S.getting = false; S.bal = null; S.err = null; S.busy = false; S.draft = null; S.view = "fields";
-        S.hist = { items: [], more: false, next: null, busy: false, fail: false, loaded: false };
+        S.hist = { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null };
         if (window.DNMain && DNMain.credits) DNMain.credits(false);
       } else probe();
     }

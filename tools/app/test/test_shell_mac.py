@@ -21,7 +21,12 @@ activation (45 s), DN_NAP_S SH14's hidden minute (60 s).
 SH33, SH35 and SH36 are the keyed invite link's (program-spec 140.5 to 140.7; round P143), given through the hook's
 word `link`; written on the PC with no Mac at hand and not run. SH29-SH32 (the code's link start) and SH34 (a link that
 starts the frame) have no form here: no command line carries a link on the Mac.
-Not here: SH10 (M4's signed bundle), SH11-SH13 (Windows' snap layouts), SH22-SH24 (M3b's window's place). SH17-SH19,
+SH22-SH24 (the window's place) and SHM11-SHM13 (the recovery words' copy, the sheet's PDF and print, save-as and Help's
+links) are the rest of M3b (program-spec 141; round P144): written on the PC with no Mac at hand and not run. Their
+frames move and size a window on the owner's real screen; SHM11 writes to the general pasteboard (the owner's plain
+text kept first and put back); the real save panel opens and is ended through the hook; nothing is written into the
+owner's folders. By hand, said by SHM12: the real panel's Save of the PDF and the real print panel.
+Not here: SH10 (M4's signed bundle), SH11-SH13 (Windows' snap layouts). SH17-SH19,
 SHM9 and SHM10 (the icon in the menu bar, its menu and its flyout; program-spec 139, round P141) were written on the
 PC with no Mac at hand and have not run; a frame they start shows its icon in the real menu bar while it runs. By hand, each said by a "BY HAND" line: SH9's red light, SHM-bar's real drag and ⌘-drag, SHL4's
 pinch, SHM4's look at the Dock, SHM6's look at night, and SHM8 (said at the end of a whole run, no PASS or FAIL). A case
@@ -2642,11 +2647,598 @@ def sh36():
         e.close()
 
 
+# ---------------------------------------------------------------- the rest of M3b (program-spec 141; round P144)
+# Written on the PC with no Mac at hand and not run. The hook's words clip, place, move, zoom, panel and panel_end are
+# hook.inc's (141.7); a frame older than 0.1.11 answers "unknown" to them and each case says so.
+
+WORDS = ("abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid "
+         "acoustic acquire across act action actor actress actual").split()
+DISTINCT = ["abandon", "ability", "absorb", "abstract", "absurd", "accident", "accuse", "achieve", "acoustic", "acquire", "actress"]
+FILL = "() => { DNSheet.fill(" + json.dumps(WORDS) + ", DNWords, 'en'); return !!document.getElementById('sheet-page'); }"
+MARKS = ("org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType")
+NO_M3B = "the hook's word `%s` did not answer (needs a frame of round P144 or later, named by DN_SHELL)"
+
+
+def hook_word(s, word, **more):
+    """one of 141.7's words, or None when the frame does not know it"""
+    try:
+        return s.hook.ask(dict({"do": word}, **more))
+    except RuntimeError:
+        return None
+
+
+def squash(t):
+    return re.sub(r"\s+", "", t or "")
+
+
+def in_order(text, words):
+    at = 0
+    for w in words:
+        k = text.find(w, at)
+        if k < 0:
+            return False
+        at = k + len(w)
+    return True
+
+
+PDF_JS = """ObjC.import('Quartz');
+function run(argv) {
+  const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+  if (d.isNil()) return JSON.stringify({pages: 0, box: null, text: ''});
+  const b = d.pageAtIndex(0).boundsForBox(0);
+  return JSON.stringify({pages: Number(d.pageCount), box: [b.size.width, b.size.height], text: ObjC.unwrap(d.string) || ''});
+}"""
+
+
+def pdf_info(path):
+    """a PDF's pages, its first page's media box in points and its text, by macOS's own PDFKit through osascript (no
+    PDF tool is installed for the suite)"""
+    r = cmd(["osascript", "-l", "JavaScript", "-e", PDF_JS, path], timeout=30)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"pages": 0, "box": None, "text": "", "err": (r.stderr or "")[-200:]}
+
+
+def pb_keep():
+    """the owner's pasteboard before a check that writes to it: (may the check go on, what to put back, why not).
+    Plain text or nothing is kept and put back; anything else is left untouched and the check is not made (as SHM2)"""
+    kinds = pb_kinds()
+    other = [k for k in kinds or [] if k not in PLAIN]
+    if kinds is None:
+        return False, None, "the owner's pasteboard cannot be read (osascript)"
+    if other:
+        return False, None, f"the owner's pasteboard holds {other}, which pbpaste and pbcopy cannot keep and put back the same"
+    return True, (pb_read() if kinds else None), ""
+
+
+def pb_back(saved):
+    return (pb_clear() and pb_kinds() == []) if saved is None else (pb_write(saved) and pb_read() == saved)
+
+
+def shm11():
+    """31 on the Mac (141.2; MB-I1, MB-I2): the copy puts the words on the general pasteboard as text with nspasteboard.org's
+    two marks in the same write; no word in the log; the timed wipe empties it and tells the page; a copy over it is
+    left; clear_secret wipes; an empty text and one over 1,000 characters are refused; the frame's end wipes. The
+    owner's own pasteboard text is kept first and put back after"""
+    e = Engine().start()
+    s = Shell(e.data, extra=["--test-clip-ms", "1500"]).start()
+    text = " ".join(WORDS)
+    out, ok = [], True
+    go, saved, why = pb_keep()
+    restore = go
+    try:
+        up(s)
+        if hook_word(s, "clip") is None:
+            report("SHM11", False, NO_M3B % "clip")
+            return
+        if not go:
+            report("SHM11", False, f"not checked: {why}: left untouched (copy a plain text, or nothing, before the run)")
+            return
+        s.page.evaluate("() => { window.__wiped = []; DNE.onWiped(w => window.__wiped.push(w)); return true; }")
+        r = s.page.evaluate(f"DNE.copySecret({json.dumps(text)})")
+        cl = hook_word(s, "clip")
+        held = pb_read()
+        marks = [m for m in MARKS if m in cl["kinds"]]
+        a = r.get("ok") is True and r.get("wipe_s") == 1.5 and held == text.encode() and len(marks) == 2 and "public.utf8-plain-text" in cl["kinds"] \
+            and cl["waiting"] is True and cl["kept"] == cl["now"] and f"CLIP copied {len(text)} characters" in s.log()
+        ok &= a
+        out.append(f"the copy: {r}; the pasteboard's kinds {cl['kinds']}: the two marks {len(marks) == 2}, the words as text {held == text.encode()}, "
+                   f"the count kept {cl['kept'] == cl['now']}")
+        wiped = wait_for(lambda: "CLIP wiped (a minute passed)" in s.log(), 4)
+        after = pb_read()
+        told = js_ok(s.page, "window.__wiped.length === 1 && window.__wiped[0] === true", 3000)
+        b = bool(wiped) and after == b"" and told and hook_word(s, "clip")["waiting"] is False
+        ok &= b
+        out.append(f"the timed wipe: logged {bool(wiped)}, the pasteboard then empty {after == b''}, the page told {told}")
+        s.page.evaluate(f"DNE.copySecret({json.dumps(text)})")
+        over = b"DeepNile copy check 43"
+        wrote = pb_write(over)                        # another program's copy over the frame's
+        left = wait_for(lambda: "CLIP left (replaced)" in s.log(), 4)
+        still = pb_read() == over
+        told2 = js_ok(s.page, "window.__wiped.length === 2 && window.__wiped[1] === false", 3000)
+        c_ = wrote and bool(left) and still and told2
+        ok &= c_
+        out.append(f"a copy, then another program's copy over it: left {bool(left)}, the other text still there {still}, the page told false {told2}")
+        s.page.evaluate(f"DNE.copySecret({json.dumps(text)})")
+        s.page.evaluate("() => { DNE.clearSecret(); return true; }")
+        cleared = wait_for(lambda: "CLIP wiped (the words step ended)" in s.log(), 3)
+        gone = pb_read() == b""
+        r0 = s.page.evaluate("DNE.copySecret('')")
+        r1 = s.page.evaluate("DNE.copySecret('x'.repeat(1001))")
+        none = pb_read() == b""
+        d_ = bool(cleared) and gone and r0.get("ok") is False and r1.get("ok") is False and "wipe_s" not in r0 and none
+        ok &= d_
+        out.append(f"clear_secret wiped {bool(cleared)}; an empty text {r0}, 1,001 characters {r1}, nothing put on the pasteboard {none}")
+        s.page.evaluate(f"DNE.copySecret({json.dumps(text)})")
+        held2 = pb_read() == text.encode()
+        s.close()
+        end = "CLIP wiped (the frame ended)" in s.log() and pb_read() == b""
+        words = [x for x in DISTINCT if x in s.log()]
+        e_ = held2 and end and not words
+        ok &= e_
+        out.append(f"a copy, then the frame's end: wiped {end}; the words in the frame's log: {words or 'none'}")
+        restore = False
+        back = pb_back(saved)
+        ok &= back
+        out.append(f"the owner's pasteboard as it was before {back}")
+        report("SHM11", ok, "; ".join(out))
+    finally:
+        s.close()
+        if restore:                                   # a case that broke still puts the owner's pasteboard back
+            pb_back(saved)
+        e.close()
+
+
+def sheet_async(s, what, extra=None):
+    s.page.evaluate("() => { window.__sheet = null; DNE.sheet(" + json.dumps(what) + ", " + json.dumps(extra or {}) + ").then(m => window.__sheet = m); return true; }")
+
+
+def sheet_answer(s, timeout_ms=30000):
+    wait_js(s.page, "window.__sheet !== null", timeout_ms)
+    return s.page.evaluate("window.__sheet")
+
+
+def panel_open(s, kind, timeout=10):
+    return wait_for(lambda: (hook_word(s, "panel") or {}).get("open") and hook_word(s, "panel")["kind"] == kind and hook_word(s, "panel"), timeout)
+
+
+def shm12():
+    """32 on the Mac (141.3; MB-I3, MB-I4): the PDF through --test-pdf-dir (one A4 page, the 24 words in order and the
+    four lines, read back by PDFKit); Show in folder; a place in a cloud folder (--test-cloud) named first, nothing
+    written, then written by the owner's choice; the real save panel opens with the sheet's name and its Cancel is
+    answered cancelled, a second sheet message meanwhile ignored; the print under --test opens no window; no word in
+    the log. By hand: the real panel's Save (it would write into the owner's Downloads) and the real print panel"""
+    e, c = agreed_engine()
+    c.close()
+    pdfdir = tempdir("p144-pdf-")
+    cloud = tempdir("p144-cloud-")
+    out, ok = [], True
+    logs = ""
+    s = Shell(e.data, page="main/index.html", extra=["--test-pdf-dir", pdfdir]).start()
+    try:
+        up(s)
+        if hook_word(s, "panel") is None:
+            report("SHM12", False, NO_M3B % "panel")
+            return
+        s.page.evaluate(FILL)
+        lines = [s.page.evaluate(f"DNWords('s.l{i}')") for i in (1, 2, 3, 4)]
+        r = s.page.evaluate("DNE.sheet('sheet_pdf', {title: 'Save as PDF'})", timeout=60)
+        f = os.path.join(pdfdir, "DeepNile recovery sheet.pdf")
+        info = pdf_info(f) if os.path.exists(f) else {"pages": 0, "box": None, "text": ""}
+        a4 = info["box"] is not None and abs(info["box"][0] - 595) <= 2 and abs(info["box"][1] - 842) <= 2
+        words = in_order(info["text"], WORDS)
+        four = all(squash(x) in squash(info["text"]) for x in lines)
+        only = sorted(os.listdir(pdfdir)) == ["DeepNile recovery sheet.pdf"]
+        a = r.get("ok") is True and r.get("name") == "DeepNile recovery sheet.pdf" and info["pages"] == 1 and a4 and words and four and only \
+            and hook_word(s, "panel")["pdfs"] == 1
+        ok &= a
+        out.append(f"the PDF: {r}; {info['pages']} page of {info['box']} points, the 24 words in order {words}, the four lines {four} "
+                   f"({len(info['text'])} characters read), nothing else in the folder {only}")
+        sh = s.page.evaluate("DNE.sheet('sheet_show')")
+        b = sh.get("ok") is True and sh.get("do") == "show" and "show in folder asked" in s.log()
+        ok &= b
+        out.append(f"Show in folder: {sh}")
+        pr = s.page.evaluate("DNE.sheet('sheet_print')", timeout=30)
+        p_ = pr.get("ok") is True and pr.get("do") == "print" and "print asked (a test: no print window)" in s.log() and hook_word(s, "panel")["prints"] == 0
+        ok &= p_
+        out.append(f"the print under --test: {pr}, no print window")
+    finally:
+        s.close()
+        logs += s.log()
+    s = Shell(e.data, page="main/index.html", extra=["--test-pdf-dir", cloud, "--test-cloud", cloud]).start()
+    try:
+        up(s)
+        s.page.evaluate(FILL)
+        r0 = s.page.evaluate("DNE.sheet('sheet_pdf_anyway')", timeout=30)   # nothing waits yet
+        r1 = s.page.evaluate("DNE.sheet('sheet_pdf', {title: 'Save as PDF'})", timeout=30)
+        none_yet = not os.path.exists(os.path.join(cloud, "DeepNile recovery sheet.pdf"))
+        waits = hook_word(s, "panel")["cloud_waits"]
+        r2 = s.page.evaluate("DNE.sheet('sheet_pdf_anyway')", timeout=60)
+        there = os.path.exists(os.path.join(cloud, "DeepNile recovery sheet.pdf"))
+        c_ = r0.get("ok") is False and r1.get("cloud") is True and r1.get("ok") is False and none_yet and waits and r2.get("ok") is True and there \
+            and "inside a cloud folder, the owner's choice" in s.log()
+        ok &= c_
+        out.append(f"Save here anyway with nothing waiting: {r0}; a place in a cloud folder: {r1}, nothing written yet {none_yet}; Save here anyway: {r2}, written {there}")
+    finally:
+        s.close()
+        logs += s.log()
+    s = Shell(e.data, page="main/index.html").start()
+    try:
+        up(s)
+        s.page.evaluate(FILL)
+        sheet_async(s, "sheet_pdf", {"title": "Save as PDF"})
+        p1 = panel_open(s, "pdf")
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'sheet_print'}); return true; }")   # ignored while one is open
+        time.sleep(0.6)
+        still = sheet_answer_now(s) is None and (hook_word(s, "panel") or {}).get("open") is True
+        ended = hook_word(s, "panel_end", ok=False)
+        m1 = sheet_answer(s)
+        closed = wait_for(lambda: not hook_word(s, "panel")["open"] and not hook_word(s, "panel")["sheet_busy"], 5)
+        d_ = bool(p1) and p1["name"] == "DeepNile recovery sheet.pdf" and still and ended["was_open"] and m1.get("cancelled") is True \
+            and m1.get("ok") is False and m1.get("do") == "pdf" and bool(closed) and hook_word(s, "panel")["pdfs"] == 0
+        ok &= d_
+        out.append(f"the real save panel: open {bool(p1)} with the name {p1['name'] if p1 else None!r}; a print asked meanwhile ignored {still}; "
+                   f"its Cancel gave {m1}")
+    finally:
+        s.close()
+        logs += s.log()
+    words = [x for x in DISTINCT if x in logs]
+    ok &= not words
+    out.append(f"the words in the frames' logs: {words or 'none'}")
+    shutil.rmtree(pdfdir, ignore_errors=True)
+    shutil.rmtree(cloud, ignore_errors=True)
+    e.close()
+    report("SHM12", ok, "; ".join(out))
+    by_hand("SHM12", "the real panel's Save (the PDF lands where the owner chose, one A4 page, the grounds drawn), a place in iCloud Drive "
+                     "(named first), and the real print panel (a frame without --test): its Cancel, and one printed page")
+
+
+def sheet_answer_now(s):
+    return s.page.evaluate("window.__sheet")
+
+
+def save_async(s, name):
+    s.page.evaluate("() => { window.__save = null; const f = ev => { if (ev.data && ev.data.shell === 'save_as') { chrome.webview.removeEventListener('message', f); window.__save = ev.data; } };"
+                    " chrome.webview.addEventListener('message', f); chrome.webview.postMessage({shell: 'save_as', name: " + json.dumps(name) + ", title: 'Save'}); return true; }")
+
+
+def save_answer(s, timeout_ms=30000):
+    wait_js(s.page, "window.__save !== null", timeout_ms)
+    return s.page.evaluate("window.__save")
+
+
+def shm13():
+    """38 and 44 on the Mac (141.4, 141.5; MB-I5): save-as through --test-save-dir, the page's name made a file's name
+    (a path's separators and a colon become '-', none: DeepNile.txt); each fixed link logged with its address (Arabic
+    too), nothing opened; an unknown word, an address and Windows' two Settings pages refused; the page told this
+    system opens none of its own pages; copy_address logged, the pasteboard untouched; the real save panel: its Save
+    answers a path in the owner's Downloads and writes nothing, its Cancel answers cancelled, a second save-as while
+    it is open answers cancelled at once"""
+    e = Engine().start()
+    sd = tempdir("p144-save-")
+    out, ok = [], True
+    s = Shell(e.data, extra=["--test-save-dir", sd]).start()
+    try:
+        up(s)
+        if hook_word(s, "panel") is None:
+            report("SHM13", False, NO_M3B % "panel")
+            return
+        got = []
+        for name in ("DeepNile diagnostics.txt", "../../etc/pass:wd", "", ".."):
+            save_async(s, name)
+            got.append(save_answer(s).get("path"))
+        want_names = ["DeepNile diagnostics.txt", "..-..-etc-pass-wd", "DeepNile.txt", "DeepNile.txt"]
+        a = got == [os.path.join(sd, n) for n in want_names] and os.listdir(sd) == []
+        ok &= a
+        out.append(f"--test-save-dir: {[os.path.basename(g or '') for g in got]} (as expected {a}; the frame wrote nothing)")
+        s.page.evaluate("() => { window.__links = []; chrome.webview.addEventListener('message', ev => { if (ev.data && ev.data.shell === 'links') window.__links.push(ev.data); });"
+                        " chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+        told = js_ok(s.page, "window.__links.length >= 1 && Array.isArray(window.__links[0].system) && window.__links[0].system.length === 0", 3000)
+        before = pb_kinds(), pb_read()
+        for what in ("community", "status", "guide", "guide-sharing", "guide-privacy", "guide-wrong", "legal"):
+            s.page.evaluate("() => { chrome.webview.postMessage({shell: 'open', what: " + json.dumps(what) + ", ar: false}); return true; }")
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'open', what: 'guide', ar: true}); return true; }")
+        for what in ("evil", "https://example.org/", "datetime", "driver"):
+            s.page.evaluate("() => { chrome.webview.postMessage({shell: 'open', what: " + json.dumps(what) + ", ar: false}); return true; }")
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'copy_address'}); return true; }")
+        time.sleep(0.8)
+        lg = s.log()
+        want = ["OPENED community https://community.deepnile.org/ (a test", "OPENED status https://deepnile.net/status/ (a test",
+                "OPENED guide https://docs.deepnile.org/guide/ (a test", "OPENED guide-sharing https://docs.deepnile.org/guide/sharing/ (a test",
+                "OPENED guide-privacy https://docs.deepnile.org/guide/privacy/ (a test",
+                "OPENED guide-wrong https://docs.deepnile.org/guide/when-something-goes-wrong/ (a test", "OPENED legal https://deepnile.com/legal/ (a test",
+                "OPENED guide https://docs.deepnile.org/ar/guide/ (a test", "REFUSED a link the frame does not know: evil",
+                "REFUSED a link the frame does not know: https://example.org/",
+                "REFUSED a link this system has no address for: datetime", "REFUSED a link this system has no address for: driver",
+                "COPIED the support address (a test: the clipboard untouched)"]
+        missing = [x for x in want if x not in lg]
+        same_pb = (pb_kinds(), pb_read()) == before
+        b = not missing and told and same_pb and hook_word(s, "panel")["links"] == 8
+        ok &= b
+        out.append(f"Help's links: {len(want) - len(missing)} of {len(want)} lines as expected" + (f", missing {missing}" if missing else "")
+                   + f"; the page told no system pages {told}; the pasteboard untouched {same_pb}")
+    finally:
+        s.close()
+    s = Shell(e.data).start()
+    try:
+        up(s)
+        name = f"DeepNile check {os.getpid()}.txt"    # a name no file of the owner's has: the panel asks nothing
+        dl = os.path.join(os.path.expanduser("~"), "Downloads", name)
+        save_async(s, name)
+        p1 = panel_open(s, "save")
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'save_as', name: 'second.txt', title: 'Save'}); return true; }")
+        r_second = save_answer(s, 5000)               # save_async's listener takes the first answer: the second ask's, cancelled at once
+        still = (hook_word(s, "panel") or {}).get("open") is True and hook_word(s, "panel")["name"] == name
+        s.page.evaluate("() => { window.__save = null; const f = ev => { if (ev.data && ev.data.shell === 'save_as') { chrome.webview.removeEventListener('message', f); window.__save = ev.data; } };"
+                        " chrome.webview.addEventListener('message', f); return true; }")   # listens again, for the open panel's own answer
+        ended = hook_word(s, "panel_end", ok=True)
+        r1 = save_answer(s)
+        c_ = bool(p1) and p1["name"] == name and r_second.get("cancelled") is True and still and ended["was_open"] \
+            and r1.get("path") is not None and os.path.basename(r1["path"]) == name and os.path.realpath(r1["path"]) == os.path.realpath(dl) and not os.path.exists(dl)
+        ok &= c_
+        out.append(f"the real save panel: open {bool(p1)} with the name {p1['name'] if p1 else None!r}; a second save-as meanwhile {r_second}, the panel still open {still}; "
+                   f"its Save gave {r1}, nothing written there {not os.path.exists(dl)}")
+        save_async(s, name)
+        p2 = panel_open(s, "save")
+        hook_word(s, "panel_end", ok=False)
+        r2 = save_answer(s)
+        d_ = bool(p2) and r2.get("cancelled") is True and "path" not in r2
+        ok &= d_
+        out.append(f"its Cancel: {r2}")
+    finally:
+        s.close()
+        shutil.rmtree(sd, ignore_errors=True)
+        e.close()
+    report("SHM13", ok, "; ".join(out))
+
+
+def kept(path):
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def place_of(s):
+    return hook_word(s, "place")
+
+
+def rect_of(k):
+    return [k["x"], k["y"], k["w"], k["h"]] if k else None
+
+
+def spot(pl, dx, dy, w, h):
+    """a rectangle in the main screen's work area, in the kept file's coordinates (whole points)"""
+    wx, wy, ww, wh = pl["screens"][0]["work"]
+    return [int(wx + dx), int(wy + dy), int(min(w, ww - dx)), int(min(h, wh - dy))]
+
+
+def in_reach(r, screens):
+    """MB-I6: the window fits a work area and 120 by 16 points of its top strip (32 high) lie in it"""
+    for sc in screens:
+        wx, wy, ww, wh = sc["work"]
+        iw = min(r[0] + r[2], wx + ww) - max(r[0], wx)
+        ih = min(r[1] + 32, wy + wh) - max(r[1], wy)
+        if r[2] <= ww and r[3] <= wh and iw >= 120 and ih >= 16:
+            return True
+    return False
+
+
+def main_frame(data, extra=()):
+    s = Shell(data, page="main/index.html", extra=list(extra)).start()
+    up(s)
+    wait_for(lambda: s.win()["visible"], 5)
+    return s
+
+
+def sh22():
+    """43 on the Mac (141.6; WP-I2, WP-I4, WP-I5, MB-I8): a move and a resize kept for the next start, half a second after
+    they stop (nothing written at once), in the file's own coordinates; zoomed kept with the rectangle before it, the
+    next start zoomed and its restore at the kept rectangle; started in the background, zoomed at its first show;
+    macOS's own restoration off. The frames open on the owner's real screen (no test screens on the Mac)"""
+    e, c = agreed_engine()
+    c.close()
+    wj = os.path.join(e.data, "window.json")
+    out, ok = [], True
+    s = None
+    try:
+        s = main_frame(e.data)
+        pl = place_of(s)
+        if pl is None:
+            report("SH22", False, NO_M3B % "place")
+            return
+        time.sleep(1.2)                              # the first show's own changes settle (and may be kept)
+        want = spot(pl, 90, 70, 1000, 700)
+        hook_word(s, "move", x=want[0], y=want[1], w=want[2], h=want[3])
+        at_once = rect_of(kept(wj)) == want          # 500 ms must pass first
+        k1 = wait_for(lambda: rect_of(kept(wj)) == want, 4)
+        f1 = kept(wj)
+        a = not at_once and bool(k1) and f1.get("v") == 1 and f1.get("dpi") == 96 and f1.get("max") is False and "PLACE kept (the place or the size changed)" in s.log() \
+            and pl["restorable"] is False
+        ok &= a
+        out.append(f"moved and sized to {want}: written at once {at_once}, kept after half a second {f1}; macOS's own restoration off {pl['restorable'] is False}")
+        n = place_of(s)["writes"]
+        time.sleep(1.2)
+        quiet = place_of(s)["writes"] == n
+        s.close()
+        s = main_frame(e.data)
+        w1 = place_of(s)["window"]
+        b = quiet and w1 == want and f"PLACE opened at the kept place: {want[0]},{want[1]} {want[2]}x{want[3]}" in s.log()
+        ok &= b
+        out.append(f"nothing written again while nothing changed {quiet}; the next start at {w1}")
+        hook_word(s, "zoom")
+        z = wait_for(lambda: s.win()["maximized"], 4)
+        k2 = wait_for(lambda: (kept(wj) or {}).get("max") is True, 4)
+        f2 = kept(wj)
+        s.close()
+        s = main_frame(e.data)
+        mx = wait_for(lambda: s.win()["maximized"], 5)
+        hook_word(s, "zoom")
+        back = wait_for(lambda: not s.win()["maximized"] and place_of(s)["window"] == want, 5)
+        wr = place_of(s)["window"]
+        k3 = wait_for(lambda: (kept(wj) or {}).get("max") is False and rect_of(kept(wj)) == want, 4)
+        hook_word(s, "zoom")
+        k4 = wait_for(lambda: (kept(wj) or {}).get("max") is True and rect_of(kept(wj)) == want, 4)
+        s.close()
+        c_ = bool(z) and bool(k2) and rect_of(f2) == want and bool(mx) and bool(back) and bool(k3) and bool(k4)
+        ok &= c_
+        out.append(f"zoomed: kept {f2} (the rectangle before it {rect_of(f2) == want}); the next start zoomed {bool(mx)}, its restore at the kept "
+                   f"rectangle {bool(back)}" + ("" if back else f" (restored to {wr})") + f", kept so {bool(k3)}, zoomed again and kept {bool(k4)}")
+        s = bg_frame(e, page="main/index.html")
+        hidden = not s.win()["visible"]
+        before = kept(wj)
+        second(e.data)
+        bg = wait_for(lambda: s.win()["visible"] and s.win()["maximized"], 6)
+        d_ = hidden and bool(bg) and kept(wj) == before
+        ok &= d_
+        out.append(f"started in the background (hidden {hidden}): zoomed at its first show {bool(bg)}, the kept file untouched while hidden {kept(wj) == before}")
+        if not ok:
+            out.append("the frame said: " + " | ".join(ln[-170:] for ln in s.log().splitlines() if " PLACE " in ln)[-1500:])
+        report("SH22", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+BAD_PLACES = [("{not json", "the kept place is not readable JSON"),
+              ('{"v":2,"x":100,"y":100,"w":1000,"h":700,"dpi":96,"max":false}', "the kept place is of another version"),
+              ('{"v":1,"x":1e9,"y":100,"w":1000,"h":700,"dpi":96,"max":false}', "the kept place's x is missing or out of range"),
+              ('{"v":1,"x":100,"y":100,"w":0,"h":700,"dpi":96,"max":false}', "the kept place has no size"),
+              ('{"v":1,"x":100,"y":100,"w":1000,"h":700,"dpi":20,"max":false}', "the kept place's dpi is out of range"),
+              ('{"v":1,"x":100,"y":100,"w":1000,"h":700,"dpi":96}', "the kept place does not say whether it was maximized")]
+
+
+def sh23():
+    """43's steps on the Mac's real screens (141.6; WP-I2, WP-I3, MB-I6): a kept place off every screen opens centred in
+    the main screen's work area at the kept size; one larger than the work area is cut to it; one smaller than the
+    frame's least opens 760 by 540; one whose top strip is above the screen is moved into reach; a file as Windows'
+    frame writes it (dpi 144) is read; a file that cannot be used opens as with none, its reason logged, and the next
+    change writes a good one. Windows' test screens (--test-monitors) have no form here: the pure rule's cases on two
+    screens are shell_pure.h's selftest's"""
+    e, c = agreed_engine()
+    c.close()
+    wj = os.path.join(e.data, "window.json")
+    out, ok = [], True
+    s = None
+    try:
+        s = main_frame(e.data)
+        pl = place_of(s)
+        if pl is None:
+            report("SH23", False, NO_M3B % "place")
+            return
+        screens = pl["screens"]
+        wx, wy, ww, wh = screens[0]["work"]
+        s.close()
+        kw, kh = int(min(1000, ww)), int(min(700, wh))
+        centred = [math.floor(wx + (ww - kw) / 2 + 0.5), math.floor(wy + (wh - kh) / 2 + 0.5), kw, kh]
+        cases = [("off every screen", {"x": -60000, "y": -60000, "w": kw, "h": kh, "dpi": 96}, centred),
+                 ("off every screen, as Windows writes it", {"x": 70000, "y": 70000, "w": kw, "h": kh, "dpi": 144}, centred),
+                 ("larger than the work area", {"x": int(wx), "y": int(wy), "w": int(ww) + 900, "h": int(wh) + 900, "dpi": 96}, [int(wx), int(wy), int(ww), int(wh)]),
+                 ("smaller than the frame's least", {"x": int(wx) + 40, "y": int(wy) + 40, "w": 300, "h": 200, "dpi": 96},
+                  [int(wx) + 40, int(wy) + 40, int(min(760, ww)), int(min(540, wh))]),
+                 ("its top strip above the screen", {"x": int(wx) + 40, "y": int(wy) - 400, "w": kw, "h": kh, "dpi": 96}, [int(wx) + 40, int(wy), kw, kh])]
+        for name, k, want in cases:
+            with open(wj, "w", encoding="utf-8") as f:
+                json.dump(dict({"v": 1, "max": False}, **k), f)
+            said_before = Shell(e.data).log().count("PLACE opened at the kept place: ")
+            s = main_frame(e.data)
+            got = place_of(s)["window"]
+            reach = in_reach(got, screens)
+            said = s.log().count("PLACE opened at the kept place: ") == said_before + 1
+            s.close()
+            a = got == want and reach and said
+            ok &= a
+            out.append(f"{name}: opened at {got}" + ("" if got == want else f" (expected {want})") + f", in reach {reach}")
+        for text, why in BAD_PLACES:
+            with open(wj, "w", encoding="utf-8") as f:
+                f.write(text)
+            s = main_frame(e.data)
+            n = s.log().count("PLACE opened as with no kept place: " + why)
+            got = place_of(s)["window"]
+            want = spot(place_of(s), 60, 50, 900, 640)
+            hook_word(s, "move", x=want[0], y=want[1], w=want[2], h=want[3])
+            good = wait_for(lambda: rect_of(kept(wj)) == want, 4)
+            s.close()
+            b = n >= 1 and in_reach(got, screens) and bool(good)
+            ok &= b
+            out.append(f"{text[:24]!r}: said {why!r} {n >= 1}, opened in reach {in_reach(got, screens)}, the next change wrote a good file {bool(good)}")
+        report("SH23", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh24():
+    """43, WP-I1 and MB-I7 on the Mac (141.6): the first run's window, moved and sized, is never kept; a kept file is not
+    used by it and not written over; a frame that started in the background and was never shown writes nothing at
+    its end"""
+    e = Engine().start()
+    wj = os.path.join(e.data, "window.json")
+    out, ok = [], True
+    s = None
+    try:
+        s = Shell(e.data, page="firstrun/index.html").start()
+        wait_js(s.page, "location.pathname.indexOf('/firstrun/') >= 0", 10000)
+        wait_for(lambda: s.win()["visible"], 5)
+        pl = place_of(s)
+        if pl is None:
+            report("SH24", False, NO_M3B % "place")
+            return
+        want = spot(pl, 70, 60, 900, 640)
+        hook_word(s, "move", x=want[0], y=want[1], w=want[2], h=want[3])
+        time.sleep(1.5)
+        moved = place_of(s)["window"] == want
+        s.close()
+        a = pl["on_main"] is False and moved and not os.path.exists(wj) and " PLACE kept" not in s.log()
+        ok &= a
+        out.append(f"the first run's window moved to {want} {moved}: no file kept {not os.path.exists(wj)}")
+        text = '{"v":1,"x":%d,"y":%d,"w":800,"h":600,"dpi":96,"max":true}\n' % (want[0] + 30, want[1] + 30)
+        with open(wj, "w", encoding="utf-8") as f:
+            f.write(text)
+        s = Shell(e.data, page="firstrun/index.html").start()
+        wait_js(s.page, "location.pathname.indexOf('/firstrun/') >= 0", 10000)
+        wait_for(lambda: s.win()["visible"], 5)
+        w2 = place_of(s)["window"]
+        zoomed = s.win()["maximized"]
+        hook_word(s, "move", x=want[0], y=want[1], w=want[2], h=want[3])
+        time.sleep(1.5)
+        s.close()
+        same = open(wj, encoding="utf-8").read() == text
+        b = w2[:2] != [want[0] + 30, want[1] + 30] and not zoomed and same and " PLACE " not in s.log()
+        ok &= b
+        out.append(f"with a kept file there: the first run's window not placed by it {w2[:2] != [want[0] + 30, want[1] + 30]}, not zoomed {not zoomed}, "
+                   f"the file untouched {same}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+    e, c = agreed_engine()
+    c.close()
+    wj = os.path.join(e.data, "window.json")
+    s = None
+    try:
+        s = bg_frame(e, page="main/index.html")
+        time.sleep(1.0)
+        hidden = not s.win()["visible"]
+        s.close()
+        c_ = hidden and not os.path.exists(wj) and " PLACE kept" not in s.log()
+        ok &= c_
+        out.append(f"a frame never shown (started in the background, hidden {hidden}): nothing written at its end {not os.path.exists(wj)}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+    report("SH24", ok, "; ".join(out))
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH6": sh6, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
-         "SH15": sh15, "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28,
+         "SH15": sh15, "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH22": sh22, "SH23": sh23, "SH24": sh24, "SH26": sh26, "SH27": sh27, "SH28": sh28,
          "SH33": sh33, "SH35": sh35, "SH36": sh36, "SHL2": shl2, "SHL3": shl3, "SHL4": shl4,
          "SHL5": shl5, "SHMBAR": shmbar, "SHM1": shm1, "SHM2": shm2, "SHM3": shm3, "SHM4": shm4, "SHM5": shm5, "SHM6": shm6,
-         "SHM9": shm9, "SHM10": shm10, "SHM7": shm7}
+         "SHM9": shm9, "SHM10": shm10, "SHM11": shm11, "SHM12": shm12, "SHM13": shm13, "SHM7": shm7}
 BY_HAND = {"SHM8": shm8}        # said at the end of a whole run, or when named; no PASS or FAIL
 ALIAS = {"SHM-BAR": "SHMBAR"}   # the notes' name; the Mac's control port passes letters and digits only (shmbar)
 

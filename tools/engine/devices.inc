@@ -7,6 +7,7 @@ struct Dev {
     string key, name, system, stat;      // key: 64 hex; stat: the hex of 3b.9's OWN_STAT, "" none
     bool home = false, self = false, gone = false, up = false;
     double since = 0, revoked = 0, seen = -1;
+    double rec = 0, rec_heard = -1;      // P144 (directory-spec 3b.11, round 961, mt-node v9.8t): the made time of the owner's record that computer said it holds, 0 not known; the seconds since it said so
 };
 static std::vector<Dev> g_devs;
 static bool g_devs_known = false;        // the node answered in this run of it
@@ -102,6 +103,23 @@ static const char* devs_refusal(const string& got) {
     if (has("NAME (64 bytes")) return "name";
     return "node";
 }
+// P144 (135.4): which words a computer holds against this one's: "old", "new", "same", or nullptr (say nothing).
+// node_mine, node_his: the node's `rec=` of this computer's own line and of the other's (0 not known); stat_mine,
+// stat_his: P142's guess (this node's record, the other program's own stat; 0 or less: not known). The node's two
+// figures are used together or not at all: one of the node's is never compared with one of the stat's
+static const char* devs_words(double node_mine, double node_his, double stat_mine, double stat_his) {
+    double mine = node_mine > 0 && node_his > 0 ? node_mine : stat_mine, his = node_mine > 0 && node_his > 0 ? node_his : stat_his;
+    if (!(mine > 0 && his > 0)) return nullptr;
+    return his < mine ? "old" : his > mine ? "new" : "same";
+}
+static const char* devs_words_selftest_fail() {
+    auto is = [](const char* a, const char* b) { return (!a && !b) || (a && b && !strcmp(a, b)); };
+    if (!is(devs_words(200, 100, 0, 0), "old") || !is(devs_words(200, 200, 0, 0), "same") || !is(devs_words(200, 300, 0, 0), "new")) return "the node's two figures";
+    if (!is(devs_words(200, 100, 200, 300), "old")) return "the node's word did not come before the stat's";
+    if (!is(devs_words(200, 0, 200, 100), "old") || !is(devs_words(0, 100, 200, 200), "same")) return "the stat's guess where the node says nothing";
+    if (!is(devs_words(200, 0, 0, 100), nullptr) || !is(devs_words(0, 0, 0, 0), nullptr) || !is(devs_words(200, 0, 200, -1), nullptr)) return "something said with nothing known";
+    return nullptr;
+}
 static const char* devs_state(const Dev& d) {
     if (d.self) return "here";
     if (d.revoked > 0) return "removed";
@@ -123,15 +141,20 @@ static J devs_obj() {
             int kx = x->self ? 0 : x->revoked > 0 ? 2 : 1, ky = y->self ? 0 : y->revoked > 0 ? 2 : 1;
             return kx != ky ? kx < ky : x->since < y->since;
         });
+        double self_rec = 0;
+        for (auto& d : g_devs) if (d.self) self_rec = d.rec;
         for (const Dev* d : v) {
             J o = J::obj();
             o.set("id", d->key.substr(0, 16)); o.set("name", d->name); o.set("system", d->system);
             o.set("state", devs_state(*d)); o.set("home", d->home); o.set("since", d->since > 0 ? J(d->since) : J());
             if (d->revoked > 0) o.set("told", d->gone);
             if (!d->self && d->revoked <= 0 && !d->up && d->seen >= 0) o.set("seen", d->seen);   // seconds since it was last seen, while the node remembers
-            if (!d->self && d->revoked <= 0) {   // P142: its recovery words against this computer's, by what its own program last said
-                double mine = rc_made(), his = devs_stat_rec(d->stat);
-                if (mine > 0 && his > 0) o.set("words", his < mine ? "old" : his > mine ? "new" : "same");
+            if (!d->self && d->revoked <= 0) {
+                // P144 (135.4): the node's own word first (mt-node v9.8t: `rec=` of that computer's line against `rec=` of
+                // this computer's own line); P142's guess from each program's stat only where the node says nothing (an
+                // older node, or `rec=0`: that computer has not been heard since this node started)
+                const char* w = devs_words(self_rec, d->rec, rc_made(), devs_stat_rec(d->stat));
+                if (w) o.set("words", w);
             }
             // this computer's own parts are the engine's own stat (the node need not echo it)
             o.set("parts", !d->self ? devs_parts(d->stat) : g_devs_stat.empty() ? J() : devs_parts(hex((const unsigned char*)g_devs_stat.data(), g_devs_stat.size())));
@@ -182,6 +205,8 @@ static bool devs_take(const string& got) {
         d.name = kv.count("name") && kv["name"] != "-" ? pair_unpct(kv["name"]) : "";
         d.system = kv.count("system") && kv["system"] != "-" ? dnos::name_fit(pair_unpct(kv["system"]), 32, "") : "";
         d.stat = kv.count("stat") && kv["stat"] != "-" && kv["stat"].size() <= 1024 ? kv["stat"] : "";
+        d.rec = num("rec", 0); d.rec_heard = num("rec-heard", -1);   // v9.8t's two fields; a line without them (an older node) reads as not known
+        if (!(d.rec > 0 && d.rec < 1e11 && d.rec == std::floor(d.rec))) { d.rec = 0; d.rec_heard = -1; }
         if (v.size() < 64) v.push_back(std::move(d));
     }
     if (!ended || said < 0 || (size_t)said != v.size() + (size_t)skipped) return false;

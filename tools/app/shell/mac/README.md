@@ -35,14 +35,21 @@ written from `tools/app/test/mac_notes.md`.
 | `hook.inc` | the test hook, with `--test` only |
 | `status.inc` | the icon in the menu bar (only with `--background`), its short menu and its flyout: the tray page in a second web view (program-spec 139) |
 | `status_icons.h` | the icon's two looks as PNG bytes, made by `make_status_icons.py` from the brand's mark (no browser, no download) |
+| `clip.inc` | the recovery words' copy on the pasteboard, marked and wiped after a minute; the support address (program-spec 141.2) |
+| `links.inc` | Help's links: a fixed list, opened by the system (141.5) |
+| `sheet.inc` | the recovery sheet's print and PDF, and save-as: the system's print operation and save panel (141.3, 141.4) |
+| `place.inc` | the window remembers its place and size in `window.json`, Windows' format (141.6) |
 | `shell_pure.h` | the rules that need no window, as pure C++, and their `--selftest` cases |
 | `DeepNile.icns`, `make_icns.py` | the bundle's icon (the M2 round's; used by build-app.sh) |
 
 ## Not in this round
 
-M3b: the recovery words' copy, the sheet's print and PDF, save-as, Help's
-links, the window's place. (The menus in both languages, following the page's language, and a friend's invite link
+(M3b's rest, the recovery words' copy, the sheet's print and PDF, save-as, Help's links and the window's place, was
+written in round P144, program-spec 141; frame 0.1.11, never compiled: 141.11 names what is unsure and 141.12 what
+its first build and run must check. The menus in both languages, following the page's language, and a friend's invite link
 through `application:openURLs:` and the bundle's `CFBundleURLTypes` were written in round P139, program-spec 137;
 frame 0.1.8, not yet built or run on a Mac. The menu bar's icon, its short menu and its flyout were written in round
-P141, program-spec 139; frame 0.1.9, never compiled: 139.16 lists what its first build and run must check.) M4: the signed bundle, the installer, the updates' hand-over, the start
-at sign-in. Section 77 names each, and the page messages they need are answered "not done" meanwhile.
+P141, program-spec 139; frame 0.1.9, never compiled: 139.16 lists what its first build and run must check.)
+
+M4: the signed bundle, the installer, the updates' hand-over, the start
+at sign-in. Section 77 names each, and the page messages M4 needs are answered "not done" meanwhile.

@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.99";
-static const char* ROUND = "P143";
+static const char* VERSION = "0.1.100";
+static const char* ROUND = "P144";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -696,6 +696,7 @@ static bool save_state(bool clean) {
     if (!g_want_blocks.empty()) { J w = J::obj(); for (auto& kv : g_want_blocks) { J a = J::arr(); for (auto& b : kv.second) a.push(b); w.set(kv.first, a); } s.set("want_blocks", w); }   // section 72
     return write_atomic(dnos::join(P.data, DN_T("state.json")), dn::dump(s) + "\n");
 }
+static bool cr_on();   // credits.inc: a source of credits exists (section 138; 138.11: the node with a path to the ledger)
 static J state_obj() {
     J s = J::obj();
     J e = J::obj();
@@ -706,6 +707,7 @@ static J state_obj() {
     s.set("first_run", first_obj());
     s.set("net", net_obj());                   // section 52: mt-node's events, counts and states
     s.set("recovery", rc_obj());               // section 135: a change of recovery words that waits
+    s.set("credits", cr_on());                 // 138.11 (P144): the Credits place exists; a fact, never a figure
     J fake;
     s.set("check", help_fake_check(fake) ? fake : g_check);   // section 97.4: the install check (null while it runs at the start)
     return s;
@@ -1470,6 +1472,7 @@ static bool g_frs_want = false;                         // section 133 (P135): t
 static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
 static void frs_event(const J& e);                      // friends.inc: a `pake` event of the friend's run
 static void frs_inv_event(const J& e);                  // friends.inc: an `invite` event (section 140, P143)
+static void crn_event(const J& e);                      // credits.inc: the node's `pay` event (138.11, P144)
 #include "profile.inc"  // the children from the release profile (section 52)
 static bool history_key(unsigned char out[32]);   // below (section 34)
 static string hist_keep(const unsigned char k[32]);   // below (section 94.3)
@@ -1883,7 +1886,7 @@ static const char* p142_selftest_fail() {
     }
     return nullptr;
 }
-#include "credits.inc"  // Credits: the four ops against a stand-in source that only a test has (section 138, P140)
+#include "credits.inc"  // Credits: the four ops against the node (138.11, P144), or a test's stand-in file (section 138, P140)
 
 // ---------------------------------------------------------------- the ops (4.5; this round: section 24)
 
@@ -1945,7 +1948,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
         r.set("engine_version", VERSION); r.set("release", VERSION); r.set("major", MAJOR); r.set("minor", MINOR);
         J ops = J::arr(); for (auto o : OPS) if (string(o) != "hello") ops.push(o);
         if (g_test) ops.push("test.noise");
-        if (cr_on()) for (auto o : CR_OPS) ops.push(o);   // section 138: listed only while a source exists (never on an install, CRD-I8)
+        { std::lock_guard<std::mutex> cg(g_mu); if (cr_on()) for (auto o : CR_OPS) ops.push(o); }   // section 138: listed only while a source exists (CRD-I8); 138.11: the node with a pay path
         r.set("ops", ops); r.set("stage", "A");
         c->reply(id, r);
         return;
@@ -2273,7 +2276,7 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     if (devs_op(c, id, op, a, g)) return;              // section 132 (P134)
     if (rc_op(c, id, op, a, g)) return;                // section 135 (P137)
     if (frs_op(c, id, op, a, g)) return;               // section 133 (P135)
-    if (cr_op(c, id, op, a)) return;                   // section 138 (P140)
+    if (cr_op(c, id, op, a, g)) return;                // section 138 (P140); 138.11 (P144): the node
     if (op == "id.owner.new") {                        // section 30: the first owner, on this device (the home device)
         if (owner_exists()) { c->error(id, "bad_request", "err.owner_exists"); return; }
         unsigned char os[32];
@@ -2587,7 +2590,13 @@ static int selftest() {
     }
     {   // section 138 (P140): the owner's public id and an amount's rule
         const char* cw = cr_selftest_fail();
-        check(!cw, cw ? (string("138: credits: ") + cw).c_str() : "138: an owner's id made from a key checks; a changed, swapped or capital character and another length do not; an amount is a whole number of thousandths above zero");
+        check(!cw, cw ? (string("138: credits: ") + cw).c_str() : "138: the stand-in's owner id made from a key checks; a changed, swapped or capital character and another length do not; an amount is a whole number of thousandths above zero");
+    }
+    {   // 138.11 and 135.4 (P144): the node's pay lines (mt-node v9.8s) and its DEVICE line's rec (v9.8t), read by pure functions
+        const char* nw = crn_selftest_fail();
+        check(!nw, nw ? (string("138.11: credits from the node: ") + nw).c_str() : "138.11: a PAY line read, no pay path told from a path with no reading; millionths to thousandths rounded down; what a draft may carry with a hold and with transfers on their way; the sends and a page of the history read; each refusal of a send and each number 1 to 14 gives the engine's own word");
+        const char* dw = devs_words_selftest_fail();
+        check(!dw, dw ? (string("P144: the words per computer: ") + dw).c_str() : "P144: which computers hold older recovery words: the node's two figures first, the stats' guess where the node says nothing, nothing said with nothing known");
     }
     {   // sections 132, 133, 135 (P142): the real node's forms (mt-node v9.8m to v9.8q), read by pure functions
         const char* pw = p142_selftest_fail();

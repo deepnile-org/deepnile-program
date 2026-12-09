@@ -472,6 +472,7 @@ static void net_event(Child& c, const string& line) {
     if (ev == "invite") { frs_inv_event(e); return; }    // section 140 (P143): directory-spec 3b.12's event, to the keyed run alone
     if (ev == "friend") { g_frs_want = true; return; }   // section 133.1 (P135): directory-spec 3b.10's event
     if (ev == "recnew") { rc_wanted(); return; }     // section 135 (P137): directory-spec 3b.11's event
+    if (ev == "pay") { crn_event(e); return; }       // 138.11 (P144): economy-protocol-spec 15.6's event: what changed, never a figure
     if (ev == "partner") {
         J ps = g_net.get("partners") ? *g_net.get("partners") : J::obj();
         J p = J::obj(); p.set("state", e.str("state")); p.set("via", e.str("via"));

@@ -147,8 +147,9 @@ static void load_failed(NSError* e) {
     log_line("REFUSED", "a download");
 }
 - (void)webView:(WKWebView*)webView didStartProvisionalNavigation:(WKNavigation*)navigation {
-    (void)webView; (void)navigation;
+    (void)navigation;
     regions_clear();                             // the next page says where its bar is
+    if (webView == g_view) place_page(str_of(webView.URL.absoluteString));   // 141.6: the main page alone keeps the place (WP-I1)
 }
 - (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation {
     (void)webView; (void)navigation;
@@ -252,6 +253,8 @@ static bool make_view() {
     p.fraudulentWebsiteWarningEnabled = NO;                    // Safe Browsing: no address of ours sent to be checked
     p.tabFocusesLinks = YES;                                   // Tab reaches links, as on Windows and Linux
     p.elementFullscreenEnabled = NO;
+    // 141.3: the recovery sheet is printed with its grounds and rules as drawn (WebKit leaves backgrounds out otherwise)
+    if (@available(macOS 13.3, *)) p.shouldPrintBackgrounds = YES;
     cfg.preferences = p;
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
 #if defined(__MAC_15_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_15_0

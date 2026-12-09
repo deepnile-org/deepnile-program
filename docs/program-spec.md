@@ -12724,6 +12724,19 @@ before. Not run: RN6's node down (only its `bad:`), a real node (mt-node v9.8o i
   (132.9): true for computers on 0.1.98 or later, as old as each one's last time on, silent for the rest. For every
   computer to be covered the node would add one field to each `DEVICE` line, the time of the newest owner's record
   that computer has acknowledged (a new item in the directory's own messages; not asked for in this round).
+- **From the node (P144, the engine 0.1.100; mt-node v9.8t of round 961, directory-spec 3b.11 "Which record each
+  computer holds"; built, not run).** A v9.8t node ends each `DEVICE` line with `rec=<T> rec-heard=<S>`: the time of
+  the owner's record that computer itself said it holds (0: it has said nothing since this node started), and the
+  seconds since it said so. The engine prefers the node's word: a row's `words` is made from that computer's `rec`
+  against the `rec` of this computer's own line (`self=1`): lower `old`, equal `same`, higher `new`. The node's two
+  figures are used together or not at all: when either is 0 or absent (an older node, a computer not heard yet) the
+  row falls back to P142's guess from the stats (132.9), and with neither known the row carries no `words` and the
+  page says nothing. The page is unchanged. Named: `rec-heard` is read and not passed to the page (a figure that
+  grows every second would make every list a change; the row's own "last seen" already says how old the knowledge
+  is); a computer's `rec` is its own word, not a proof (REC-I8); after this node starts again every other computer
+  is unknown to it until their next meeting, so for that time the stats' guess is what shows. Tests: the selftest's
+  P144 line (the rule on figures), DV14 (test_devices.py: the node's fields against a stat that says the opposite;
+  `rec=0`; an older node's lines).
 - A change stopped from another computer is not told apart from one ended by a removal of this computer or by a
   recovery: `ended: "stopped"` covers the three (135.6), and its words name none.
 - The power for another computer to start a change is not built (3b.11 R3): a lost home is replaced by recovery.
@@ -13058,7 +13071,8 @@ need it to exist: the window's place, and the engine's four ops of section 11, w
 the few questions the ops ask of a ledger (138.3). The source has **one implementation, a file a test scripts**. It is
 a named stand-in. It is not the design of the ledger's client: how the engine reaches the ledger, proves a leaf, signs
 a transfer and learns of a change are all G.30's, and when they are built they replace the file behind the same
-questions.
+questions. **(P144: the network's side has since been written, economy-protocol-spec 14 and 15, and the node is the
+source when it has a path to the ledger: 138.11. The file below stays for tests alone.)**
 
 On an install there is no source. `hello`'s `ops` lists no credits op, each of the four answers `unknown_op`, and the
 window shows no Credits place, no menu row and no command for it (section 11's last line stands; CRD-I8). Nothing an
@@ -13087,6 +13101,8 @@ CR1 to CR5 section 97's).
   both languages. **Chosen here, the ledger's to fix:** `id.get` shows no owner id today (devices and friends are
   named by a key's first 16 characters, which is neither checkable nor safe to send credits to), so this round had to
   choose a form. G.30 decides the real one; `cr_id_make` and `cr_id_ok` in credits.inc are the only code that knows it.
+  **Replaced (P144):** against the node the id is economy-protocol-spec 14.1's address, read from the node and
+  checked by the node; this placeholder is the stand-in file's alone, and the window's word is "address" (138.11).
 
 ### 138.3 The ledger source
 What the ops ask, and all they ask (`struct CrLedger`, credits.inc):
@@ -13328,6 +13344,194 @@ The engine built on Linux and the Mac; `test_credits.py` CRD1-CRD15 on dn-engine
 `test_credits_ui.py` MW46-MW58; test_main MW1 and MW14 (the menu and the command menu, with and without a source);
 test_kit (the new icon); the place seen on a real screen in both languages and both looks, at the window's smallest
 width, with a screen reader over the draft.
+
+### 138.11 As built against the node (P144, the engine 0.1.100; built, not run)
+The network's side now exists as code: economy-protocol-spec 14 (the transfer, the address, the history) and 15 (the
+path between a member's node and the ledger; mt-node v9.8s, `dir pay ...` and the event `pay`). Neither has run beyond
+its own self checks, and nothing here is evidence that they work. This round makes **the node the source** of the
+four ops. 138.1's file stays, behind `--test --credits-source` alone, for the cases that need a scripted ledger; when
+it is given the node is not asked at all. The labels go on: CRD-I13..., CRD16..., MW68....
+
+**When the place exists.** After each start of the node (and every 5 s until it answers) the engine asks `dir pay
+status`. `err pay: not on`, `err pay: not in this build`, or a line that is not a `pay` line at all (a node before
+v9.8s): there is no source, as on every install so far: no op listed, `unknown_op`, no place (CRD-I8 stands). A `PAY`
+line, or any other `err pay:` line (`this computer has no owner`): the source exists; `hello` lists the four ops and
+they are answered. No answer changes nothing. Because the node comes up after the engine, the page cannot learn it by
+asking once at the engine's start: `state.get` and `state.changed` carry `"credits": true|false` (a fact, no figure),
+and the page asks `credits.get` again when it turns true.
+
+**What the engine reads, and when.** `dir pay status` and `dir pay sends`, together: at the node's start; at every
+`pay` event; every 30 s while a page watches. `dir pay ask` (the node then asks the ledger) when a page begins to
+watch and every 600 s while one watches; the node's own answers `one is on its way` and `asked a moment ago` are
+taken as said. Nothing is asked of the node under the engine's lock but one line's own talk, as everywhere (the
+stand-in's named fault is not repeated). The last reading is kept in memory alone, as before.
+
+**The figures.** The node's are millionths of a credit; the channel's stay thousandths (138.2). Every figure the page
+shows is divided by 1,000 and **rounded down**; an amount the person sends is multiplied by 1,000 and is exact.
+
+| `credits.get` | from `PAY` |
+|---|---|
+| `confirmed` | `credits` less `confirming`, `debt` and `withheld`, 0 when below 0 (economy-protocol-spec 14.3's rule, made by the engine so that a hold does not show as "0 credits"), then to thousandths |
+| `confirming_total` | `confirming`. `confirming` (the list) is **empty**: the node gives one sum and no date, so the page says "{n} more are being confirmed. They pay for your own questions now and can't be sent yet." and names no day |
+| `staked` | `held` (the node's word for the stake) |
+| `proven`, `proof_age_s` | `registered=1` and `proven-at` above 0; the age is now less `proven-at` |
+| `as_of` | `proven-at` |
+| `id` | `address` (null for `-`): economy-protocol-spec 14.1's address |
+| `home` | `home=1` |
+| `registered` (new) | `registered`: false while the ledger has not listed this owner (the home registers by itself; a root is daily) |
+| `hold` (new) | `hold`: `none`, `held` or `move` |
+| `can_send` (new) | 0 when held, stale or not registered; else `sendable` less every transfer still `waiting` or `registered`, then to thousandths: the most a draft may carry. The stand-in gives no `can_send`; the page then uses `confirmed` |
+| `sending` (new) | the sum of the transfers still `waiting` or `registered`, to thousandths |
+| `stale` | the node is not running; or `path=none`; or a question has been out for more than 60 s with no proof after it (`asked-at` above `proven-at`); or the node's last `pay` event was `stale` and no proof came after it |
+
+No `PAY` line read yet in this run: the nulls of 138.4. `debt` and `withheld` lower `confirmed` and are not shown by
+themselves (named: nothing produces them yet, and no words exist for them).
+
+**The address replaces 138.2's placeholder id.** Against the node the owner's "id" is economy-protocol-spec 14.1's
+address, read from the node (`PAY`'s `address`; the same as `dir pay address`). The window's words say **address**
+everywhere ("Their address", "Your address", "That address isn't right…"); the channel's field names (`id`, `to`,
+`peer`) are unchanged. `cr_id_make` and `cr_id_ok` are the stand-in's alone now. **The engine does not compute the
+address's check:** its rule is in 14.1, but its two domain texts carry a name the published engine never spells, and
+the network's two names with them. The node holds the rule, so the node is asked. `dir pay` has no line that only
+checks, so the draft step uses what exists: it sends `dir pay send ADDRESS 0`. The node judges the address before the
+amount and an amount of 0 can never be signed, so the answer is `the address does not check` (refused, before the
+person reads any draft) or `the amount is millionths, 1 or more` (the address checks; the draft is made). **Named as
+a shortcut:** it leans on the order of the node's refusals. If a later node judged the amount first, every address
+would pass this step and a mistyped one would be refused at the press instead (still by the node, still with nothing
+signed: never sent wrong). The line that closes it: `dir pay check ADDRESS` -> `ok` | `err pay check: the address
+does not check` | `err pay check: your own address`. One's own address is told apart by the engine (it holds it).
+Whether an address is some owner's at all only the ledger knows: `not_found {why:"to"}` does not exist before the
+draft against the node; it comes back as a transfer's fate (below).
+
+**A held balance cannot send (the owner's decision of 9 Dec 2026; 14.5's refusals 13 and 14).** `hold` is in
+`credits.get`, and the Send card offers **no form** while it is not `none`: `held`: "Sending is paused: some of your
+credits are held while the network checks your computers' work. You can still receive credits."; `move`: "Sending is
+paused while a change to this owner's account is waiting. It comes back when that change is done or stopped." The
+engine refuses a draft the same way before anything else is looked at: `not_available {"why":"held"|"move"}`.
+(Named: whether a held owner may spend on his own questions is not decided (14.5); the words promise nothing of it.)
+
+**`credits.send` against the node.** The first step, in this order: not the home `not_available not_home`; a hold
+(above); `to` not 40 lower-case hexadecimal characters `bad_request id`; one's own `bad_request own`; the amount's
+form `bad_request amount`; no reading, not registered or stale `not_available ledger`; more than `can_send`
+`no_credits {why:"over","confirmed": can_send}`; then the node's check of the address (above): `bad_request id`, or
+`not_available ledger` when the node does not answer. The draft: `left` is `can_send` less the amount; its life 300
+s. Nothing is signed and nothing is sent. The second step sends `dir pay send ADDRESS MILLIONTHS` once. `ok ID`: the
+answer is `{"sent":true,"state":"waiting","item":row}` and the page says "On its way." and not "Sent.": the transfer
+is signed and kept by the node, and its fate comes later. The node's refusals: `the address does not check` -> `id`;
+`your own address` -> `own`; `the amount…` -> `amount`; `held`, `a move is pending` -> `held`, `move`; `not the home`
+-> `not_home`; `8 are waiting` -> `busy {"why":"waiting"}` ("Eight sends are still on their way. Wait for one to
+finish."); `not signed`, no answer or another line -> `not_available ledger`. The owner key never leaves the node
+(ECO-I56): the engine signs nothing.
+
+**A transfer's fates.** From `dir pay sends` (read at each `pay` event of `what` "send"). Until the ledger's own
+entry replaces it, a transfer is a row at the top of the first page of the history, kind `sent`, with its address:
+
+| the node's `state` | the row's `state` | the person reads |
+|---|---|---|
+| `waiting` | `waiting` | "On its way to the network." |
+| `registered` | `registered` | "The network has it. It is counted at the network's next daily round." |
+| `applied` | no row of the engine's: the ledger's own entry shows it (the history is read again) | "Sent to …" |
+| `dropped` | `failed`, `why` `dropped` | "Not sent. The network did not take it when it counted the day." |
+| `dead` | `failed`, `why` `dead` | "Not sent. The network gave no answer within an hour." |
+| `refused` | `failed`, `why` by 14.5's number | below |
+
+1, 2 `form`: "Not sent. The network could not read it. Updating DeepNile may help." 3 `id`: "Not sent. The address
+wasn't right." 4 `key`: "Not sent. The network did not accept this computer's signature." 5 `clock`: "Not sent. This
+computer's clock is ahead. Set the date and time, then send again." 6 `late`: "Not sent. It reached the network too
+late. Check this computer's date and time." 7 `replaced`: "Not sent. The network does not list this computer as the
+owner's any more, or not yet." 8 `repeat`: "The network already had this one. It is counted once." 9 `to`: "Not sent.
+The network doesn't know this address." 10 `own`: "Not sent. That was your own address." 11 `over`: "Not sent. There
+were not enough credits by then." 12 `full`: "Not sent. The receiver cannot take that many credits." 13 `move`, 14
+`held`: "Not sent. Sending was paused for this owner." Another number: `other`, "Not sent. The network refused it."
+A failed row carries no sign before its figure and stays for 7 days after the transfer's time (the node keeps 32).
+While any is `waiting` or `registered` the balance card says "{n} are on their way to someone. They are no longer
+counted in what you can send."
+
+**The history's pages.** The node keeps one proven page at a time and proves each page against the one above it, so
+the pages are read from the newest down (14.6, 15.5): `dir pay history 0 50`, then `dir pay history NEXT 50` with the
+page's own `next`. `ok asked` (the node had to ask the ledger) is waited for: the `pay` event `history`, or 5 s, asks
+the same line again, 30 s at most; then the history "can't be read right now". `ask the page above it first` (the
+node started again and lost its marks): the engine drops what it holds and reads from the top again. The engine
+keeps the entries it has read, newest first, in memory; they are dropped when the proven epoch changes, when a
+transfer turns `applied`, and with the node. `credits.history` answers from them at once and never waits on the
+network: when it holds nothing it can give yet, the answer carries `"pending": true` (rows may be empty), the page
+shows "Reading the history…" and asks again at the next `credits` event. `before` and `next` are an entry's own
+number. An entry: `sent` and `received` are the page's kinds, `peer` its `other`; `lab` (14.9's named shortcut) is
+shown as the kind `test`, "Test credits", with a plus sign; a kind the engine does not know is skipped and counted
+once in the log. An amount under a thousandth of a credit is skipped the same way (named). No `earned`, `spent`,
+`welcome`, `held` or `returned` row can come from the node yet: nothing produces them (14.6's kinds 3 to 7).
+
+**A joined computer** reads the same figures through its own node (`home=0`): the balance, the history, "Your
+address" (once its node has a proof), and no form: the line naming the computer that sends, as 138.5.
+
+**Failure cases added.**
+| case | what the engine does | what the person sees |
+|---|---|---|
+| the node has no pay path, or is older | no source | no Credits place, as today |
+| the node comes up after the window | `credits: true` in the state | the menu's row appears |
+| the node stops | the last reading, `stale` | the figures, their age, sending off |
+| the ledger has not listed this owner yet | `registered` false, figures 0 | "The network hasn't listed you yet. This can take a day after DeepNile first starts." |
+| a hold | `hold`; a draft refused `held` / `move` | the Send card's words, no form |
+| a mistyped address | the node's check, before the draft | "That address isn't right…" under the field |
+| the node does not answer the check | `not_available ledger` | "The network can't be reached right now…" |
+| eight transfers wait | `busy waiting` at the press | "Eight sends are still on their way…" |
+| a transfer refused, dropped or dead | a `failed` row with its `why` | the row's words; the balance unchanged |
+| two sends that together pass what can be sent | the second draft is refused `over` (`can_send` counts the first) | "You can send up to {n}…" |
+| a history page does not come in 30 s | `not_available ledger` at the next ask | "The history can't be read right now." |
+| the node lost its pages' marks | read again from the top | the first rows again |
+| an answer refused by the node (`stale` event) | `stale` until a proof comes | the figures' age, sending off |
+
+**Invariants added.**
+- **CRD-I13** The engine signs nothing and holds no owner key for credits: a transfer is signed inside the node.
+- **CRD-I14** No address reaches the person's draft before the node's check of it has answered that it checks.
+- **CRD-I15** While `hold` is not `none` no draft is made and no form is offered.
+- **CRD-I16** A figure from the node is rounded down to thousandths; a sent amount is exact; the engine never shows
+  more than the ledger holds, and `can_send` never counts a transfer that is still on its way.
+- **CRD-I17** "Sent" is said only by the ledger's own entry; before it the words are "On its way" and "The network
+  has it".
+- **CRD-I18** `credits.history` and `credits.get` never wait on the network: they answer from what the engine holds.
+- **CRD-I19** The published engine names credits alone and spells no domain text of the ledger.
+CRD-I6 and CRD-I7 hold: an address and an amount go to the node's control line and nowhere else, and are in no log.
+
+**Tests (written in this round, not run).** The engine's `--selftest`, the line "138.11: …": a `PAY` line read (each
+field; `-`; a figure past 2^53 kept whole), `not on` and `not in this build` are no source, another `err pay:` is a
+source with no reading; millionths to thousandths rounded down; `can_send` with a hold and with transfers on their
+way; a `SEND` line and a `HIST` page read; `ok asked`, `one is on its way` and `ask the page above it first` told
+apart; each refusal of `dir pay send` and each number 1 to 14 gives its word. `fake_node.py` answers `dir pay` in the
+node's forms from `MARKDIR/pay.json` (its address check is its own and named: BLAKE2b over a fixed text of the
+fake's). `test_credits.py`: **CRD16** no pay path, `not in this build`, an older node: no op; a `PAY` line: the ops,
+and `credits: true` in the state after the node is up; **CRD17** each field of the table above; **CRD18** a hold of
+each kind: `hold`, `can_send` 0, the draft refused, nothing asked of the node; **CRD19** the draft: the probe line
+with 0, a mistyped address refused before the draft, the node sent nothing else; **CRD20** the press: one `dir pay
+send` line in millionths, `state` waiting, the row at the top, `can_send` fell; **CRD21** each fate by the script's
+events, each number's word, `applied` replaced by the ledger's entry; **CRD22** the pages: pending, then the rows,
+the second page by `next`, `ask the page above it first`, a page that never comes; **CRD23** a joined computer;
+**CRD24** stale by each of its four causes; **CRD25** the log and the diagnostics file hold no address and no
+amount. `test_credits_ui.py`: **MW68** the row appears when the node comes up; **MW69** the words say address; the
+confirming line without a day; not registered; **MW70** a hold: the words, no form, "Your address" still there;
+**MW71** "On its way.", the waiting row, the line of credits on their way; **MW72** a failed row's words for three
+numbers; **MW73** "Reading the history…", then the rows; **MW74** the new texts in Arabic. `test_words.py`'s counted
+list gains `cr.b.ing0` and `cr.b.sending`.
+
+**Named.**
+- The probe with an amount of 0 (above), and the line that would replace it.
+- No date for credits being confirmed, no `earned` or `spent` rows, no producer of a hold: the ledger's rounds.
+- The engine cannot tell "not registered yet" from "this owner key was replaced" before a transfer is refused 7.
+- `left` in a draft and `can_send` are in thousandths rounded down; up to 999 millionths can stay unsendable from
+  the window (the ledger's unit is finer than the channel's).
+- A failed row is the node's memory, 32 transfers on one computer: it is not in the ledger and another computer of
+  the owner does not show it.
+- `dir pay ask` every 600 s while the place is open is this round's choice; each is one question to the ledger.
+- The stand-in file and the node are two sources with two forms of "id"; the stand-in's cases (CRD1-CRD15) prove
+  nothing about the node's path.
+- 15.8's gap (after an unsigned change of words the ledger still names the old recovery key) has no text in the
+  program yet.
+
+**Owed to the end's trials.** CRD1-CRD25 on dn-engine-p144; MW46-MW74; the engine's other lists once on 0.1.100; and
+on real programs: mt-node v9.8s with a lab ledger behind it (dn-ledger-l3's intake), a home and a joined computer of
+one owner and a second owner: the balance of each, a transfer to each fate (applied, a wrong address at the draft, an
+unknown address refused 9, the intake down for the hour, a held sender made by hand), the history's second page, the
+place appearing when the node comes up, both languages.
 
 ## 139. The Mac's icon in the menu bar and its flyout (round P141; plan 10b's M3b, its first part; section 77's named item; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec 10:22 by the PC's clock, before its code)
 
@@ -13927,3 +14131,348 @@ program and by a paste, with DeepNile running, hidden and not running; each endi
 done, used (a third home opening the same link), run out, cancelled on each side, the inviting home off and on
 again while the link waits, the node restarted while the card shows; and two homes with no direct path, where both
 must read 140.8's line.
+
+## 141. The rest of the Mac's frame: the recovery words' copy, the sheet's print and PDF, save-as, Help's links, the window's place (round P144; plan 10b's M3b, its remainder; sections 31, 43 and 77; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec before its code)
+
+Section 77 left five page messages of the Mac's frame answered "not done" (its M3b list), and 139 built the first
+item of that list, the icon in the menu bar. This section builds the rest: the copy of the recovery words (31), the
+recovery sheet's print and PDF (32), save-as (38), Help's links and the support address (44), and the window's place
+kept between runs (43). Windows has each in `dn_shell.cpp`, `place.inc` and `links.inc`; Linux in `clip.inc`,
+`sheet.inc`, `place.inc` and `links.inc` (80.5 to 80.9). The messages, the answers, the log's words and the
+invariants are theirs; only the calls are the Mac's. No page file changes: `bridge.js` and the pages send what they
+already send.
+
+**Code only.** The Mac's frame is compiled on a Mac, and nothing reaches the Mac in this round. Every line of
+Objective-C++ here is written and not compiled; the pure rules are in `shell_pure.h` with their `--selftest` cases,
+and that header alone is compiled on the PC. What the first build and run must check is 141.12.
+
+**Decided here** (the owner's delegation of 28 Nov; each can be turned back by one line of code), with the reasons:
+- **The sheet is printed from the main view, in print media**, as Windows and Linux do it. There is no second, hidden
+  view: the page already hides everything but the sheet in print media, and a second copy of the words in another
+  view would be one more place they are.
+- **The PDF is a print job saved to a file, not WebKit's own "create PDF".** `createPDFWithConfiguration:` draws the
+  page as the screen shows it (screen media, one tall page). The sheet must be the print media's one A4 page, which
+  only a print operation gives. So the PDF is the same operation as the print, with no panel, its job saved at the
+  address the save panel returned.
+- **The third mark is "this computer only".** Windows has three marks (out of the history, out of the cloud clipboard,
+  skipped by monitors). The Mac has two by the convention of nspasteboard.org (`org.nspasteboard.ConcealedType`,
+  `org.nspasteboard.TransientType`), and its cloud clipboard is the Universal Clipboard, which the pasteboard's own
+  option `NSPasteboardContentsCurrentHostOnly` keeps the copy out of. All three are set at every copy.
+- **The cloud check is iCloud Drive and the providers' folders.** 32 names OneDrive's folders on Windows and 80.6
+  GNOME's online drives on Linux. On the Mac a place is named first when it lies under the home's
+  `Library/Mobile Documents/` (iCloud Drive) or `Library/CloudStorage/` (the folders of OneDrive, Google Drive,
+  Dropbox, Box and the like since macOS 12.3), or when macOS says its folder is an iCloud one (the Desktop and the
+  Documents folders, when the owner keeps them in iCloud). Never refused: "Save here anyway" writes there.
+- **A print that did not print is answered as cancelled.** AppKit tells the frame one thing at a print operation's
+  end: done or not. It does not say whether the owner pressed Cancel or the job failed. The common case by far is
+  Cancel, and macOS shows its own alert when a job cannot be made, so `success: NO` is answered
+  `{"do":"print","ok":false,"cancelled":true}` (the panel stays, no "Couldn't print" line). Named (141.11).
+- **No system page among Help's links.** `datetime` and `driver` are Windows' Settings pages. macOS has no documented
+  address for its Date & Time settings (the `x-apple.systempreferences:` addresses are not a public interface), so
+  the Mac's frame refuses both, as Linux's does, and tells the page `{"shell":"links","system":[]}`.
+- **The kept place has Windows' format.** `window.json` is `{"v":1,"x","y","w","h","dpi","max"}` on the Mac too, in
+  points with the origin at the main screen's top-left corner and y downward (AppKit's own origin is the bottom-left:
+  converted both ways by one pure function). `dpi` is always 96: a point is a CSS pixel on every Mac screen, so
+  section 43's step 2 (the scale changed) has no case here. One format means one reader and one rule.
+- **A window never shown writes nothing** (Linux's rule): a frame started in the background and ended before its
+  window was ever shown leaves the file as it found it.
+- **No `--test-monitors` on the Mac.** A window placed on a screen that is not there is not painted by macOS, so the
+  suite cannot put the frame on made-up screens. The placing rule is pure, and `--selftest` gives it every list of
+  screens SH23 gives Windows' frame; the suite checks the real screens.
+
+### 141.1 What is added, and where
+| File | What it holds |
+|---|---|
+| `clip.inc` (new) | the words' copy and its wipe; the support address |
+| `sheet.inc` (new) | the sheet's print, its PDF, the cloud check, "Show in folder"; save-as |
+| `place.inc` (new) | `window.json`: read once, the placing, the writes |
+| `links.inc` (new) | Help's fixed list, opened by the system |
+| `shell_pure.h` | every decision that needs no window, and its cases |
+| `dn_shell.mm` | the five messages taken; the switches; the window's notices; the end |
+| `view.inc` | the page named at each load (the main page or not); backgrounds printed |
+| `hook.inc` | the hook's words of 141.7 |
+| `build-mac.sh` | links UniformTypeIdentifiers (the save panel's PDF type) |
+
+The frame's version is 0.1.11. Three test switches are added, each refused without `--test` (MC-I4):
+`--test-pdf-dir DIR` and `--test-save-dir DIR` (Windows' and Linux's stand-ins for the two save panels) and
+`--test-cloud DIR` (a folder that counts as a cloud one, for the suite: the owner's real iCloud folders are never
+written by a test). `--test-clip-ms N`, kept since section 77, now has its use.
+
+### 141.2 The recovery words' copy (section 31)
+- **The message** `{"shell":"copy_secret","text":T}`. T must be valid UTF-8 with no NUL, 1 to 1,000 characters
+  (Linux's count, by characters). Else `{"shell":"copied","ok":false}`, logged CLIP "not copied (empty, too long or
+  not plain UTF-8 text)".
+- **The copy**, on the general pasteboard, in this order:
+  1. `prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly` empties it and marks what comes next as
+     this computer's only (no Universal Clipboard);
+  2. one pasteboard item is written in one call (`writeObjects:`), holding three kinds: the words as
+     `NSPasteboardTypeString`, and the two marks `org.nspasteboard.ConcealedType` and
+     `org.nspasteboard.TransientType`, each with the one character "1" (the convention reads their presence, not
+     their value). One item in one write: the words are never on the pasteboard without the marks (C-I2);
+  3. the pasteboard's `changeCount` is read and kept: it is the number of the frame's own write.
+  The write refused: the pasteboard is emptied again, `ok:false`, CLIP "not copied".
+- **The answer** `{"shell":"copied","ok":true,"wipe_s":60}` (the test's own seconds with `--test-clip-ms`), logged
+  CLIP "copied N characters". The frame's own copies of the text (the parsed message's, the line the page sent) are
+  wiped from its memory once given. Not the frame's to wipe: WebKit's own copy of the message, the `NSString` made
+  for the pasteboard, and the pasteboard server's bytes until the wipe.
+- **The wipe.** After 60 s; at `{"shell":"clear_secret"}` ("the words step ended"); when the window is hidden ("the
+  window was hidden"); at the frame's end ("the frame ended"). The rule is one pure function: the pasteboard is
+  emptied (`clearContents`) only while its `changeCount` is still the kept one (C-I3). Any copy made after it, by the
+  owner or by a program, changed the count, and is left: CLIP "left (replaced)". Emptied: CLIP "wiped (WHY)". The
+  page is told `{"shell":"copied","wiped":true|false}`, except at the frame's end. With no copy of the frame's
+  waiting, `clear_secret` does nothing and says nothing.
+- **A second copy** before the first is wiped replaces it: the new count is kept and the 60 s start again.
+- **The log** never holds a word (C-I4): the count of characters, "wiped", "left (replaced)", "not copied".
+
+### 141.3 The recovery sheet: print and PDF (section 32)
+The messages and the answers are Windows' and Linux's exactly: `sheet_print`, `sheet_pdf {title}`,
+`sheet_pdf_anyway`, `sheet_show` → `{"shell":"sheet","do":"print"|"pdf"|"show","ok",["cancelled"],["cloud"],
+["name"]}`. One at a time: a sheet message while a panel is open or a PDF is being written is ignored, as on the
+other frames.
+- **The page printed** is the main view's own, in print media (only the sheet shows, in the day colours), on A4
+  (595.28 by 841.89 points) with no margins, upright, at scale 1, with no header and no footer, backgrounds printed
+  (`WKPreferences.shouldPrintBackgrounds`, macOS 13.3 and later; on 13.0 to 13.2 the boxes' fills are not printed,
+  their borders are).
+- **Print:** `printOperationWithPrintInfo:` on the main view, with a copy of the owner's shared print settings (his
+  printer) set to that page; macOS's own print panel, as a sheet of the window
+  (`runOperationModalForWindow:delegate:didRunSelector:contextInfo:`). The operation's view is given the web view's
+  size first (a WKWebView's print operation prints nothing otherwise). At its end: done → `{"do":"print",
+  "ok":true}`, SHEET "printed (sent to the printer)"; not done → `{"do":"print","ok":false,"cancelled":true}`, SHEET
+  "print cancelled, or not printed". With `--test` no panel opens: SHEET "print asked (a test: no print window)",
+  `ok:true`, as Windows.
+- **PDF, the place first:** `NSSavePanel` as a sheet of the window: the name "DeepNile recovery sheet.pdf", the PDF
+  type alone (`allowedContentTypes`, so the panel itself adds the ending and asks before replacing a file), the
+  Downloads folder first, new folders allowed, the page's title as the panel's message. Closed without a place:
+  `{"do":"pdf","ok":false,"cancelled":true}`, SHEET "cancelled". A place that is not a file on this computer:
+  `ok:false`, SHEET "not saved (the place is not a local file)".
+- **The cloud:** the place's folder, every link resolved, is checked by 141's rule (above). Inside one:
+  `{"do":"pdf","ok":false,"cloud":true}`, the place kept in the frame, SHEET "the place chosen is inside a folder a
+  cloud service copies: asked first". `sheet_pdf_anyway` then writes there (SHEET "inside a cloud folder, the
+  owner's choice"); with no place waiting it answers `ok:false`.
+- **PDF, the writing:** the same print operation with no print panel and no progress panel, its job saved
+  (`NSPrintSaveJob`) at the place's address (`NSPrintJobSavingURL`). At its end the file must be there and not
+  empty: `{"do":"pdf","ok":true,"name":"<the file's name>"}`, SHEET "saved as PDF"; else `ok:false`, SHEET "not saved
+  (no file written)". The frame names no other address for the words (S-I3); the frame itself writes no temporary
+  file (what the system's own printing keeps while it works is the system's: named).
+- **Show in folder:** `activateFileViewerSelectingURLs:` with the last PDF written in this run (the Finder, the file
+  selected); `{"do":"show","ok":true}`, or `ok:false` when none was written. With `--test`: SHEET "show in folder
+  asked (a test: nothing opened)".
+- **The suite's stand-ins** (with `--test` only): `--test-pdf-dir DIR` gives the place `DIR/DeepNile recovery
+  sheet.pdf` with no panel; `--test-cloud DIR` makes DIR count as a cloud folder.
+
+### 141.4 Save as (section 38)
+`{"shell":"save_as","name","title"}` → `{"shell":"save_as","path":"<the full path>"}`, or `{"shell":"save_as",
+"cancelled":true|false}`.
+- **The name** is the page's, made a file's name by one pure rule: not valid UTF-8 or empty: "DeepNile.txt"; every
+  `/`, `:` (the Finder's own separator) and control character becomes `-`; cut to 200 bytes at a character's edge
+  (a file name holds 255). Never a path: the folder is the owner's choice alone.
+- **The panel:** `NSSavePanel` as a sheet of the window, that name, the Downloads folder first, new folders allowed,
+  the page's title as its message, any ending allowed (the page's own ending stays: `.txt`, `.md`).
+- **The answers:** a place chosen: its path (SAVE "a place chosen"); the panel closed: `cancelled:true` (SAVE "the
+  save window was closed"); a place that is not a local file: `cancelled:false` (SAVE "the place chosen is not a
+  local file"); a second request while a save panel, the print panel or a PDF is on the way: `cancelled:true` at once
+  (SAVE "a second save window while one is open: answered cancelled").
+- The frame writes nothing here: the engine writes the file, and never over one (38, 61). macOS's panel asks
+  "Replace?" first when the name exists, as GTK's does and Windows' does not (named in 80.7).
+- `--test-save-dir DIR` (with `--test`): the answer is `DIR/<the cleaned name>` with no panel.
+
+### 141.5 Help's links and the support address (section 44)
+- `{"shell":"open","what","ar"}`: section 44's fixed list, by one pure function (`community`, `status`, `guide`,
+  `guide-sharing`, `guide-privacy`, `guide-wrong`, `legal`; `ar/` in Arabic where the others have it). Opened by
+  `[[NSWorkspace sharedWorkspace] openURL:]`: the owner's browser. Logged OPENED "WHAT", or OPENED "WHAT (macOS could
+  not open it)". With `--test`: OPENED "WHAT ADDRESS (a test: nothing opened)".
+- `datetime` and `driver`: REFUSED "a link this system has no address for: WHAT". Any other word: REFUSED "a link the
+  frame does not know: WORD" (the word made printable, 60 characters at most). Nothing from the page is ever an
+  address (HP-I2): the page's word only picks a line of the list.
+- At each `hello_state` the page is told `{"shell":"links","system":[]}` (section 83: no system page here).
+- `{"shell":"copy_address"}`: `support@deepnile.com` on the general pasteboard as plain text, no mark, never wiped.
+  Logged COPIED "the support address"; with `--test` COPIED "the support address (a test: the clipboard untouched)".
+  If the words' copy was waiting for its wipe, the count has changed, so the wipe leaves the address (C-I3).
+
+### 141.6 The window's place (section 43)
+- **The file** `<data>/window.json`, 0600, written whole or not at all (a temporary file, `fsync`, a rename):
+  `{"v":1,"x","y","w","h","dpi":96,"max"}`. x and y are the window's top-left corner, w and h its size, in whole
+  points, the origin at the main screen's top-left corner, y downward. The rectangle is the window's when it is
+  neither zoomed, full screen nor minimized; `max` says whether it was zoomed (the green light's zoom is the Mac's
+  maximize). In full screen or minimized, the state before stays.
+- **Only the main window** (WP-I1): written only while the page is `main/` (said at each load's start), never by the
+  first run's window, never by the update's runner (it has no window).
+- **Written** half a second after the place, the size or the zoom stops changing, and never while the first mouse
+  button is held (a drag or a resize is going on: looked at again half a second later); when the window is hidden;
+  at the frame's end. Nothing when nothing changed (WP-I5). The rectangle before a zoom is taken at the moment the
+  zoom is asked (`windowShouldZoom:toFrame:`) and the one before full screen at `windowWillEnterFullScreen:`, so the
+  frames of AppKit's own animation are never kept.
+- **Read once**, when the frame starts on the main page, before the window is first shown. The screens there are now
+  (`NSScreen.screens`: each one's frame, and its visible frame without the menu bar and the Dock as its work area)
+  are turned to the file's coordinates, and section 43's steps run as one pure function:
+  1. the screen the kept rectangle overlaps most; none: centred in the main screen's work area, at the kept size;
+  2. (the scale: no case on the Mac);
+  3. the size never larger than that work area, never smaller than 760 by 540;
+  4. the top strip within reach: when less than 120 by 16 points of its top 32 lie in the work area, the window is
+     moved by the least amount that puts it wholly inside;
+  5. kept as zoomed: the window is placed at the rectangle, then zoomed at its first show (at once for a start by
+     hand, at the first open for a frame started in the background), so the green light restores to the rectangle.
+- **A file that cannot be used** (missing; over 1 MiB; not JSON; another `v`; x, y, w, h or dpi missing, not whole or
+  beyond 100,000; no size; a dpi outside 48 to 960; `max` not a boolean): the window opens as with no file (1120 by
+  760, centred), PLACE "opened as with no kept place: WHY" with Windows' own reasons, and the next write replaces it
+  (WP-I3). No screen found: the same, "no screen found".
+- **Logged** PLACE "kept (WHEN): {...}", PLACE "opened at the kept place: X,Y WxH[, maximized]", PLACE "the place
+  could not be kept" (the old file stays).
+- **macOS's own restoration stays off** (`restorable = NO`, set since 77): one keeper of the place, this one.
+- AppKit's own rule for a titled window (its title bar never above the screen's top) agrees with step 4 and is left
+  to work.
+
+### 141.7 The test hook (`--test` only)
+- `{"id":N,"do":"clip"}`: whether a copy of the frame's waits for its wipe, the count kept and the pasteboard's count
+  now, the copies and the wipes so far, the wipe's time, and the pasteboard's kinds by name. Never its content.
+- `{"id":N,"do":"place"}`: the screens as the rule is given them, the window's rectangle in the file's coordinates,
+  the last normal rectangle, zoomed or not, whether the page is the main one, the writes so far, whether a zoom
+  waits for the first show.
+- `{"id":N,"do":"move","x","y","w","h"}`: the window moved and sized, in the file's coordinates (no real drag is
+  possible from a suite); `{"id":N,"do":"zoom"}`: the green light's zoom, on or off.
+- `{"id":N,"do":"panel"}`: whether a save panel is open, which (`"save"`, `"pdf"`), the name in its field, whether a
+  sheet's work is on the way, and the counts (prints, PDFs, links opened).
+- `{"id":N,"do":"panel_end","ok":true|false}`: the open save panel's own button pressed (Save or Cancel).
+
+### 141.8 Failure cases
+| What happens | What the frame does |
+|---|---|
+| The text is empty, over 1,000 characters, not UTF-8, or holds a NUL | `copied ok:false`; nothing touches the pasteboard |
+| The pasteboard refuses the write | emptied again, `ok:false`, CLIP "not copied" |
+| The owner or a program copies something after the words | the wipe leaves it: "left (replaced)", the page told `wiped:false` |
+| A clipboard manager that ignores the two marks | it keeps the words (named; the marks are a convention) |
+| The frame is killed before its wipe | the words stay on the pasteboard until something replaces them (named, as 31) |
+| `clear_secret` with no copy waiting | nothing |
+| A sheet message while a panel is open or a PDF is being written | ignored, as the other frames |
+| The save panel closed | `pdf ok:false cancelled:true`; `save_as cancelled:true` |
+| The place is not a local file | `pdf ok:false`; `save_as cancelled:false` |
+| The place is inside a cloud folder | `cloud:true`, nothing written until `sheet_pdf_anyway` |
+| `sheet_pdf_anyway` with no place waiting | `pdf ok:false` |
+| The PDF is not written (a full disk, a drive pulled, no right to write) | `pdf ok:false`, SHEET "not saved (no file written)" |
+| The print panel cancelled, or the job not made | `print ok:false cancelled:true` (141's decision) |
+| No print operation can be made | `ok:false`, SHEET "not printed (no print operation)" or "not saved (no print operation)" |
+| `sheet_show` before any PDF | `show ok:false` |
+| A print, a PDF or save-as asked while the window is not shown (hidden to the menu bar) | no panel is attached to a window that is not shown: `print`/`pdf ok:false`, SHEET "asked while the window is not shown: not done"; `save_as cancelled:false`, SAVE "asked while the window is not shown: no save window" (the suite's stand-in folder for save-as answers first) |
+| A second `save_as` while a panel is open | `cancelled:true` at once |
+| A name with `/`, `:` or control characters, or 300 bytes long | cleaned and cut (141.4); never a path |
+| `open` with a word that is not in the list | REFUSED, nothing opened |
+| macOS cannot open the address (no browser) | OPENED "... (macOS could not open it)" |
+| `window.json` cannot be used | opened as with no file, the reason logged, the next write replaces it |
+| The kept screen is gone | centred on the main screen at the kept size |
+| The kept size is larger than the screen | cut to the work area |
+| The kept place has its top strip out of reach | moved wholly inside |
+| The file cannot be written | PLACE "the place could not be kept"; the old file stays |
+| The frame ends while a panel is open or a PDF is on the way | the frame ends; a PDF half written is the system's to finish or leave (named) |
+
+### 141.9 Invariants
+Sections 31, 32, 43 and 44 hold on the Mac as written: C-I1 to C-I4, S-I1 to S-I3, WP-I1 to WP-I5, HP-I2. The Mac's
+own, each a form of one of them:
+- **MB-I1** The words reach the pasteboard in one write that carries the two marks, after the this-computer-only
+  option; a write that fails leaves the pasteboard empty (C-I2).
+- **MB-I2** The frame empties the pasteboard only while its change count is the one read after the frame's own write
+  (C-I3).
+- **MB-I3** No log line and no file of the frame's holds a word; the PDF is written at the address the save panel
+  returned, or the suite's stand-in, and nowhere else by the frame (C-I4, S-I2, S-I3).
+- **MB-I4** One panel or PDF at a time; `save_as` is always answered once, and a sheet message that is taken is
+  answered once.
+- **MB-I5** An address given to the system is a line of the fixed list, `https` only; no text of the page's is ever
+  part of it (HP-I2).
+- **MB-I6** For every kept file and every list of screens, the placed window is no larger than one screen's work
+  area and at least 120 by 16 points of its top 32 lie inside it (WP-I2).
+- **MB-I7** `window.json` is written only from the main page, whole, never while the button is held, never when
+  nothing changed, and never by a window that was never shown (WP-I1, WP-I4, WP-I5).
+- **MB-I8** macOS's own window restoration is off: the place has one keeper.
+
+### 141.10 The tests
+- **`--selftest`** (the pure cases; no window): the text's bounds (empty, 1,000 and 1,001 characters, Arabic counted
+  by characters, a NUL, bytes that are not UTF-8); the wipe's rule (the same count, another count, none waiting);
+  the copy's answers; the sheet's answers in each form; the cloud rule (iCloud Drive, a provider's folder, the
+  folder itself, a folder beside it that starts the same, another user's, a test's root); the file's name from a
+  path; the save name (empty, slashes, a colon, control characters, 300 bytes cut at a character's edge, bytes that
+  are not UTF-8); the save answers; the fixed list in English and Arabic, the two system words, unknown words, and
+  every address `https`; the kept file read (good; each reason of 141.6); the kept text written and read back; the
+  two coordinate turns undone by each other; the placing (the same place on one screen; a screen gone; larger than
+  the work area; smaller than the least; the top strip above, left of and below the work area; a second screen to
+  the left at negative coordinates; no screen); MB-I6 over a sweep of kept places and three lists of screens; the
+  main page's name.
+- **`tools/app/test/test_shell_mac.py`** (code written in this round, not run):
+  - **SHM11** (31) the copy: the answer and its seconds; the pasteboard's kinds hold the text's kind and the two
+    marks; the timed wipe empties it and the page is told; a copy and then the suite's own copy over it: left; a
+    copy then `clear_secret`: wiped; an empty text and 1,001 characters refused; a copy then the frame's end: wiped;
+    no word in the frame's log. The owner's pasteboard is kept first and put back after, as SHM2 does (plain text
+    only, else the case leaves it untouched and says so).
+  - **SHM12** (32) the PDF through `--test-pdf-dir`: one page of A4 with the 24 words in order and the four lines;
+    "Show in folder" asked; a place inside `--test-cloud`'s folder named first and nothing written, then written
+    anyway; the print with `--test`: asked, no panel; the real save panel by the hook: its name, Cancel answers
+    `cancelled`; no word in the logs.
+  - **SHM13** (38, 44) save-as through `--test-save-dir`, a name with a slash and a colon cleaned; the real panel:
+    Cancel, and Save when no such file is in Downloads; a second request while it is open; each fixed link logged
+    with its address, Arabic too; an unknown word, `datetime` and `driver` refused; `copy_address` logged; the page
+    told no system link.
+  - **SH22** (43) a move and a resize by the hook kept and given back at the next start; zoomed kept, opened zoomed,
+    its restore at the kept rectangle; started in the background: zoomed at its first show.
+  - **SH23** (43) on the real screens, the suite's own copy of the rule against the hook's figures: a place off
+    every screen, one larger than the work area, one with its top strip above it; a broken file, another `v`, a
+    huge number: opened as with no file, the reason logged, the next write good.
+  - **SH24** (WP-I1) the first run's window moved and sized: no `window.json`.
+- **By hand on the Mac** (no suite can see them): the real print panel and a printed page; the print panel's own
+  Cancel; a PDF saved to the Desktop with iCloud's "Desktop & Documents" on (the warning must come); the copy pasted
+  into another program, and what a clipboard manager and another Apple device of the owner show; a real drag and a
+  real resize, then a start; a screen unplugged between two runs; the zoom's animation at a start kept as zoomed.
+
+### 141.11 Named
+1. Nothing of this round's Objective-C++ was compiled or run. The first build on the Mac is expected to find
+   mistakes in the four new files.
+2. `NSPasteboardContentsCurrentHostOnly` with `prepareForNewContentsWithOptions:`: taken to keep the copy from the
+   Universal Clipboard; to be seen with a second Apple device.
+3. The two marks written as kinds of one `NSPasteboardItem` with the value "1": whether the managers that follow
+   nspasteboard.org read them from an item's kinds as from the pasteboard's is taken as yes.
+4. `changeCount` after `writeObjects:`: taken as the write's own number, with no later bump by the system for the
+   same write (a promise fulfilled, a conversion). If it bumps, every wipe would say "left (replaced)" and the words
+   would stay: SHM11's first check.
+5. A WKWebView's print operation needs its view's frame set and must run by `runOperationModalForWindow:`; whether
+   it honours `NSPrintSaveJob` with no panel, the A4 paper size and the zero margins set on the print info, and
+   whether the PDF is then one page, is the round's least sure point (SHM12).
+6. `shouldPrintBackgrounds` (macOS 13.3): set by `@available`; below it the sheet's fills are missing.
+7. Whether the print operation's end comes at all when the window is hidden meanwhile; `g_sheet_busy` would then
+   stay set until the frame ends. To be tried by hand.
+8. The print panel's own "PDF" button saves the sheet wherever the owner says, with no cloud warning of ours: it is
+   macOS's panel (Linux's "Print to File" is the same case).
+9. `allowedContentTypes` with `UTTypePDF` needs the UniformTypeIdentifiers framework; build-mac.sh links it now.
+10. `NSURLIsUbiquitousItemKey` asked of the chosen folder: taken to say yes for a Desktop or Documents kept in
+    iCloud. The pure rule covers the two `Library` folders without it.
+11. Other sync tools that keep their folder elsewhere (an old Dropbox in the home folder itself) are not detected, as
+    on Windows and Linux.
+12. The page's words for the cloud warning name OneDrive ("This folder is copied to OneDrive"): they are Windows'.
+    A wording for iCloud is the pages' work; no page file is touched here.
+13. `NSSavePanel`'s `ok:` and `cancel:` sent by the hook to end a panel shown as a sheet: taken to act as the
+    buttons do.
+14. `zoom:` on the window right after it is ordered front, for a place kept as zoomed: it may animate; whether
+    `isZoomed` is then true at once, and whether the green light restores to the placed rectangle, is to be seen
+    (SH22).
+15. `windowShouldZoom:toFrame:` is now answered (always yes) to take the rectangle before a zoom; taken to change
+    nothing else. A zoom by a double click in the page's bar goes through the same call.
+16. `windowDidMove:` during a drag: taken to come many times; the half second and the held button keep the file
+    quiet. `[NSEvent pressedMouseButtons]` is read for that, a class method that needs no permission.
+17. `dpi` is written as 96 and read with Windows' bounds though the Mac never uses it: one format.
+18. A frame ended while its save panel is open or a PDF is on the way is not tidied (Linux closes its dialogs
+    first): the process ends, and AppKit's panels with it.
+19. The frame's copies of the words in memory are wiped where it holds them; WebKit's, AppKit's and the pasteboard
+    server's are not the frame's.
+20. A place moved between two Macs with the data folder (a restored backup) is placed by the rule on the screens
+    there are: nothing else is needed.
+21. `NSWindow.zoomed` answers yes for a window whose frame equals the screen's standard frame even when nobody
+    zoomed it: a kept place cut to the whole work area is then kept as `max:true`. Harmless (it opens the same), named.
+22. Whether AppKit moves a titled window placed by `setFrame:display:` when it is ordered front (its own rule keeps a
+    title bar below the menu bar): the pure rule already places the strip in the work area, so no move is expected.
+23. The suite reads the PDF back with PDFKit through `osascript -l JavaScript` (`PDFDocument`, `boundsForBox(0)`,
+    `string`): the bridge's handling of the returned rectangle is taken from its documentation, not seen.
+24. The print operation's view is the web view's own print view; setting `op.view.frame` to the web view's bounds is
+    the known need of a WKWebView print operation that otherwise prints an empty page.
+
+### 141.12 Owed to the end's trials, on the Mac
+`build-mac.sh` (it now links UniformTypeIdentifiers too) with no warning in the frame's files; the frame's
+`--selftest`; `test_shell_mac.py` whole, with SHM11, SHM12, SHM13, SH22, SH23 and SH24; SH28 and SHM2 again (the
+page is now told its system links; the pasteboard is now also the frame's); SH14 and SH16 again (hiding the window
+now wipes a waiting copy and writes the place); and by hand, every line of 141.10's last item, with 141.11's points
+2, 3, 5, 7 and 14 looked at first.

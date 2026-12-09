@@ -30,6 +30,8 @@ TEXT] is written to PATH (then left out of the event), as the node writes its .o
 It writes MARKDIR/node-<pid>.json: its argv, its environment, the SHA-256 of the token its file held (never the
 token itself) and when it started (`at` by the wall clock, `mono` by the monotonic one the suites order by: the pids'
 order is not the starts', and a wall clock can step back, E.16 (i)), and MARKDIR/node-stop-<pid>.txt: "quit" or "signal".
+`dir pay ...` (economy-protocol-spec 15.6, mt-node v9.8s; program-spec 138.11, P144) is answered in the node's forms as
+MARKDIR/pay.json scripts it (see pay() below); with no such file: `err pay: not on`, a node with no path to the ledger.
 """
 import glob
 import hashlib
@@ -138,6 +140,8 @@ def serve(c):
             c.sendall(b"ok\n")
         elif cmd.startswith(b"dir owner "):   # program-spec 132 (P134): directory-spec 3b.9's lines, as MARKDIR/devices.json scripts them
             c.sendall(owner(cmd.decode("utf-8", "replace")).encode())
+        elif cmd == b"dir pay" or cmd.startswith(b"dir pay "):   # program-spec 138.11 (P144): economy-protocol-spec 15.6's lines, as MARKDIR/pay.json scripts them
+            c.sendall(pay(cmd.decode("utf-8", "replace")).encode())
         elif cmd == b"quit":
             c.sendall(b"quitting\n")
             c.close()
@@ -258,6 +262,196 @@ def owner(line):
             say({"ev": "recnew", "what": "cancelled"})
             return "ok\n"
     return "bad: dir owner ...\n"
+
+
+PAY_LOCK = threading.Lock()
+PAYP = {"held": None, "asking": None, "anchors": set()}   # the one page the node holds, the one it asks for, the marks of the pages above
+
+
+def pay_addr_ok(a):
+    """THE FAKE'S OWN CHECK, named: the real address's check (economy-protocol-spec 14.1) is the node's and the ledger's and
+    is not written here. A fake address is 18 bytes and the first 2 bytes of BLAKE2b-256 over a fixed text of this fake and
+    those 18; test_credits.py makes its addresses by the same rule."""
+    if len(a) != 40 or any(ch not in "0123456789abcdef" for ch in a):
+        return False
+    raw = bytes.fromhex(a)
+    return hashlib.blake2b(b"fake pay address check" + raw[:18], digest_size=32).digest()[:2] == raw[18:]
+
+
+def pay_script():
+    try:
+        with open(os.path.join(mark, "pay.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def pay_keep(sc):
+    fn = os.path.join(mark, "pay.json")
+    with open(fn + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(sc, f)
+    os.replace(fn + ".tmp", fn)
+
+
+def pay_change(fn):
+    """read the script, change it, keep it: one move at a time (the fates' threads and the control's meet here)"""
+    with PAY_LOCK:
+        sc = pay_script() or {}
+        out = fn(sc)
+        pay_keep(sc)
+        return out
+
+
+def pay_time(sc, name):
+    if name + "_ago" in sc:
+        return max(0, int(time.time() - sc[name + "_ago"]))
+    return int(sc.get(name + "_at", 0))
+
+
+def pay(line):
+    """`dir pay status | ask | address | send | sends | history` (economy-protocol-spec 15.6; program-spec 138.11).
+    MARKDIR/pay.json, read at each line; every figure is millionths of a credit:
+    {"on": false -> `err pay: not on`; "build": false -> `err pay: not in this build`; "old": true -> a node before v9.8s
+     (`bad:`); "owner": false -> `err pay: this computer has no owner`;
+     "home", "registered" (1), "address" (40 hex, or "-"), "credits", "confirming", "held", "debt", "withheld", "sendable",
+     "hold" (none | held | move), "epoch", "proven_at" or "proven_ago" (seconds before now), "asked_at" or "asked_ago",
+     "path" (forwarder | direct | none), "status": a whole answer instead;
+     "sends": [{"id", "to", "amount", "time", "state", "code"}], the newest last;
+     "history": [{"kind", "time", "amount", "other", "id"}], the OLDEST first (an entry's number is its place, from 1);
+     "page_delay": seconds a page that had to be asked takes (0.2), "page_never": true: it never comes;
+     "send": a forced answer to a send of 1 or more; "fate": [[seconds after the one before, state, code], ...] played after
+     a send is taken: each turns the transfer's state in the script and says the `pay` event; `applied` also writes the
+     ledger's entry, lowers credits and sendable, moves the epoch and says `balance`;
+     "ask": a forced answer; "ask_silent": true: an ask brings no proof}
+    Each line taken is kept in MARKDIR/node-pay-<pid>.txt."""
+    with open(os.path.join(mark, f"node-pay-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+    sc = pay_script()
+    if sc is None or sc.get("on") is False:
+        return "err pay: not on\n"
+    if sc.get("build") is False:
+        return "err pay: not in this build\n"
+    if sc.get("old"):
+        return "bad: dir want|drop MODEL PARTS\n"
+    if sc.get("owner") is False:
+        return "err pay: this computer has no owner\n"
+    w = line.split(" ")
+    what = w[2] if len(w) > 2 else ""
+    hold = sc.get("hold", "none")
+    sends = sc.get("sends", [])
+    if what == "status" and len(w) == 3:
+        if "status" in sc:
+            return sc["status"]
+        waiting = len([x for x in sends if x.get("state") in ("waiting", "registered")])
+        return ("PAY home=%d registered=%d address=%s credits=%d confirming=%d held=%d debt=%d withheld=%d sendable=%d held-from-sending=%d hold=%s "
+                "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=%d\nok\n" % (
+                    sc.get("home", 1), sc.get("registered", 1), sc.get("address", "-"), sc.get("credits", 0), sc.get("confirming", 0), sc.get("held", 0),
+                    sc.get("debt", 0), sc.get("withheld", 0), 0 if hold != "none" else sc.get("sendable", 0), 0 if hold == "none" else 1, hold,
+                    sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), waiting))
+    if what == "ask" and len(w) == 3:
+        if "ask" in sc:
+            return sc["ask"] + "\n"
+
+        def proof():
+            time.sleep(0.2)
+
+            def ch(x):
+                x.pop("proven_ago", None)
+                x.pop("asked_ago", None)
+                x["asked_at"] = int(time.time())
+                if not x.get("ask_silent"):
+                    x["proven_at"] = int(time.time())
+            pay_change(ch)
+            if not sc.get("ask_silent"):
+                say({"ev": "pay", "what": "balance"})
+        threading.Thread(target=proof, daemon=True).start()
+        return "ok asked\n"
+    if what == "address" and len(w) == 3:
+        return "ok " + sc["address"] + "\n" if sc.get("address", "-") != "-" else "err pay address: not known yet\n"
+    if what == "sends" and len(w) == 3:
+        return "".join("SEND id=%s to=%s amount=%d time=%d state=%s code=%d\n" % (x["id"], x["to"], x["amount"], x["time"], x.get("state", "waiting"), x.get("code", 0)) for x in sends) + "ok\n"
+    if what == "send":   # the real node's order (mt-node v9.8s): the form, the home, the address, the amount, one's own, a hold, eight waiting
+        if len(w) != 5:
+            return "err pay send: dir pay send ADDRESS AMOUNT\n"
+        if not sc.get("home", 1):
+            return "err pay send: not the home\n"
+        if not pay_addr_ok(w[3]):
+            return "err pay send: the address does not check\n"
+        if not w[4].isdigit() or len(w[4]) > 20 or int(w[4]) == 0:
+            return "err pay send: the amount is millionths, 1 or more\n"
+        if w[3] == sc.get("address"):
+            return "err pay send: your own address\n"
+        if hold == "held":
+            return "err pay send: held\n"
+        if hold == "move":
+            return "err pay send: a move is pending\n"
+        if len([x for x in sends if x.get("state", "waiting") == "waiting"]) >= 8:
+            return "err pay send: 8 are waiting\n"
+        if "send" in sc:
+            return sc["send"] + "\n"
+        tid = hashlib.sha256((line + str(len(sends)) + str(time.time())).encode()).hexdigest()
+        amount, to = int(w[4]), w[3]
+
+        def add(x):
+            x.setdefault("sends", []).append({"id": tid, "to": to, "amount": amount, "time": int(time.time()), "state": "waiting", "code": 0})
+        pay_change(add)
+
+        def later():
+            for d, state, code in sc.get("fate", []):
+                time.sleep(d)
+
+                def turn(x):
+                    for y in x.get("sends", []):
+                        if y["id"] == tid:
+                            y["state"], y["code"] = state, code
+                    if state == "applied":
+                        x.setdefault("history", []).append({"kind": "sent", "time": int(time.time()), "amount": amount, "other": to, "id": tid})
+                        x["credits"] = max(0, x.get("credits", 0) - amount)
+                        x["sendable"] = max(0, x.get("sendable", 0) - amount)
+                        x["epoch"] = x.get("epoch", 1) + 1
+                        x.pop("proven_ago", None)
+                        x["proven_at"] = int(time.time())
+                pay_change(turn)
+                if state == "applied":
+                    PAYP["held"] = None   # another root: the page held was the older one's
+                    say({"ev": "pay", "what": "balance"})
+                say({"ev": "pay", "what": "send", "id": tid[:16], "state": state, "code": code})
+        threading.Thread(target=later, daemon=True).start()
+        return "ok " + tid + "\n"
+    if what == "history":
+        if len(w) != 5 or not w[3].isdigit() or not w[4].isdigit() or not 1 <= int(w[4]) <= 64 or int(w[3]) > 0xffffffff:
+            return "err pay history: BEFORE LIMIT, LIMIT 1 to 64\n"
+        b, lim = int(w[3]), int(w[4])
+        hist = sc.get("history", [])
+        if PAYP["held"] == (b, lim, sc.get("epoch", 1)) and sc.get("registered", 1):
+            below = [(i + 1, e) for i, e in enumerate(hist) if b == 0 or i + 1 < b][-lim:]
+            first = below[0][0] if below else 1
+            out = "HIST first=%d count=%d total=%d epoch=%d next=%d\n" % (first, len(below), len(hist), sc.get("epoch", 1), first if first > 1 else 0)
+            for n, e in reversed(below):
+                tr = e.get("kind") in ("sent", "received")
+                out += "E n=%d kind=%s time=%d amount=%d after=%d other=%s id=%s\n" % (n, e.get("kind", "lab"), e.get("time", 0), e.get("amount", 0), e.get("after", 0),
+                                                                                  e.get("other", "-") if tr else "-", e.get("id", "-") if tr else "-")
+            return out + "ok\n"
+        if b > 1 and (b - 1) not in PAYP["anchors"]:
+            return "err pay history: ask the page above it first\n"
+        if PAYP["asking"] is not None:
+            return "err pay history: one is on its way\n"
+        if sc.get("page_never"):
+            return "ok asked\n"
+        PAYP["asking"] = (b, lim)
+
+        def page():
+            time.sleep(sc.get("page_delay", 0.2))
+            now = pay_script() or {}
+            hist2 = now.get("history", [])
+            below = [i + 1 for i in range(len(hist2)) if b == 0 or i + 1 < b][-lim:]
+            PAYP["anchors"].add((below[0] if below else 1) - 1)
+            PAYP["held"] = (b, lim, now.get("epoch", 1))
+            PAYP["asking"] = None
+            say({"ev": "pay", "what": "history"})
+        threading.Thread(target=page, daemon=True).start()
+        return "ok asked\n"
+    return "err pay: dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n"
 
 
 def owner_refusal(sc, what, w):
