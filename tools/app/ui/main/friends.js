@@ -49,7 +49,7 @@
   /* 137.10: the QR picture of the invite's link. OFF until its check has run (tools/app/test/test_qr.py: a second
      encoder must give the same modules) and a phone has read the picture at the end's trial: a picture that does not
      read is worse than none. The one constant to turn. */
-  var QR_ON = false;
+  var QR_ON = !!(window.DNQR && DNQR.ON);   /* 142.3: the one constant is qr.js's */
   /* a pasted text that is not a code: anything but digits, spaces and the marks people put between groups */
   function notACode(s) { return /[^0-9\u0660-\u0669\u06F0-\u06F9\s.\-\u2013\u2014]/.test(s); }
   var host = null, headEl = null, rowsEl = null, cardEl = null, live = null, sayEl = null;
@@ -207,7 +207,8 @@
         '<div class="dn-actions"><button type="button" class="dn-btn dn-quiet dn-small" data-c="cancel" data-f="cancel">' + esc(t("dv.cancel")) + "</button></div>";
     } else if (st === "failed" && keyed) {
       /* 140.2, 140.3: every ending in words (LK-I17); "ran out" carries the line of 140.8 */
-      var kw = { expired: inv.side === "home" ? "fr.k.f.expmade" : "fr.k.f.exptaken", used: "fr.k.f.used", own: "fr.k.f.own", clock: "fr.f.clock", full: "fr.f.full", no_answer: "fr.k.f.no_answer" }[inv.why] ||
+      var kw = { expired: inv.side === "home" ? "fr.k.f.expmade" : "fr.k.f.exptaken", used: "fr.k.f.used", own: "fr.k.f.own", clock: "fr.f.clock", full: "fr.f.full", no_answer: "fr.k.f.no_answer",
+                 full_other: "fr.f.full_other", old_other: "fr.f.old_other" }[inv.why] ||   /* 144.2: said by the other side */
         (inv.side === "new" ? "fr.k.f.othertaken" : "fr.k.f.other");
       h += '<p class="m-bad" role="alert">' + esc(t(kw)) + "</p>" +
         (inv.why === "expired" ? '<p class="pr-hint" id="fr-gap">' + esc(t("fr.k.gap")) + "</p>" : "") +
@@ -232,7 +233,7 @@
         (keyed && inv.side === "home" && nm ? '<p class="pr-hint" id="fr-doneh">' + fill("fr.k.doneh", { name: nm }) + "</p>" : "") +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.inv.ok")) + "</button></div>";
     } else if (st === "failed") {
-      var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1, no_answer: 1 }[inv.why] ? inv.why : "other";
+      var why = { timeout: 1, tries: 1, own: 1, clock: 1, code: 1, full: 1, no_answer: 1, not_found: 1, full_other: 1, old_other: 1 }[inv.why] ? inv.why : "other";   /* 143.7, 144.2 */
       h += '<p class="m-bad" role="alert">' + esc(t("fr.f." + why)) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="ok" data-f="ok">' + esc(t("fr.again")) + "</button></div>";
     } else if (st === "name") {
@@ -298,6 +299,7 @@
   function failKey(m) {
     var e = m.err || {}, why = e.d && e.d.why;
     if (e.code === "busy") return "fr.f.busy";
+    if (why === "cancelled") return null;   /* 143.5: this person's own Cancel came first: nothing to say */
     if (why === "full") return "fr.f.full";
     if (why === "not_home") return "fr.joined0";   /* P142: the node says this is not the computer that approves */
     if (e.code === "bad_request" && why === "code") return "fr.f.code";

@@ -19,9 +19,11 @@ static string help_internet() { return dnos::internet(); }   // os.h (51, step 5
 static J help_card() {
     J out;                                // null: no adapter but Windows' software one
     std::vector<dnos::Card> cs = dnos::cards();
-    if (cs.empty()) return out;
-    out = J::obj(); out.set("name", cs[0].name); out.set("driver", cs[0].driver);
-    out.set("mem_gb", (double)(long long)(cs[0].own_bytes / 107374182.4 + 0.5) / 10.0);
+    const int pc = planned_card(cs);     // 143.12: the card the planner reads, so Help names the same one
+    if (pc < 0) return out;
+    const dnos::Card& k = cs[(size_t)pc];
+    out = J::obj(); out.set("name", k.name); out.set("driver", k.driver);
+    out.set("mem_gb", (double)(long long)(k.own_bytes / 107374182.4 + 0.5) / 10.0);
     return out;
 }
 static string iso_of(long long t) {   // os.h's UTC calendar (51, step 5b)

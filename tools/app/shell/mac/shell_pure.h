@@ -6,12 +6,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "../../../engine/json.h"
-#include "../../../engine/link.h"          // the friend's invite link, its one reader (section 137)
+#include "../../../engine/link.h"          // the links from outside, their one reader (sections 137, 140, 142)
 
 namespace dnmac {
 
@@ -721,6 +722,50 @@ inline bool link_other_system(const string& what) { return what == "datetime" ||
 // section 83: the system's own pages this frame opens: none
 inline const char* links_msg() { return "{\"shell\":\"links\",\"system\":[]}"; }
 
+// 137.4, 140.5, 142 (round P145): a link from outside, as the frame holds one: a friend's code, a keyed invite's
+// text, the Credits place's address, or the fact of a link that is not whole. The rules that need no window: its
+// kind in the log's words (never its digits, its text or its address: LK-I5, LK-I12, CRD-I7), the log's lines, and
+// the page's message and the script that carries it, each built into the caller's own buffer, reserved once and
+// never grown, so that the caller can wipe the only copy (140.6).
+const int64_t LINK_HOLD_MS = 120000;          // a link no page took is held two minutes at most
+inline const char* link_kind(bool credits, bool bad, bool keyed) {
+    if (credits) return bad ? "a credits link that was not whole" : "a credits link";
+    return bad ? "a friend's link that was not whole" : keyed ? "a keyed link" : "a code's link";
+}
+inline const char* link_came_words(bool credits, bool bad, bool keyed) {   // the log's line when a link arrives
+    if (credits) return bad ? "a credits link that is not whole: the page is told" : "a credits link: its address goes to the page";
+    return bad ? "a friend's link that is not whole: the page is told" :
+           keyed ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field";
+}
+inline string link_taken_words(const char* kind) { return string("the page took the link (") + kind + "): the frame forgot it"; }
+inline string link_dropped_words(int64_t hold_ms, const char* kind) {
+    return hold_ms == LINK_HOLD_MS ? string("a link no page took was dropped after two minutes (") + kind + ")"
+                                   : "a link no page took was dropped after a test's hold of " + std::to_string((long long)hold_ms) + " ms (" + kind + ")";
+}
+// a test's hold (DN_TEST_LINK_HOLD_MS, with --test only): 200 ms to two minutes, else the two minutes
+inline int64_t link_hold_of(const char* text) {
+    if (!text || !*text || strlen(text) > 7) return LINK_HOLD_MS;
+    for (const char* p = text; *p; p++) if (*p < '0' || *p > '9') return LINK_HOLD_MS;
+    long v = atol(text);
+    return v >= 200 && v <= LINK_HOLD_MS ? (int64_t)v : LINK_HOLD_MS;
+}
+// What is held is the one reader's own output (digits; a-z and 2-7; 0-9 and a-f): plain ASCII, nothing to escape but
+// the message's own quotes. Exactly one of CODE, INVITE and TO is given unless BAD
+inline void link_msg(string& m, bool credits, bool bad, const string& code, const string& invite, const string& to) {
+    m.clear(); m.reserve(64 + dnlink::INVITE_CHARS);
+    m += credits ? "{\"shell\":\"link\",\"kind\":\"credits\"," : "{\"shell\":\"link\",\"kind\":\"friend\",";
+    if (bad) m += "\"bad\":true}";
+    else if (credits) { m += "\"to\":\""; m += to; m += "\"}"; }
+    else if (!invite.empty()) { m += "\"invite\":\""; m += invite; m += "\"}"; }
+    else { m += "\"code\":\""; m += code; m += "\"}"; }
+}
+inline void link_script(string& script, const string& m) {   // as to_page_script's, in one buffer
+    script.clear(); script.reserve(2 * m.size() + 48);
+    script += "window.__dnFrame&&window.__dnFrame(\"";
+    for (char ch : m) { if (ch == '"' || ch == '\\') script += '\\'; script += ch; }
+    script += "\")";
+}
+
 // 141.6: the window's place (43). Every rectangle here is in the file's coordinates: whole points, the origin at the
 // main screen's top-left corner, y downward. AppKit counts from the main screen's bottom-left, y upward: one turn,
 // its own inverse, with the main screen's height
@@ -931,6 +976,35 @@ inline int selftest(string& report) {
     }
     // 137: the friend's invite link, the reader the engine and the other frames compile too
     { const char* lw = dnlink::selftest_fail(); c.is(!lw, string("137: the friend's link") + (lw ? string(": ") + lw : string())); }
+    // 137.4, 140.5, 142 (round P145): the page's message for each kind of link, the script that carries it, the log's words
+    {
+        const string A = "0123456789abcdef0123456789abcdef01234567";
+        string T = "kafnfuws2"; for (int i = 0; i < 12; i++) T += "ljnfuws2"; T += "pbldievf"; T += "uws2ljnf";   // link.h's made-up invite
+        string m, sc; dn::J j;
+        link_msg(m, false, false, "428913705", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"code\":\"428913705\"}", "142: a code's link to the page");
+        link_msg(m, false, false, "", T, "");
+        const char* before = m.data();
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"invite\":\"" + T + "\"}" && m.size() <= 64 + dnlink::INVITE_CHARS, "142: a keyed link to the page, inside the buffer reserved for it");
+        link_script(sc, m);
+        c.is(sc == to_page_script(m) && sc.size() <= 2 * m.size() + 48 && m.data() == before, "142: the script that carries it is to_page's, in one buffer");
+        link_msg(m, true, false, "", "", A);
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"to\":\"" + A + "\"}" && dn::parse(m, j) && j.str("kind") == "credits" && j.str("to") == A && !j.get("bad"), "142: an address link to the page");
+        link_msg(m, true, true, "", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"credits\",\"bad\":true}", "142: an address link that is not whole");
+        link_msg(m, false, true, "", "", "");
+        c.is(m == "{\"shell\":\"link\",\"kind\":\"friend\",\"bad\":true}", "142: a friend's link that is not whole, as before");
+        c.is(string(link_kind(false, false, false)) == "a code's link" && string(link_kind(false, false, true)) == "a keyed link" && string(link_kind(true, false, false)) == "a credits link"
+             && string(link_kind(false, true, false)) == "a friend's link that was not whole" && string(link_kind(true, true, false)) == "a credits link that was not whole", "142: the five kinds in the log's words");
+        c.is(string(link_came_words(false, false, false)) == "a friend's link: its code goes to the page's field" && string(link_came_words(false, false, true)) == "a friend's link (keyed): its invite goes to the page"
+             && string(link_came_words(false, true, false)) == "a friend's link that is not whole: the page is told" && string(link_came_words(true, false, false)) == "a credits link: its address goes to the page"
+             && string(link_came_words(true, true, false)) == "a credits link that is not whole: the page is told", "142: the log's line when a link arrives");
+        c.is(link_taken_words("a keyed link") == "the page took the link (a keyed link): the frame forgot it"
+             && link_dropped_words(120000, "a credits link") == "a link no page took was dropped after two minutes (a credits link)"
+             && link_dropped_words(1500, "a code's link") == "a link no page took was dropped after a test's hold of 1500 ms (a code's link)", "142: the log's lines when a link is taken and when one is dropped");
+        c.is(link_hold_of(nullptr) == 120000 && link_hold_of("") == 120000 && link_hold_of("1500") == 1500 && link_hold_of("200") == 200 && link_hold_of("199") == 120000
+             && link_hold_of("120001") == 120000 && link_hold_of("15x") == 120000 && link_hold_of("-5") == 120000 && link_hold_of("12345678") == 120000, "142: a test's hold of a link, 200 ms to two minutes");
+    }
     // the folders
     c.is(default_ui("/Applications/DeepNile.app/Contents/MacOS") == "/Applications/DeepNile.app/Contents/Resources/ui", "the bundle's pages");
     c.is(default_ui("/Users/x/out") == "/Users/x/out/ui" && default_ui("/MacOS") == "/MacOS/ui", "the pages beside the program");

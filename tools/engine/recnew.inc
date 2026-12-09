@@ -8,6 +8,29 @@ static RcState g_rc;
 static bool g_rc_want = false, g_rc_bad_said = false, g_rc_write_said = false, g_rc_checking_said = false;
 static uint64_t g_rc_pid = 0, g_rc_next = 0;
 static std::future<string> g_rc_ask;
+// 143.6 (P145, RW-I8): each of this engine's own lines that change the node's state (its recno, its recnew) counts up;
+// an answer to `dir owner recstat` asked under an older count is dropped and asked again, so that a look on its way at
+// the engine's own stop never brings "waiting" back
+static uint64_t g_rc_gen = 0, g_rc_ask_gen = 0;
+static void rc_own_word() { g_rc_gen++; g_rc_want = true; }
+// 143.10 (P145): why the node says a waiting change was cancelled (directory-spec 3b.11, mt-node v9.8u: the event's
+// `why`), kept for the look that finds the change gone. One of the page's words, or "" (an older node says none;
+// "stop-here" is this computer's own press and is told to no page)
+static string g_rc_why; static uint64_t g_rc_why_at = 0;
+static const char* rc_why_word(const string& w) {
+    if (w == "stop") return "stop";             // another computer's RECNO
+    if (w == "removed") return "removed";       // this computer holds a REVOKE of itself
+    if (w == "recovery") return "recovery";     // a SUCCEED of this owner is held
+    if (w == "owner") return "owner";           // this computer was paired to another owner
+    return "";                                  // "stop-here", none, or a word of a later node
+}
+static void rc_event(const J& e) {
+    if (e.str("what") == "cancelled") {
+        g_rc_why = rc_why_word(e.str("why")); g_rc_why_at = mono_ms();
+        if (g_rc_why == "recovery") devs_replaced_set(true, "a change cancelled by it");   // 144.3
+    }
+    rc_wanted();
+}
 static string g_rc_kept;                       // the home's new OWNREC while the node holds its change (hex; state.json's `recnew`)
 static unsigned char g_renew_old[32];          // the old recovery seed, from the typed words, until the check or a cancel (RW-I3)
 static bool g_renew_old_held = false, g_renew_lost = false;
@@ -135,7 +158,8 @@ static void rc_look() {
         string got = g_rc_ask.get();
         string was = g_rc.state; bool mine = g_rc.mine, known = g_rc.known;
         string made_was = g_rc.ownrec;
-        if (rc_take(got)) {
+        if (g_rc_ask_gen != g_rc_gen) g_rc_want = true;   // 143.6: asked before this engine's own word to the node: not believed, asked again
+        else if (rc_take(got)) {
             if (made_was != g_rc.ownrec) g_devs_stat_at = 0;   // the record changed: this computer's stat says so at once (132.1)
             rc_settle();
             // P142: a change that waited is over by the node's word, not by a press here (the stop's op sets `none` itself, so
@@ -143,7 +167,11 @@ static void rc_look() {
             // after. `applied`: it holds another one now; `stopped`: the same one (a stop from another computer, a
             // removal of this one, a recovery). Not said when either record was not given.
             if (known && was == "waiting" && g_rc.state == "none" && !made_was.empty() && !g_rc.ownrec.empty()) {
-                J r = rc_obj(); r.set("ended", made_was != g_rc.ownrec ? "applied" : "stopped");
+                const bool applied = made_was != g_rc.ownrec;
+                J r = rc_obj(); r.set("ended", applied ? "applied" : "stopped");
+                // 143.10: the node's own word for why, when it said one in the last two minutes
+                if (!applied && !g_rc_why.empty() && mono_ms() - g_rc_why_at <= (uint64_t)scaled(120)) r.set("why", g_rc_why);
+                g_rc_why.clear();
                 notify("recovery", r);
             }
             else if (!known || was != g_rc.state || mine != g_rc.mine || g_rc.state == "waiting") rc_notify();
@@ -159,7 +187,7 @@ static void rc_look() {
         if (checking) { g_rc_want = true; rc_notify(); }
     }
     if (!g_rc_ask.valid() && (g_rc_want || (live && now >= g_rc_next))) {
-        g_rc_want = false; g_rc_next = now + scaled(checking ? 10 : 60);   // while checking the node applies within seconds once the others were heard: looked at more often
+        g_rc_want = false; g_rc_next = now + scaled(checking ? 10 : 60); g_rc_ask_gen = g_rc_gen;   // while checking the node applies within seconds once the others were heard: looked at more often
         string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
         g_rc_ask = std::async(std::launch::async, [host, port, tok] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\ndir owner recstat\n", got, 2000); return got; });
     }
@@ -218,25 +246,25 @@ static string rc_give(std::unique_lock<std::mutex>& g, const mtid::DevKey& owner
             g_rc_want = true;
             return rc_refusal(no);
         }
-        if (no == "ok") { LOG.line("IDENTITY", "the waiting change of recovery words was stopped: new words are being made with the current ones (section 135)"); g_rc.state = "none"; }   // this computer's own stop: no page is told another one did it
+        if (no == "ok") { LOG.line("IDENTITY", "the waiting change of recovery words was stopped: new words are being made with the current ones (section 135)"); g_rc.state = "none"; rc_own_word(); }   // this computer's own stop: no page is told another one did it
         if (!g_rc_kept.empty()) { g_rc_kept.clear(); save_state(false); }
     }
     got = up ? pair_talk(g, line) : "";
     if (got == "err recnew: one waits" && is_signed) {   // the node held a change this engine had not heard of yet
         string no = pair_talk(g, "dir owner recno");
-        if (no == "ok" || no == "err recno: none waits") { if (no == "ok") g_rc.state = "none"; if (!g_rc_kept.empty()) { g_rc_kept.clear(); save_state(false); } got = pair_talk(g, line); }
+        if (no == "ok" || no == "err recno: none waits") { if (no == "ok") { g_rc.state = "none"; rc_own_word(); } if (!g_rc_kept.empty()) { g_rc_kept.clear(); save_state(false); } got = pair_talk(g, line); }
     }
     if (is_signed) dnos::wipe(&sig[0], sig.size());
     dnos::wipe(&line[0], line.size());
     if (got == "ok applied") {
+        rc_own_word();
         if (!rc_write_files(hexs(rec))) return "write";
-        g_rc_want = true;
         return "now";
     }
     if (got.rfind("ok waiting", 0) == 0) {
         left_s = got.size() > 11 ? atof(got.c_str() + 11) : 172800.0;
         if (left_s <= 0 || left_s > 400000) left_s = 172800.0;
-        g_rc_kept = hexs(rec); g_rc_want = true; save_state(false);
+        g_rc_kept = hexs(rec); rc_own_word(); save_state(false);
         return "later";
     }
     if (got.rfind("err", 0) == 0) {
@@ -267,7 +295,7 @@ static bool rc_op(const std::shared_ptr<Client>& c, const J& id, const string& o
     }
     LOG.line("IDENTITY", "the change of recovery words was stopped from this computer (section 135)");
     g_rc.state = "none"; g_rc.ownrec.clear();   // the node's own word follows (its event, and the look)
-    g_rc_want = true;
+    rc_own_word();                              // 143.6: a look already on its way is not believed
     rc_notify();
     c->reply(id, J::obj());
     return true;

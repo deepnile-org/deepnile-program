@@ -51,5 +51,14 @@ through `application:openURLs:` and the bundle's `CFBundleURLTypes` were written
 frame 0.1.8, not yet built or run on a Mac. The menu bar's icon, its short menu and its flyout were written in round
 P141, program-spec 139; frame 0.1.9, never compiled: 139.16 lists what its first build and run must check.)
 
+A link from outside (sections 137, 140 and 142; `application:openURLs:` in `dn_shell.mm`, and the test hook's word
+`link`) has three forms, and an address of more than 139 bytes is never read: a friend's invite as a code,
+`deepnile://friend/<nine digits>`; a friend's keyed invite, `deepnile://friend/<121 characters>`, 139 bytes in all
+(the text is a secret, in no log; the frame wipes its own copies of it); the Credits place's address link,
+`deepnile://credits/<40 hexadecimal characters>` (the address is in no log). One link is held for a page that is not
+there yet, the newest of any kind, for two minutes; the log says by its kind alone when the page took it and when it
+was dropped. With `--test`, the environment's `DN_TEST_LINK_HOLD_MS` (200 to 120000) is that hold for a suite. The
+address link, the hold's timer and these log lines were written in round P145 (frame 0.1.12, never compiled).
+
 M4: the signed bundle, the installer, the updates' hand-over, the start
 at sign-in. Section 77 names each, and the page messages M4 needs are answered "not done" meanwhile.

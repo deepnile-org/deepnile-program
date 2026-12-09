@@ -57,6 +57,11 @@ mkdir -p "$C/Resources/en.lproj" "$C/Resources/ar.lproj"
 sed -e "s/@VERSION@/$VERSION/g" "$HERE/Info.plist.in" > "$C/Info.plist"
 plutil -lint "$C/Info.plist" >/dev/null
 printf 'APPL????' > "$C/PkgInfo"
+# the licence texts of what this bundle carries (round P145, E.14 (m)): Contents/Resources/licenses, from
+# tools/installer/licenses, each text checked against its list first; with --set the texts of what the network's programs
+# are built on go in too. Text files never lie in Contents/MacOS (codesign would take them for code)
+python3 "$ROOT/tools/installer/stage_licenses.py" --system macos ${SET:+--with-set} --out "$C/Resources/licenses" \
+  || { echo "the licence texts: not staged (stage_licenses.py stopped)"; exit 3; }
 # 98.4: the release's network files, last, so no file of the bundle's own is replaced: checked, then split by MB-I1 (code
 # beside the engine, where ggml loads its backends from; data in Resources)
 if [ -n "$SET" ]; then

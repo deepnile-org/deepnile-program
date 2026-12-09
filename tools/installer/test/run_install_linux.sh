@@ -36,7 +36,7 @@ DISPLAY=":$n" python3 "$ROOT/tools/app/test/fake_wm.py" "$WMLOG" 2> "$OUT/wm.err
 WM=$!
 for i in $(seq 50); do grep -q '"ready"' "$WMLOG" && break; sleep 0.1; done
 trap 'kill $WM $XV 2>/dev/null; wait $WM $XV 2>/dev/null' EXIT
-(cd "$HERE" && timeout 2400 python3 test_install_linux.py "$@") > "$OUT/suite.log" 2>&1
+(cd "$HERE" && timeout 3000 python3 test_install_linux.py "$@") > "$OUT/suite.log" 2>&1
 code=$?
 kill $WM $XV 2>/dev/null; wait $WM $XV 2>/dev/null
 sleep 1

@@ -228,7 +228,9 @@
       '<rect width="' + w + '" height="' + w + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
 
-  var api = { matrix: matrix, svg: svg, codewords: codewords, versionBits: versionBits, most: holds(LAST) };
+  /* ON: the one constant that shows a QR picture anywhere in the program (137.10, 142.3). Off until test_qr.py and a
+     phone's camera have proved the encoder; the invite's picture and the address link's read it. */
+  var api = { matrix: matrix, svg: svg, codewords: codewords, versionBits: versionBits, most: holds(LAST), ON: false };
   if (typeof window !== "undefined") window.DNQR = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

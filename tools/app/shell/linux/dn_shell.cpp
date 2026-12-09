@@ -12,7 +12,8 @@
 //   only): --test-sandbox apparmor|off, --test-sandbox-answer get|close, --test-sandbox-user apparmor|off
 //   --test-links gtk|own (with --test only): a test opens its links for real, by GtkUriLauncher or by 121's way
 //   dn-shell --link ADDRESS   a friend's invite link handed over by the desktop (sections 137 and 140: nine digits, or
-//                             a keyed invite's text; 139 bytes read at most): these two words and no other; a test
+//                             a keyed invite's text; 139 bytes read at most), or the Credits place's address link
+//                             (section 142: 40 hexadecimal characters): these two words and no other; a test
 //                             names the data folder by the environment (DN_TEST_LINK_DATA)
 //
 // Exit codes: 0 the window closed (or a first frame was brought forward); 3 no web view; 5 WebKit's sandbox cannot
@@ -55,8 +56,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.2.22";
-static const char* ROUND = "P143";
+static const char* VERSION = "0.2.23";
+static const char* ROUND = "P145";
 static const char* SCHEME = "deepnile";
 static const string BASE = "deepnile://app/";
 
@@ -223,22 +224,70 @@ static void upd_now();                       // install.inc: "Restart to update"
 // Section 140.5 (round P143): a keyed link is the third kind. Its 121 characters travel as the nine digits do and are
 // a secret until used (140.6, LK-I12): in no log line, and every copy this frame makes of them is wiped. Not ours to
 // wipe: the command line the desktop built, and WebKit's own copy of the page's message.
-struct LinkHeld { bool on = false, bad = false; string code, invite; int64_t at = 0; };
+// Section 142 (round P145): the address link of the Credits place is the fourth kind, deepnile://credits/<40
+// hexadecimal characters>: read by the same reader, held and handed over as a friend's link is. One link is held, the
+// newest of any kind. An address is in no log line (CRD-I7); it is no secret, so it is not wiped as an invite's is.
+// Round P145 too: a held link no page took is dropped when its two minutes are over (a timer of its own; until now
+// only when the next page asked), and the log says, by its kind alone, when the page took a link and when one was
+// dropped.
+struct LinkHeld { bool on = false, bad = false, credits = false; string code, invite, to; int64_t at = 0; };
 static LinkHeld g_link;
-static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link = LinkHeld(); }
-// What is held is the one reader's own output and nothing else: nine digits, or an invite's text as invite_text
-// gives it (121 characters of a-z and 2-7), so the page's message needs no escaping. Anything else is held as a link
-// that is not whole.
-static void link_hold(bool bad, const string& code, const string& invite) {
+static int64_t g_link_hold_ms = 120000;      // a test switch makes it shorter (DN_TEST_LINK_HOLD_MS, with --test only)
+static guint g_link_src = 0;                 // the timer of a held link's two minutes
+static void link_wipe() {
+    dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link.to.clear(); g_link = LinkHeld();
+    if (g_link_src) { g_source_remove(g_link_src); g_link_src = 0; }
+}
+// the held link's kind in the log's words: never its digits, its text or its address
+static const char* link_kind() {
+    if (g_link.credits) return g_link.bad ? "a credits link that was not whole" : "a credits link";
+    return g_link.bad ? "a friend's link that was not whole" : !g_link.invite.empty() ? "a keyed link" : "a code's link";
+}
+// the hold is over: the link is forgotten and the log says which kind it was. True when it was dropped here
+static bool link_due() {
+    if (!g_link.on || mono_ms() - g_link.at < g_link_hold_ms) return false;
+    string kind = link_kind();
+    link_wipe();
+    log_line("LINK", g_link_hold_ms == 120000 ? "a link no page took was dropped after two minutes (" + kind + ")"
+                                              : "a link no page took was dropped after a test's hold of " + std::to_string(g_link_hold_ms) + " ms (" + kind + ")");
+    return true;
+}
+static void link_arm();
+static gboolean link_timer(gpointer) {       // a timer that came early is set again for the rest
+    g_link_src = 0;
+    if (g_link.on && !link_due()) link_arm();
+    return G_SOURCE_REMOVE;
+}
+static void link_arm() {                     // the timer for what is left of the hold; nothing before the window is made
+    if (!g_win || !g_link.on) return;
+    if (g_link_src) g_source_remove(g_link_src);
+    int64_t gone = mono_ms() - g_link.at;
+    g_link_src = g_timeout_add(gone >= g_link_hold_ms ? 10 : (guint)(g_link_hold_ms - gone) + 20, link_timer, nullptr);
+}
+// What is held is the one reader's own output and nothing else: nine digits, an invite's text as invite_text gives
+// it (121 characters of a-z and 2-7), or an address as address_text gives it (40 characters of 0-9 and a-f), so the
+// page's message needs no escaping. Anything else is held as a link that is not whole.
+static void link_hold(dnlink::Outside kind, const string& code, const string& invite, const string& to) {
     link_wipe();
     g_link.on = true; g_link.at = mono_ms();
-    if (!bad && dnlink::nine_digits(code)) g_link.code = code;
-    else if (!bad && dnlink::invite_text(invite, g_link.invite)) { }
-    else { dnlink::wipe(g_link.invite); g_link.bad = true; }
+    g_link.credits = kind == dnlink::CREDITS || kind == dnlink::CREDITS_BAD;
+    if (kind == dnlink::FRIEND && dnlink::nine_digits(code)) g_link.code = code;
+    else if (kind == dnlink::INVITE && dnlink::invite_text(invite, g_link.invite)) { }
+    else if (kind == dnlink::CREDITS && dnlink::address_text(to, g_link.to)) { }
+    else { dnlink::wipe(g_link.invite); g_link.to.clear(); g_link.bad = true; }
+    link_arm();
+}
+// the page answered link_taken: the frame forgets what it held. Nothing held (a second answer, or one that came
+// after the drop): no line
+static void link_taken() {
+    if (!g_link.on) return;
+    string kind = link_kind();
+    link_wipe();
+    log_line("LINK", "the page took the link (" + kind + "): the frame forgot it");
 }
 static void link_tell();                     // links.inc
 static bool frame_mode();                    // install.inc: this window is the program's own, not the installer's or the removal's
-static void link_take(bool bad, const string& code, const string& invite, const string& token);
+static void link_take(dnlink::Outside kind, const string& code, const string& invite, const string& to, const string& token);
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (section 4; 75)
 #include "single.inc"                     // one window a user and data folder (75; SH8)
@@ -425,7 +474,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tray_tell(); links_tell(); link_tell(); }   // section 83; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") {
             string d = m.str("do");
@@ -620,6 +669,11 @@ int main(int argc, char** argv) {
         const char* td = getenv("DN_TEST_LINK_DATA");
         if (td && *td == '/') { g_data = td; g_test = true; }
     }
+    if (g_test) {   // a test switch, read with --test only: a held link's two minutes made shorter, so a test of its drop need not wait them
+        const char* hm = getenv("DN_TEST_LINK_HOLD_MS");
+        int ms = hm && strlen(hm) < 8 ? atoi(hm) : 0;
+        if (ms >= 200 && ms <= 120000) g_link_hold_ms = ms;
+    }
     if (g_data.empty()) {                    // the engine's own folder: $XDG_DATA_HOME or ~/.local/share, then DeepNile
         const char* x = getenv("XDG_DATA_HOME"); const char* home = getenv("HOME");
         if (x && *x == '/') g_data = string(x) + "/DeepNile";
@@ -667,13 +721,15 @@ int main(int argc, char** argv) {
     if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
         // 140.5: 139 bytes at most are read (LK-I13); a keyed link gives its invite's text, a secret (140.6): the
         // copies made here are wiped (argv itself stays: the starts further down hand it on, and it is the desktop's)
-        string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        // 142: the address link of the Credits place is read by the same reader; its address is in no log line (CRD-I7).
+        // The dropped line keeps its words of section 137 for every address that is neither kind of link
+        string code, invite, to; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
         if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
-        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(link_addr, code, invite, &why);
+        if (link_addr.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(link_addr, code, invite, to, &why);
         dnlink::wipe(link_addr);
         if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
-        link_hold(kind == dnlink::FRIEND_BAD, code, invite);
-        dnlink::wipe(code); dnlink::wipe(invite);
+        link_hold(kind, code, invite, to);
+        dnlink::wipe(code); dnlink::wipe(invite); to.clear();
     }
     if (g_mode == Mode::FRAME && sys_installed()) sys_frame_start(argv);   // 99.7: this user's own install wins; the entry
     {   // 105: WebKit's sandbox can start here, or no web view at all (SB-I1): before the lock and before GTK
@@ -687,7 +743,8 @@ int main(int argc, char** argv) {
     if (one == 1) return single_second();
     if (one != 0) return 1;
     log_line("START", string("dn-shell ") + VERSION + " (round " + ROUND + ", linux)" + (g_test ? ", test switches on" : ""));
-    if (g_link.on) log_line("LINK", "a friend's link started DeepNile: it waits for the page");
+    if (g_link.on) log_line("LINK", g_link.credits ? "a credits link started DeepNile: it waits for the page" : "a friend's link started DeepNile: it waits for the page");
+    if (g_link_hold_ms != 120000) log_line("TEST", "a held link is dropped after " + std::to_string(g_link_hold_ms) + " ms (a test: DN_TEST_LINK_HOLD_MS)");
     if (g_mode == Mode::FRAME) sweep_old_copies();      // 91.3: what a runner, a removal or a setup left before
     {   // problems-spec 2: a marker while the frame runs; found at a start, the last run did not end cleanly
         string mk = g_data + "/frame.running";
@@ -711,6 +768,7 @@ int main(int argc, char** argv) {
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(g_css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     g_win = GTK_WINDOW(gtk_window_new());
+    link_arm();                                          // 137.4: a link that started this frame is held two minutes from its reading
     icon_window(g_win);
     // 108.2: the setup's window stays until the installed frame's has shown (90.4), and KWin numbers equal titles
     gtk_window_set_title(g_win, g_mode != Mode::SETUP ? "DeepNile" : sys_lang_ar() ? "إعداد DeepNile" : "DeepNile Setup");
@@ -758,6 +816,7 @@ int main(int argc, char** argv) {
     g_main_loop_run(g_loop);
 
     wipe_secret("the frame ended", true);                // while the frame still owns the clipboard (31)
+    link_wipe();                                         // a link still held is not left in memory at the end (140.6)
     kept_write("the frame ended");
     tray_close();                                        // the item's name let go: the watcher drops the icon
     g_quit = true;

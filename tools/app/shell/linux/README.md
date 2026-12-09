@@ -46,9 +46,16 @@ channel and "Start it"), `single.inc` (one window a user and data folder: a lock
 style), `clip.inc` (the recovery words' copy, marked for password managers and wiped: on X11 the frame serves KDE's mark
 itself, which GDK cannot; Help's address), `place.inc` (the size kept; on X11 a kept maximized state is given once the
 main page has loaded: section 80's as-built),
-`sheet.inc` (the sheet's print and PDF, save-as), `links.inc` (Help's fixed links; a friend's invite link from outside,
-section 137: `dn-shell --link ADDRESS` and the socket's `link` lines, with the second desktop entry
-`org.deepnile.DeepNile.link.desktop` that `install.inc` and the packages write), `flyout.inc` (the icon's flyout and
+`sheet.inc` (the sheet's print and PDF, save-as), `links.inc` (Help's fixed links; a link from outside,
+sections 137, 140 and 142: `dn-shell --link ADDRESS` and the socket's lines, with the second desktop entry
+`org.deepnile.DeepNile.link.desktop` that `install.inc` and the packages write. Three forms are links, and an address
+of more than 139 bytes is never read: a friend's invite as a code, `deepnile://friend/<nine digits>` (the socket's
+`link` line); a friend's keyed invite, `deepnile://friend/<121 characters>`, 139 bytes in all (`linkk`; the text is a
+secret, in no log, and the frame wipes its own copies of it); the Credits place's address link,
+`deepnile://credits/<40 hexadecimal characters>` (`linka`; the address is in no log). `linkbad` and `linkabad` say
+that a friend's link or an address link was not whole. One link is held for a page that is not there yet, the newest
+of any kind, for two minutes; the log says by its kind alone when the page took it and when it was dropped. With
+`--test`, the environment's `DN_TEST_LINK_HOLD_MS` (200 to 120000) is that hold for a suite), `flyout.inc` (the icon's flyout and
 Quit DeepNile), `tray.inc` (the StatusNotifierItem), `hook.inc` (the test hook).
 
 Not here yet (section 75 names them): the installer, the desktop entry and its icon, the updates and the start at

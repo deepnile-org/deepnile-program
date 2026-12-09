@@ -13514,7 +13514,8 @@ numbers; **MW73** "Reading the history…", then the rows; **MW74** the new text
 list gains `cr.b.ing0` and `cr.b.sending`.
 
 **Named.**
-- The probe with an amount of 0 (above), and the line that would replace it.
+- The probe with an amount of 0 (above), and the line that would replace it. **Round P145 (143.1): the node's own
+  line is asked first; the probe stays for a node that does not know it.**
 - No date for credits being confirmed, no `earned` or `spent` rows, no producer of a hold: the ledger's rounds.
 - The engine cannot tell "not registered yet" from "this owner key was replaced" before a transfer is refused 7.
 - `left` in a draft and `can_send` are in thousandths rounded down; up to 999 millionths can stay unsendable from
@@ -13668,7 +13669,7 @@ What its first build and run must check is 139.16.
 - **Its own messages** (39's, unchanged): `fly_size`; `fly_close`; `fly_open_main` (with `"place":"settings"`: the
   main page is told `{"shell":"go","place":"settings"}`); `fly_quit`; `start_engine`; `update_now` (93.4's "Restart to
   update"); `hello_state`, answered with the engine's state and `{"shell":"fly_version","version":V,"update":W}`. `W`
-  is 124's word for this copy (`"self"`, `"owner"` or `"place"`): the tray page does not read it yet (139.15).
+  is 124's word for this copy (`"self"`, `"owner"` or `"place"`): the tray page does not read it yet (139.15). **It reads it since round P145 (143.8).**
 - **At each opening** the page is told `{"shell":"fly_open"}`, so it reads the state again and folds its pause list.
 - The pause and the share again keep it open to show the new state; Open, Settings, "Restart to update" and Quit
   close it (39, as built).
@@ -14076,16 +14077,18 @@ loses its last sentence.
    clock, and two clocks up to ten minutes apart still pair (3b.12).
 8. The words of 133.4 for a code that was "not found" ("That code didn't work. Check it and try again.") do not say
    that two homes with no direct path end the same way; left as they are, for the pass over the texts.
+   **Closed in round P145 (143.7).**
 9. The QR picture stays off (137.10). A keyed link is 139 bytes and needs version 8 at level M (49 by 49 modules),
    where the nine digits' link needs version 3: `qr.js` now takes the smallest version from 1 to 10 that holds the
    text, and `test_qr.py` gains QR5 to QR8 for it.
 10. The Mac's frame is code only in this round; Linux's as 140.11 says.
 11. The engine asks the node `dir friend invite-status` once at each start of the node on a home with an owner, to
     find an invite the node kept. A node that has not read its file yet answers none and the invite is then not
-    shown until the next start; the end's trials say whether this happens.
-12. The frames' README files still describe the nine digits' link alone.
+    shown until the next start; the end's trials say whether this happens. **Closed in round P145 (143.4): asked
+    five times.**
+12. The frames' README files still describe the nine digits' link alone. **Closed in round P145 (145.1).**
 13. A cancel pressed while `friend.invite` is still being answered can leave the run standing (as with the code
-    before this round); the card's "Cancel the invite" then ends it.
+    before this round); the card's "Cancel the invite" then ends it. **Closed in round P145 (143.5).**
 
 ### 140.10 Tests (written in this round, not run)
 - The reader's cases in the engine's `--selftest` (the line "137: …" widened to the two forms) and the Mac frame's;
@@ -14476,3 +14479,382 @@ own, each a form of one of them:
 page is now told its system links; the pasteboard is now also the frame's); SH14 and SH16 again (hiding the window
 now wipes a waiting copy and writes the place); and by hand, every line of 141.10's last item, with 141.11's points
 2, 3, 5, 7 and 14 looked at first.
+
+## 142. The link of an owner's address, `deepnile://credits/<the address>` (round P145; 138.11's "no link or QR for the owner's id"; the owner's word of 9 Dec 2026: build now, every trial at the very end; written 9 Dec 13:05 by the PC's clock; the one reader's functions and the frames' part were written before this text, the engine's and the pages' after it)
+
+**What it is.** The Credits place shows "Your address" for someone who wants to send this owner credits (138.5,
+138.11). This section writes that address as a link, so that pressing it opens DeepNile on Credits with the address
+already in "Their address". The link carries the address and nothing else. A link adds no power: it types forty
+characters for the person, and everything after that is the person's own (the amount, Review, the draft read, the
+press on Send).
+
+**What it is not.** It is not a request for an amount and not a way to send. No amount, no name and no note rides
+it; a link with anything after the address is refused whole. Nothing here changes how an address is checked: the
+node checks it at Review, as it checks a typed one (138.11, 143.1).
+
+### 142.1 The form
+`deepnile://credits/` and exactly 40 hexadecimal characters, and the end: 59 bytes. In section 137's style:
+- **the scheme and the word `credits` in any ASCII case; the address's letters in either case**, given to the page in
+  lower case (the channel's `to` is lower case, 138.11). The link DeepNile makes is all lower case;
+- **no query, no fragment, no second path part, no percent form, no port, no user part;**
+- bytes outside printable ASCII refuse it; no more than 139 bytes of an outside address are ever read (LK-I13 stands);
+- **the reader checks the form alone.** Whether the forty characters are an address of this network is the node's to
+  say (economy-protocol-spec 14.1's check is not in the published engine: CRD-I19). A link whose address does not check
+  fills the field and is refused at Review with "That address isn't right…", exactly as a mistyped one.
+
+**One reader.** `tools/engine/link.h`, beside the friend's two forms: `credits_parse`, `credits_make`, `address_text`,
+and `outside` with one more place for the address. `credits_parse` answers the forty characters, or one fixed word and
+never a part of the address: `long`, `form`, `scheme` as 137.1's; `kind` (not `deepnile://credits`, or the host goes
+on after the word); `address` (a credits link whose part after the slash is not exactly forty hexadecimal characters
+and the end). `friend_parse` still answers `kind` for an address link, and the older `outside` drops it: the three
+kinds never read as each other (AL-I6). Its cases are in `dnlink::selftest_fail` (the engine's "137:" line, the Mac
+frame's selftest).
+
+### 142.2 The engine (0.1.101)
+- **`credits.get`** gains `"link"`: `deepnile://credits/<id>` when `id` is an address of the node's (40 hexadecimal
+  characters), else null (no reading yet; the stand-in file's placeholder id is 40 characters too and gets its link,
+  so the window's cases can run against the file).
+- **`credits.link {"link"}`** (new; listed in `hello` with the four, and absent with them: CRD-I8) -> `{"to"}`, the
+  forty characters in lower case; or `bad_request` with `{"why"}` one of the five words (`form` too when `link` is not
+  a string). It reads a link held as text, by the one reader. It asks the node nothing, makes no draft and needs no
+  home: it only reads. The page uses it for a pasted link.
+- Nothing else changes: `credits.send` takes `to` as before. There is no op that sends to a link.
+- The log says that a link was read or refused (by the reader's word), never a character of it (CRD-I7).
+
+### 142.3 The window
+- **"Your address"** (both the home and a joined computer, once the address is known): under the address and its
+  Copy, the link on one line (left to right in both languages, picked as one piece), "Copy the link", and "Or send
+  this link. It opens DeepNile with your address filled in." A QR picture of the link stands under it with "Or let
+  them point a phone's camera at this picture. It holds the same link." **It is built and OFF**, behind the same one
+  constant as the invite's picture and for the same reason (137.10): `DNQR.ON` in qr.js, which friends.js's `QR_ON`
+  now reads. The link is 59 bytes: version 4 at level M (33 by 33 modules).
+- **A link received** (the frame's message, 142.4): the window comes forward, the place becomes Credits, "Their
+  address" holds the forty characters (shown in fours, as a typed one), the focus goes to "How many credits", and one
+  line says: "The address from the link is filled in. Type how many credits, then press Review." Nothing is asked of
+  the engine because a link came.
+- **A link pasted** into "Their address": a paste that holds `://` is stopped and given to `credits.link`; the answer
+  fills the field with the same line. A text the reader refuses leaves the field as it was and says "That isn't a
+  DeepNile address link. Type or paste the address itself."; a text over 200 characters is not sent to the engine.
+- **What the page finds when a link comes** (`held`: the engine is not up or `credits.get` has not answered: the
+  address waits in the page's memory, ten minutes at most, then it is dropped without a word):
+
+| what the page finds | what it does | the words |
+|---|---|---|
+| the home, the form shown, no draft open | fills the field (above) | "The address from the link is filled in…" |
+| DeepNile is not set up yet | drops it | "Finish setting up DeepNile, then open the link again." |
+| no Credits place (no source, CRD-I8) | drops it | nothing: there is no place to say it in (named, 142.7) |
+| a joined computer | drops it | the place opens; its own line says which computer sends (138.5) |
+| a hold, or no credits to send, or the figures stale | fills the field all the same when the form is shown; with no form, drops it | the Send card's own words (138.11) |
+| a draft is open | drops it; the draft stays as it is | "A send is waiting for your answer. Send it or cancel it first." |
+| the frame said the link was not whole | nothing to drop | "That address link isn't complete. Ask for the address and type it here." |
+| the address is this owner's own | fills the field; Review refuses it | "That is your own address." at Review, as typed |
+
+  The words leave at the next key in the field, at Review and when the place is left. A second link replaces the
+  first. The address is not a secret, but it is nobody else's business either: it is in no log (CRD-I7).
+- **The setup's window** shows 137.3's one line for a link of either kind ("Finish setting up DeepNile, then open the
+  link again."; the friend's wording stays for a friend's link); the address never reaches it past the bridge.
+
+### 142.4 The frames
+137.4 and 140.5 stand, with one more kind on every system. A frame reads an outside address with
+`dnlink::outside(address, code, invite, to, &why)`:
+- **an address link** (`CREDITS`): the page gets `{"shell":"link","kind":"credits","to":"<40 lower-case characters>"}`
+  and the window is shown as for a friend's link;
+- **an address link that is not whole** (`CREDITS_BAD`): `{"shell":"link","kind":"credits","bad":true}`, the window
+  shown;
+- everything else as before. The frame holds one link, the newest of any kind, two minutes at most, gives it again
+  at the page's next `hello_state` and forgets it at `{"shell":"link_taken"}`.
+- **Between two starts:** Windows' `WM_COPYDATA` (the same mark) carries the forty characters, or the word
+  `badaddress`; Linux's socket line is `linka <40 characters> [token]` or `linkabad [token]`, beside `link`, `linkk`
+  and `linkbad`. The first frame reads the forty characters again (`address_text`) before it believes them. On the
+  Mac the system hands the address to the running program (`application:openURLs:`); the test hook's `link` word
+  gives one to the same function.
+- **The log** names the kind and never a character: "a credits link: its address goes to the page", "a credits link
+  that is not whole: the page is told", "a credits link started DeepNile: it waits for the page", "a second start
+  handed a credits link to the first window"; under an installer's or a removal's window: "a credits link while this
+  window is the installer's or the removal's: dropped".
+- The page's bridge takes the message on every page, checks the forty characters again (`0-9a-f`, forty, or it is
+  "not whole"), answers `link_taken`, and hands it to the page's handler (`DNE.onLink`) with `kind` `"credits"`, or
+  keeps it until one asks.
+- **The installers** register the scheme, not a word after it: nothing in them changes.
+
+### 142.5 Failure cases
+| case | what happens | what the person sees |
+|---|---|---|
+| `deepnile://credits/` with 39 or 41 characters, a letter past `f`, a query, an amount after a slash | `bad` to the page | "That address link isn't complete…" |
+| `deepnile://credit/…`, a port, a user part | dropped by the frame as `kind`, logged by its word | nothing |
+| forty hexadecimal characters that are no address | the field filled; the node refuses at Review | "That address isn't right…" |
+| DeepNile is not running, or runs hidden | as a friend's link (137.5) | the window, then the row of 142.3's table |
+| the engine is down or starting | the page holds the address up to ten minutes | F01's card, then the field filled |
+| the page never answers `link_taken` | the frame drops the link after two minutes, logged by its kind | nothing |
+| a second link of any kind before the first was used | the first replaced | the second |
+| the copy of the link is refused by the system | - | the link stays on the screen to be read |
+
+### 142.6 Invariants
+- **AL-I1** An address link never drafts and never sends. It fills "Their address" and nothing more: no op that
+  asks the node is sent because a link came, and the amount, Review and Send stay the person's.
+- **AL-I2** A link carries an address and nothing else: no amount, no name. Anything after the fortieth character
+  refuses it whole.
+- **AL-I3** The page is given forty lower-case hexadecimal characters, never an address of the `deepnile:` kind; a
+  second start gives the first the same and no more; each receiver checks the form again.
+- **AL-I4** No address of a link is in a log line, a report or the diagnostics file (CRD-I7 widened to the frames).
+- **AL-I5** The link the engine gives is the address and nothing else: `credits_parse(credits_make(a))` is `a`.
+- **AL-I6** A friend's link, a keyed link and an address link never read as each other: of the code, the invite's
+  text and the address, the reader fills exactly one or none.
+- **AL-I7** The link and its reading exist only where the Credits place exists (CRD-I8): `credits.link` is listed
+  and answered with the four ops and absent with them.
+- LK-I1 to LK-I18 hold as written; LK-I3 (the pages' own `deepnile://app/` never reachable from outside) covers this
+  kind too.
+
+### 142.7 Named
+- With no Credits place on this copy a pressed address link opens the window and says nothing: a line for it would
+  need a place that every install shows, and CRD-I8 keeps the place away. To be decided with the owner when the place
+  is on for people.
+- A link cannot be checked before Review (the reader holds no rule of the address's check: CRD-I19).
+- The QR picture is off until `test_qr.py` and a phone prove it (137.10); QR9 is written for a 59-byte text.
+- A browser asks its own question before it opens another program for an address; those words are the browser's.
+- No link asks for an amount ("pay me 5"): left out on purpose, so that a link can never put a figure in front of a
+  person that they did not type.
+
+### 142.8 Tests (written in this round, not run)
+- The reader's cases in the engine's `--selftest` (the "137:" line) and the Mac frame's ("142: …" in shell_pure.h).
+- `test_credits.py`: **CRD26** `credits.get`'s `link` is `deepnile://credits/` and the address, null with no
+  reading; **CRD27** `credits.link`: a whole link in upper case gives its forty characters in lower; each refusal by
+  its word; the node asked nothing and no draft made; with no source the op is `unknown_op`; **CRD25** widened: the
+  log holds no address after a link was read.
+- `test_credits_ui.py`: **MW75** the link under "Your address", its Copy, the picture off; **MW76** a received link:
+  Credits opens from another place, the field holds the address in fours, the focus on the amount, the words, the
+  engine sent no `credits.send`; **MW77** its refusals: not whole, a draft open (the draft untouched), a joined
+  computer; **MW78** a pasted link, one that does not read, and a pasted address left to the field; **MW79** the
+  bridge: a message whose `to` is not forty characters is taken as not whole, each is answered `link_taken`.
+- The frames: `test_shell.py` and `test_shell_linux.py` **SH37** (to a running frame), **SH38** (one that starts the
+  frame), **SH39** (not whole; 140 bytes; `credit/`, a port, a user part; a space), Linux's **SHL25** (the socket's
+  `linka` and `linkabad`, whole and malformed); the Mac's SH37 and SH39 by its hook.
+- `test_qr.py` **QR9**: a 59-byte text is version 4 at level M and reads back.
+
+## 143. The program's small open items (round P145; written 9 Dec 13:05 by the PC's clock, before the engine's and the pages' code)
+
+One round over the leftovers the open-items file named for the program. Each point says what changes; where an
+earlier section said otherwise, this one is the newer word.
+
+### 143.1 The address is checked by the node's own line (138.11's named shortcut, closed for a node that knows it)
+The draft step asks `dir pay check ADDRESS` (economy-protocol-spec 15.6, mt-node v9.8u). `ok`: the address checks and
+the draft is made. `err pay check: the address does not check`: `bad_request id`. `err pay check: your own address`:
+`bad_request own`. No answer, or another line: `not_available ledger`. **A node that does not know the line** answers
+its usage line, which begins `err dir pay ` (v9.8s and v9.8t): only then the engine falls back to 138.11's probe
+(`dir pay send ADDRESS 0`), which stays named as a shortcut for those two nodes and leaves with them. CRD-I14 holds
+either way. The stand-in node answers `dir pay check` in the node's three forms, and the older usage line when its
+script says `"check": "old"`.
+
+### 143.2 The stand-in node plays `stale` and "ask the page above it first"
+`fake_node.py`'s pay script gains `"history_once"`: answers given once each, in order, before the pages
+(`above`: `err pay history: ask the page above it first`), and its `pay stale` event line. CRD22 and CRD24 play
+them where they only read the code before.
+
+### 143.3 The hello's list of ops is checked
+`test_channel.py` **CC31** (new): every op `hello` lists is answered with something other than `unknown_op`, the
+list has no op twice, it holds every op of a fixed list written in the test (the friends', the computers', the
+recovery's, `advice.*`), and the credits' five are in it exactly when a source exists.
+
+### 143.4 `invite-status` asked again
+140.9's point 11: a node that has not read its file yet answers "none" to the one question at its start. The engine
+now asks up to five times: at the node's start, then 2, 5, 10 and 20 seconds after the answer before, and stops at
+the first answer that names a living invite, when a run of the engine's own begins, or when the node says it does not
+know the line. While an invite showed when the node went (140.2), the run is kept through these asks and ends "It
+didn't finish" only after the last one found none: 37 seconds at most. **FRD-I12** No more than five such questions
+follow one start of the node.
+
+### 143.5 A cancel while an invite is still being answered
+140.9's point 13: `friend.invite`, `friend.accept` and `friend.take` let go of the engine's lock while the node
+answers, and a `friend.invite.cancel` in that time was undone when the answer came. Now every cancel is counted, and
+an op that finds the count changed when its answer comes treats its run as cancelled: what the node made for it is
+ended (`pake cancel friend`, `dir friend invite-cancel made` or `taken`), the op answers `not_available`
+`{"why":"cancelled"}` (the page shows nothing for it: the person pressed Cancel), and no run stands. Named: when a
+second invite was begun in that same moment the node's one slot is the second's, and the first op ends nothing at
+the node. **FRD-I13** After `friend.invite.cancel` answered, no run that began before it shows or joins.
+
+### 143.6 A look on its way at the engine's own stop
+P142's point: an answer to `dir owner recstat` asked before the engine's own `dir owner recno` (or its own `recnew`)
+could arrive after it and show "waiting" for one look. Each of the engine's own lines that change the node's state
+now counts up; an answer asked under an older count is dropped and asked again. **RW-I8** No page is shown a state
+of the change that is older than this computer's own last word to the node.
+
+### 143.7 "Not found" names the case of no direct path
+The node's `not found` (no computer showed that code) was worded as a wrong code. It is its own word now,
+`not_found`: "No computer answered for that code. Check the code, and that both computers are on. If it is right and
+still fails, the two internet connections can't reach each other directly, and DeepNile can't connect them yet."
+A wrong code (`wrong code`) keeps "That code didn't work. Check it and try again." 140.9's point 8 is closed; like
+140.8's line, the last sentence leaves when the network closes the gap.
+
+### 143.8 The flyout reads the copy's update word; the Mac's own words
+- The tray page reads `fly_version`'s `update` (124; 139.6 said it did not yet). With a version ready and the word
+  `place` or `owner`, its line is 124's sentence for that word and it shows no button, as the Updates card. With
+  `self`, or no word (Windows, Linux, an older frame): as before.
+- Settings' line for "no icon" is Linux's own (80.2) and names GNOME. When `DNE.os()` is `macos` it says: "DeepNile
+  has no icon in the menu bar right now (the bar may be full). Open DeepNile from the Dock or from your
+  applications."
+- The recovery sheet's warning for a folder that a cloud service copies names OneDrive. When `DNE.os()` is `macos` it
+  says "This folder is copied to iCloud, so the words would leave this computer."; on Linux, "This folder is copied
+  to a cloud service, so the words would leave this computer."
+
+### 143.9 Every copy of an invite's text the engine can reach is wiped
+140.4 left the parsed request and the buffers a line travels in. Now, for `friend.take`, `friend.link` and
+`friend.accept` the request's line, its parsed form and the reader's buffers are wiped when the op has answered; an
+answer or an event that holds an invite's text or a code (`friend.invite`, `friend.link`, the list while an invite
+shows) is wiped in the writer's queue once it is written; the engine keeps a hash of the last list it told the pages
+in place of the list. **Named, not reached:** a string that grew while it was read or written leaves its shorter
+copies in freed memory (the reader's, the JSON reader's and writer's); the system's own buffers of the channel; the
+page. Closing the first needs an allocator of its own for these paths.
+
+### 143.10 Why a change of recovery words ended
+The node says why a waiting change was cancelled (directory-spec 3b.11, mt-node v9.8u: the `recnew` event's `why`).
+The engine keeps the last one (`stop`, `removed`, `recovery`, `owner`; `stop-here` is its own press and is told to
+no page) and the `recovery` state's `ended: "stopped"` carries it as `why` when it came within the last two minutes.
+The page: `stop`: "The change was stopped from another of your computers. Your current words stay."; `removed`: "The
+change ended because this computer was removed from your computers."; `recovery`: "The change ended because your
+recovery words were used on another computer. That computer's words are the ones that work now."; no `why` (an older
+node), or `owner`: today's "The change was stopped. Your current words stay."
+
+### 143.11 The model's states for the person (open item C.13): not built, and what it waits for
+Read in this round and left. What exists: the node measures a model's state (AVAILABLE, SLOW, AT RISK, NOT
+AVAILABLE, UNKNOWN, with its hysteresis and `last_available`; directory-spec 12) and writes it to `D/models.status`,
+**only for the models this computer's head wants**; the engine sends wants for the model being asked and for a model
+quoted in the last ten minutes. What the item needs and the engine does not have: (1) a state for every model the
+picker lists, not only the wanted ones: either wants for every listed model (the node's bound of 16 cores, and a
+search for each, are the network's to decide) or one answer from the directory with the counts per model; (2) words
+and a look for the fifth state, UNKNOWN, which the item's four do not name; (3) the picker's greyed row with "when it
+was last available", and the refusal of a question at once, are new elements of approved screens and wait for (1).
+Nothing is built until (1) is decided.
+
+### 143.12 Which card the engine plans for (open item A.20)
+One rule on Windows, Linux and macOS, made by one function (`planned_card`): of the hardware cards the system lists,
+**the one with the most memory of its own; when two have the same, the first in the system's order; a card whose
+memory is not known is chosen only when no card's is known (then the first).** The planner (`plan_room`), the share's
+totals (`share_mb_of`) and the card switch's check (`card_present`) all read that card. A laptop whose screen is on
+its processor's chip, with a larger card beside it, is now planned for the larger card. On a computer with one card
+nothing changes. **PL-I9** The three readers name the same card. **Named:** the member program's own choice of card
+is not bound to this rule yet (it takes its backend's first device; an option for it is the member program's lane);
+Help's line names the same card (`help_card` reads `planned_card`); never seen on a real laptop with two cards.
+
+### 143.13 Tests (written in this round, not run)
+The engine's `--selftest`: one line "143: …" (the check line's four answers; the asks' times; the stop's count; the
+why's words; the planned card over seven lists; a tree of JSON wiped). `test_credits.py`: CRD19 by `dir pay check`
+and by the probe for an older node; CRD22 and CRD24 played. `test_channel.py` CC31. `test_friends.py`: **FD25** an
+invite found at the node's third answer, and five asks then none; **FD26** a cancel while `friend.invite`,
+`friend.accept` and `friend.take` wait for the node: no run after it, the node's run ended; **FD27** `not found` is
+`not_found`; FD24 widened to the request's wipe (what a suite can see: no text in any log). `test_recnew.py`:
+**RN16** a slow answer asked before the stop does not bring "waiting" back; **RN17** each `why` and none.
+`test_recnew_ui.py` **MW80** the three sentences and the plain one. The flyout's line by the update word has no case of
+its own: it shows on the Mac's frame alone, and is owed with `test_shell_mac.py`'s first run (named). `test_words.py`
+holds the new keys in both languages.
+
+## 144. The node's forms of round 962 in the program (mt-node v9.8u; round P145; written 9 Dec by the PC's clock, after the node's text and beside the engine's code)
+
+The node of round 962 says four things a program could not tell before. The engine (0.1.101) reads each by its key
+and ignores a field it does not know; a node before v9.8u says none of them and everything stays as it was.
+
+### 144.1 The owner key's word on the PAY line
+`dir pay status` ends with `key=ok|none|moving|replaced` (economy-protocol-spec 15.6). The engine keeps the word
+(another word, or none: not known) and `credits.get` gives it as `key` (null when not known).
+- `replaced` (a recovery on another computer replaced this owner key) and `moving` (the recovery is on its way to
+  the ledger): **no draft**. `credits.send` answers `not_available` with `why` `replaced` or `moving` before the
+  node is asked anything, and the Send card shows the words in place of the form, as a hold does:
+  - `replaced`: "Sending is off on this computer: your recovery words were used on another computer, and your
+    account is there now. Add this computer from that one to use it again."
+  - `moving`: "Sending is paused while the network moves your account here after the recovery. It comes back by
+    itself."
+- `none` with `registered=0` keeps "The network hasn't listed you yet…"; with `replaced` or `moving` that line is the
+  sentence above instead, so "not listed yet" is never said of a key that was replaced.
+- **CRD-I20** While the node says `replaced` or `moving`, no draft exists and no `dir pay check` or `send` line
+  reaches the node from a page's press.
+
+### 144.2 A refusal the other side said
+A friend's step that the other side refused now ends with the same word on both sides, and the event says
+`"said":"other"` (directory-spec 3b.10 rule 5, FRC-I11). The engine words it as the other person's:
+`too many friends` said by the other side is `full_other` ("Your friend has reached the most friends DeepNile
+allows. Your own list has room."), `old owner` said by the other side is `old_other` ("The other computer refused:
+one of the two accounts was replaced by its recovery words. Whoever recovered makes a new invite from the computer
+that approves new computers."); `clocks apart` reads the same from either side. Without `said`, the words are this
+side's own, as before (`full`, `own`).
+
+### 144.3 A replaced owner's empty lists
+After a recovery, a computer that holds it has no record of any computer and no friend until the new home pairs it
+again (ODV-I12, FRC-I12): `dir owner devices` and `dir friend list` answer `ok 0`. P142's rule ("a list that names
+no computer as this one is not the list yet") would keep the last lists for ever. **Decided:** the engine believes
+an empty list only while the node itself has said the owner key was replaced, by one of two words: `key=replaced`
+on the PAY line, or a waiting change cancelled with `why` `recovery`. Then the computers' list is this computer
+alone with `replaced: true`, the friends' list is empty, and the friends file keeps this computer's own key alone.
+The mark leaves at the node's `owner` event `paired`, or when the PAY line says another word. My computers shows:
+"Your recovery words were used on another computer." and "That computer approves your computers now. Add this one
+from there to bring it back to your list; its files stay."
+**Named:** a node with no path to the ledger and no change waiting says neither word, and its empty lists are then
+still not believed: the last lists stay on the screen. Closing it needs one word from the node on the answer itself
+(a line beside `ok 0` that says the owner key was replaced); written in the open items for the node's lane.
+
+### 144.4 The rest
+- `dir owner recstat`'s `soon=N` and `dir friend status`'s `meet_over=N`: read by key, not used; nothing changes.
+- The `recnew` event's `why`: 143.10.
+- The node's version text, "mt-node v9.8u (round 962; …)": the engine compares the start event's text with the
+  profile's `version` as a prefix (RP-I5), so the profile's line names `mt-node v9.8u` and the rest of the text
+  does not matter. Nothing in the engine changes; the profile is the releases' lane.
+
+### 144.5 Tests (written in this round, not run)
+The selftest's "143:" line holds the key word's reading, the other side's words and the empty list believed only
+after a recovery. `fake_node.py` says `key=` (script `"key"`; absent with `"check": "old"` or `"key": ""`), `soon=`,
+`meet_over=`, `stop-here` at an own stop, and a `recnew` cancelled with a script's `why` (`"cancel_once"`); an
+event's `"said"` is the script's. `test_credits.py` **CRD28** (each key word, the draft refused with the node not
+asked, the field absent) and **CRD29** (an empty list not believed, then believed once the PAY line says
+`replaced`); `test_friends.py` **FD27** (with 143.7's word); `test_credits_ui.py` **MW81** (the two sentences in
+place of the form).
+
+## 145. The frames' and the installers' small items (round P145; written 9 Dec by the PC's clock; the frames' and installers' code was written before this text, by this round's helpers: the slip is in the round's entry)
+
+### 145.1 The frames (Windows 0.1.25, Linux 0.2.23, the Mac 0.1.12, never compiled)
+- **A held link is dropped by a clock**: the newest link of any kind waits for a page two minutes
+  at most; a timer drops it then, with or without a page. The log names the kind alone: "LINK the page took the
+  link (KIND): the frame forgot it", "LINK a link no page took was dropped after two minutes (KIND)". KIND is
+  `friend`, `keyed` or `credits`; no character of a code, a text or an address is in a line (LK-I12, AL-I4).
+- **Every copy of an invite's text the frame can reach is wiped** on Linux and the Mac as on Windows: the
+  argument, the socket's line, the message's text once sent, the held copy at its end.
+- **A page a link started can be read by a suite** (Windows): beside `DN_TEST_LINK_DATA`,
+  `DN_TEST_LINK_PORT` (1024 to 65535) names the remote-debugging port of that start's web view. With `--test`,
+  `DN_TEST_LINK_HOLD_MS` (200 to 120000) replaces the two minutes. Neither is read without the test switch.
+- **A link while the window is the installer's or the removal's** is dropped and logged by its kind.
+- The three READMEs name the three forms (the code's link, the keyed link, the address link) and the 139-byte bound.
+- Test code, not run: `test_shell.py` and `test_shell_linux.py` **SH37-SH42** (SH40 the link under an installer's
+  window, SH41 the two-minute drop by the test's clock, SH42 the page started by a link, read through the port),
+  **SHL25**; SH30 and SH34 use the port. **Named:** an older race stays (a `link_taken` that answers the link before
+  the newest one forgets the newest): closing it needs a sequence number in the page's answer.
+
+### 145.2 Linux: a per-user install learns the scheme with no tool (137.4, 137.8)
+A desktop without `update-desktop-database` and without `xdg-mime` did not learn that `deepnile:` addresses open
+DeepNile. The per-user install now also keeps one line in the user's own `$XDG_CONFIG_HOME/mimeapps.list`
+(`~/.config/mimeapps.list`), which GLib, KDE and `xdg-open` read with no cache:
+`x-scheme-handler/deepnile=org.deepnile.DeepNile.link.desktop;` under `[Default Applications]`. The file is every
+program's, so the rules are narrow (`tools/installer/linux/mimeapps.h`, text in and text out):
+- only that key in that group is ever written, changed or taken out; every other line, comment and group stays byte
+  for byte with its own line ending;
+- a file GLib's reader would refuse (a line that is none of blank, comment, group, key=value; a key before any
+  group; bytes that are not UTF-8; a NUL), one over 1 MiB, a link, or one that is not this user's: left as it is,
+  logged, the install goes on;
+- a handler the user already chose for the scheme is kept; so is the user's own removal of DeepNile from it under
+  `[Removed Associations]`;
+- the removal takes out the line only when it names DeepNile's entry, and takes the group out only if the install
+  made it and it is empty again.
+A system package changes no user's file (its own entry and the system's cache carry the scheme). Test code, not
+run: `tools/installer/test/mimeapps_check.cpp` MA1-MA20 (compiled, not run), `test_install_linux.py` IL29-IL34.
+
+### 145.3 The licence texts, and Help's list (open item E.14 (m))
+- `tools/installer/licenses/` holds DeepNile's own licence and the text of everything a package carries that others
+  wrote, byte for byte, with `LICENSES.txt`: each file's size, SHA-256, systems, and whether it goes always or only
+  with the network's set. `stage_licenses.py` checks the folder against the list (a changed, missing or unlisted
+  file stops the build) and makes each package's `licenses` folder: beside the program on Windows and Linux,
+  `Contents/Resources/licenses` on the Mac; Debian's `copyright` and Fedora's licence folder are written from it.
+  The texts are not program files: nothing signs or checks them at a start.
+- Help's "What we build on" gains the network's programs' parts: llama.cpp and ggml (MIT), blst (Apache 2.0),
+  Zstandard (BSD 3-Clause), LZ4 (BSD 2-Clause), beside Monocypher, BIP 39's word list, the fonts, KaTeX, and on
+  Windows the WebView2 SDK.
+- **Named:** the BIP 39 list's licence text is not in the lab's trees and was not fetched (no download in this
+  round): owed. WebView2's two texts were copied from this computer's package cache, not from a tree in the lab:
+  to be confirmed against the SDK's own package before a release. Windows' build now needs Python. The rpm's
+  `License:` tag is unchanged. Test code, not run: `test_stage.py` LS1-LS4, `test_install.py`,
+  `test_install_mac.py` IM15, `test_syspkg.py`.

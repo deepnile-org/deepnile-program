@@ -6,7 +6,10 @@ The tray's cases use the run's own D-Bus daemon (nothing activatable on it) and 
 The engine is tools/engine's (DN_ENGINE), started by the engine suite's helpers. SH29-SH32 and SHL23 are the invite
 link's (program-spec 137.4): the link start and the first frame's socket lines; SH30 needs an engine that has Friends.
 SH33-SH36 and SHL24 are the keyed invite link's (program-spec 140.5 to 140.7): they, and SH32's bound of 139 bytes,
-need the frame of round P143 or later.
+need the frame of round P143 or later. SH37-SH42 and SHL25 (round P145, written and not run) are the Credits place's
+address link (program-spec 142) and its socket lines, a link while the installer's window is the first frame, the hold
+of a link no page took (with the test switch DN_TEST_LINK_HOLD_MS) and the log's line when the page takes a link: they
+need the frame of round P145 or later.
 
     bash tools/app/test/run_shell_linux.sh OUT [SH1 ...]
 """
@@ -3098,6 +3101,13 @@ LINK_STARTED = "a friend's link started DeepNile: it waits for the page"
 LINK_WORDS = "a start that names a link among other words: nothing of it taken"
 LINK_DROPPED = "an address from outside that is not a friend's link (%s): dropped"
 LINE_UNKNOWN = "a second start's request the frame does not know"
+# round P145 (the frame 0.2.23): the log's line when the page took a link and when a held one was dropped, each by
+# the link's kind alone; the kinds in the log's words
+LINK_PAGE_TOOK = "the page took the link (%s): the frame forgot it"
+LINK_HOLD_DROPPED = "a link no page took was dropped after a test's hold of %d ms (%s)"
+LINK_HOLD_SAID = "a held link is dropped after %d ms (a test: DN_TEST_LINK_HOLD_MS)"
+K_CODE, K_KEYED, K_CREDITS = "a code's link", "a keyed link", "a credits link"
+K_BAD, K_CBAD = "a friend's link that was not whole", "a credits link that was not whole"
 
 
 def frame_log(data):
@@ -3126,13 +3136,15 @@ def logs_beside(data):
 def link_pieces(text, code, words=True):
     """what a text holds of a link's code or of an address (LK-I5, LK-I2: nothing): six digits in a row of the code
     anywhere (a log's own times and counts are shorter runs of digits, so "no digit of the code" is read as no piece
-    of it long enough to be the code's), the code grouped in threes; with WORDS the scheme with its colon and the
-    word `friend` with its slash too"""
+    of it long enough to be the code's), the code grouped in threes; with WORDS the scheme with its colon and a
+    slash, and the word `friend` with its slash too. (Round P145: the scheme was looked for as `deepnile:` alone,
+    which the frame's own line "a friend's link started DeepNile: it waits for the page" holds, so SH30 would have
+    found a leak that is none; an address's scheme is always followed by a slash)"""
     t = text.lower()
     grouped = " ".join(code[i:i + 3] for i in range(0, 9, 3))
     found = {code[i:i + 6] for i in range(len(code) - 5) if code[i:i + 6] in t} | ({grouped} if grouped in t else set())
     if words:
-        found |= {w for w in ("deepnile:", "deepnile-test:", "friend/") if w in t}
+        found |= {w for w in ("deepnile:/", "deepnile-test:", "friend/") if w in t}
     return sorted(found)
 
 
@@ -3768,7 +3780,8 @@ def sh36():
         came = raw == [KEYED_MSG, KEYED_MSG, KEYED_MSG, BAD_MSG, BAD_MSG]
         time.sleep(1.0)
         log = s.log()
-        fixed = (LINK_KEYED, LINK_NOT_WHOLE, LINK_HANDED, LINK_DROPPED % "long")
+        # round P145: a frame of that round also says, by its kind alone, that the page took each link (fixed lines too)
+        fixed = (LINK_KEYED, LINK_NOT_WHOLE, LINK_HANDED, LINK_DROPPED % "long", LINK_PAGE_TOOK % K_KEYED, LINK_PAGE_TOOK % K_BAD)
         spoke = [ln for ln in log.splitlines() if " LINK " in ln or "friend's link" in ln]
         other = sum(1 for ln in spoke if not any(ln.endswith(x) for x in fixed))
         counts = (log.count(LINK_KEYED), log.count(LINK_NOT_WHOLE), log.count(LINK_HANDED), log.count(LINK_DROPPED % "long"), log.count(LINE_UNKNOWN))
@@ -3842,9 +3855,458 @@ def shl24():
         e.close()
 
 
+# ---------------------------------------------------------------- the address link, the hold and the log's kinds (program-spec 142, 137.5; round P145)
+# Written in round P145 and not run. They need the frame of round P145 or later (0.2.23).
+# The suite's own address: 40 hexadecimal characters, the address of no owner (a frame checks the form alone, 142).
+CLINK = "deepnile://credits/"
+L_ADDR = "3f9a0c5e71b2d4860fa9c3e5b7d1f02468ace135"
+LINK_CREDITS = "a credits link: its address goes to the page"
+LINK_CREDITS_NOT_WHOLE = "a credits link that is not whole: the page is told"
+LINK_CREDITS_HANDED = "a second start handed a credits link to the first window"
+LINK_CREDITS_STARTED = "a credits link started DeepNile: it waits for the page"
+LINK_IN_SETUP = "%s while this window is the installer's or the removal's: dropped"
+CODE_MSG = {"shell": "link", "kind": "friend", "code": L_CODE}
+CREDITS_MSG = {"shell": "link", "kind": "credits", "to": L_ADDR}
+CREDITS_BAD_MSG = {"shell": "link", "kind": "credits", "bad": True}
+HOLD_MS = 1500
+# the suite's own page for the hold's case (SH41): it keeps every link message and never answers link_taken (it has
+# no bridge.js, whose answer is what makes a frame forget a link); __say sends the frame a message of the suite's
+HOLD_PAGE = """<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>DeepNile</title>
+</head>
+<body>
+<script src="hold.js"></script>
+</body>
+</html>
+"""
+HOLD_JS = """window.__raw = [];
+(function () {
+  function keep(m) { if (m && m.shell === "link") window.__raw.push(m); }
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", function (ev) { keep(ev.data); });
+    window.__say = function (m) { window.chrome.webview.postMessage(m); };
+    return;
+  }
+  var wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.dn;   /* Linux and the Mac */
+  window.__dnFrame = function (text) { try { keep(JSON.parse(text)); } catch (x) { } };
+  window.__say = function (m) { if (wk) wk.postMessage(JSON.stringify(m)); };
+})();
+"""
+
+
+def address_pieces(text, address=L_ADDR, run=10):
+    """how many runs of RUN characters of an address a text holds, in either case (CRD-I7: none in a log). A count,
+    so that no report shows a piece of it"""
+    t = text.lower()
+    return sum(1 for i in range(len(address) - run + 1) if address[i:i + run] in t)
+
+
+def link_lines(log):
+    """the frame's log lines of the kind LINK, in order: (seconds since the day's start, the line's words)"""
+    out = []
+    for ln in log.splitlines():
+        m = re.match(r"\d{4}-\d\d-\d\dT(\d\d):(\d\d):(\d\d)\.(\d{3})Z LINK (.*)$", ln)
+        if m:
+            out.append((int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000.0, m.group(5)))
+    return out
+
+
+def sh37():
+    """142, an address link handed to a running frame: `dn-shell --link deepnile://credits/<40 hexadecimal characters>`
+    ends 0, having given the first frame `linka <the 40 characters>` over its socket; the first frame, hidden, shows
+    its window; its page gets exactly {"shell":"link","kind":"credits","to":"<the 40 characters>"}; the page's
+    link_taken makes the frame forget it (a later hello_state brings no second message); a second address link, its
+    scheme, its word and its address in capitals, with the desktop's activation token, comes to the page in lower
+    case; a friend's link after them gives its nine digits (one link is held, the newest of any kind, and the kinds
+    never read as each other); the frame's log has the credits line and its hand-over's twice, the code's once each,
+    the page's taking by kind, and no run of 10 characters of the address, no scheme and no word with its slash
+    (CRD-I7); no other log of the folder and nothing of the frames' output has a run"""
+    e = Engine().start()
+    s = None
+    try:
+        s = link_frame(e.data)
+        hid = link_away(s)
+        rc, took = link_start(e.data, ["--link", CLINK + L_ADDR])
+        shown = bool(wait_for(lambda: link_shown(s), 5))
+        raw, _ = link_seen(s, 1)
+        first = raw == [CREDITS_MSG]
+        time.sleep(0.5)                                # the page's link_taken reaches the frame
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+        time.sleep(1.0)
+        forgot = s.page.evaluate("window.__raw.length") == 1
+        rc2, _ = link_start(e.data, ["--link", "DeepNile://Credits/" + L_ADDR.upper()], env={"XDG_ACTIVATION_TOKEN": "dn-suite-token-6"})
+        raw2, _ = link_seen(s, 2)
+        second = raw2[1:] == [CREDITS_MSG]
+        rc3, _ = link_start(e.data, ["--link", LINK + L_CODE])
+        raw3, lk3 = link_seen(s, 3)
+        third = raw3[2:] == [CODE_MSG]
+        wait_for(lambda: s.log().count(LINK_PAGE_TOOK % K_CODE) >= 1, 3)
+        log = s.log()
+        lines = (log.count(LINK_CREDITS), log.count(LINK_CREDITS_HANDED), log.count(LINK_TOOK), log.count(LINK_HANDED), log.count(LINK_CREDITS_NOT_WHOLE))
+        took_by = (log.count(LINK_PAGE_TOOK % K_CREDITS), log.count(LINK_PAGE_TOOK % K_CODE), log.count("the page took the link"))
+        leak = address_pieces(log) + address_pieces(logs_beside(e.data)) + address_pieces(frames_out())
+        words = [w for w in ("deepnile:", "credits/", "friend/") if w in log.lower()] + link_pieces(log, L_CODE, False)
+        still = s.p.poll() is None
+        ok = hid and rc == 0 and took < 8 and shown and first and forgot and rc2 == 0 and second and rc3 == 0 and third and lines == (2, 2, 1, 1, 0) \
+            and took_by == (2, 1, 3) and not leak and not words and still
+        report("SH37", ok, f"the frame hidden {hid}; an address link's start ended {rc} in {took:.1f} s: the window shown {shown}, the page got the kind and the 40 characters and nothing else {first} "
+               f"({len(raw)} message); after its link_taken a hello_state brought no second {forgot}; a second address link, in capitals and with a token, ended {rc2} and its address came in lower "
+               f"case {second}; a friend's link after them ended {rc3} and gave its nine digits {third}; the log's lines (credits, its hand-over, a code's, its hand-over, credits not whole) {lines}; "
+               f"the page's taking (a credits link, a code's link, all) {took_by}; runs of 10 characters of the address in the logs and the frames' output: {leak}; of an address or the code in the "
+               f"frame's log: {words or 'nothing'}; the first frame goes on {still}; what bridge.js handed on (said, not counted): {handed_on(lk3)}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh38():
+    """142 and 137.5, an address link that starts the frame: no frame runs, so the link start goes on as a plain
+    start with the address held for its page. The frame is a copy in a folder of the suite's, as an install lays it,
+    and the page beside it is the suite's own (SPY_PAGE: a link start takes no --ui and no --page, LK-I7). The start
+    stays as the frame: its log says a credits link started it (never the friend link's line), its window is shown, and
+    the page, which was not there when the link came, gets the 40 characters at its hello_state; the frame forgot
+    them at the page's link_taken (a later hello_state brings no message) and its log says a credits link was taken;
+    no log, nothing of the frames' output has a run of 10 characters of the address"""
+    e = Engine().start()
+    s = None
+    try:
+        stage = tempdir("dn-link-")
+        exe = os.path.join(stage, "dn-shell")
+        shutil.copy2(SHELL, exe)
+        shutil.copytree(UI, os.path.join(stage, "ui"))
+        for name, text in (("index.html", SPY_PAGE), ("spy.js", SPY_JS), ("spy2.js", SPY2_JS)):
+            with open(os.path.join(stage, "ui", "main", name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        s = Shell(e.data)
+        s.p = link_popen(e.data, ["--link", CLINK + L_ADDR], exe=exe)
+        started = bool(wait_for(lambda: LINK_CREDITS_STARTED in s.log(), 20))
+        reached = False
+        try:
+            s.hook = Hook(e.data)
+            s.page = Page(s.hook, xs())
+            reached = seen_js(s.page, "window.DNE !== undefined", 15000)
+        except Exception:
+            reached = False
+        stayed = s.p.poll() is None
+        shown = got = forgot = False
+        n = 0
+        lk = []
+        if reached:
+            shown = bool(wait_for(lambda: link_shown(s), 20))
+            seen_js(s.page, "window.__raw && window.__raw.length >= 1", 10000)
+            raw, lk = s.page.evaluate("window.__raw"), s.page.evaluate("window.__lk")
+            n = len(raw)
+            got = raw == [CREDITS_MSG]
+            time.sleep(0.5)
+            s.page.evaluate("() => { chrome.webview.postMessage({shell: 'hello_state'}); return true; }")
+            time.sleep(1.0)
+            forgot = s.page.evaluate("window.__raw.length") == 1
+        log = s.log()
+        plain = log.count("START dn-shell") == 1 and "test switches on" in log and LINK_CREDITS_HANDED not in log and LINK_STARTED not in log and LINK_CREDITS not in log
+        taken_line = log.count(LINK_PAGE_TOOK % K_CREDITS) == 1 and log.count("the page took the link") == 1
+        leak = address_pieces(log) + address_pieces(logs_beside(e.data)) + address_pieces(frames_out())
+        ok = started and plain and stayed and reached and shown and got and forgot and taken_line and not leak
+        report("SH38", ok, f"no frame was running: the address link's start stayed as the frame {stayed}, one START and the credits link's line {started and plain}; "
+               f"its page reached through the test hook {reached}, its window shown {shown}; the page got the kind and the 40 characters at its hello_state and nothing else {got} "
+               f"({n} message); a later hello_state brought no message {forgot}; the log says a credits link was taken, once {taken_line}; runs of 10 characters of the address in the logs "
+               f"and the frames' output: {leak}; what bridge.js handed on (said, not counted): {handed_on(lk)}")
+    finally:
+        if s and s.p:
+            s.close()
+        e.close()
+
+
+def sh39():
+    """142 and 137.5 for the address link. Dropped, each start ending 0 with the one line and the reader's word, the
+    hidden window still hidden: an address of 140 bytes that begins as an address link (`long`, before it is read),
+    another word (`deepnile://credit/`), a port after the word, a user part before it (`kind`), a space in the
+    address (`form`). An address link that is not whole is the other thing: 39 characters, 41, a letter past f, a
+    query, a second path part (an amount) and no address at all: the window is shown and the page is told each time
+    {"shell":"link","kind":"credits","bad":true}, with no character of an address. Those six are all the page ever
+    gets; nothing is taken as an address, and no log has a run of 10 characters of the address"""
+    e = Engine().start()
+    s = None
+    try:
+        s = link_frame(e.data)
+        hid = link_away(s)
+        drops = [("140 bytes that begin as an address link", CLINK + L_ADDR + "0" * 81, "long"), ("another word", "deepnile://credit/" + L_ADDR, "kind"),
+                 ("a port after the word", "deepnile://credits:1/" + L_ADDR, "kind"), ("a user part before it", "deepnile://x@credits/" + L_ADDR, "kind"),
+                 ("a space in the address", CLINK + L_ADDR[:20] + " " + L_ADDR[20:], "form")]
+        size = len(drops[0][1])
+        ends = []
+        for _, address, word in drops:
+            before = frames_log_count(e.data, s, LINK_DROPPED % word)
+            rc, took = link_start(e.data, ["--link", address])
+            ends.append((rc, round(took, 1), frames_log_count(e.data, s, LINK_DROPPED % word) - before))
+        time.sleep(1.0)
+        hidden = link_away(s)
+        log = s.log()
+        quiet = LINK_CREDITS not in log and LINK_CREDITS_NOT_WHOLE not in log and LINK_CREDITS_HANDED not in log and LINK_HANDED not in log
+        bad = [f"{name}: ended {rc} in {t} s, its line {n}" for (name, _, _), (rc, t, n) in zip(drops, ends) if rc != 0 or t > 8 or n != 1]
+        halves = [("39 characters", CLINK + L_ADDR[:39]), ("41 characters", CLINK + L_ADDR + "0"), ("a letter past f", CLINK + L_ADDR[:39] + "g"),
+                  ("a query after it", CLINK + L_ADDR + "?n=5"), ("an amount after it", CLINK + L_ADDR + "/5000"), ("no address", CLINK)]
+        rcs = []
+        shown = False
+        for i, (_, address) in enumerate(halves):
+            rcs.append(link_start(e.data, ["--link", address])[0])
+            if i == 0:
+                shown = bool(wait_for(lambda: link_shown(s), 5))
+            link_seen(s, i + 1)
+        raw = s.page.evaluate("window.__raw")
+        not_whole = raw == [CREDITS_BAD_MSG] * len(halves)
+        wait_for(lambda: s.log().count(LINK_PAGE_TOOK % K_CBAD) >= len(halves), 3)
+        log = s.log()
+        leak = address_pieces(log) + address_pieces(logs_beside(e.data)) + address_pieces(frames_out())
+        words = [w for w in ("deepnile:", "credits/", "credit/") if w in log.lower()]
+        ok = hid and size == 140 and not bad and hidden and quiet and rcs == [0] * len(halves) and shown and not_whole \
+            and log.count(LINK_CREDITS_NOT_WHOLE) == len(halves) and LINK_CREDITS not in log and log.count(LINK_PAGE_TOOK % K_CBAD) == len(halves) and not leak and not words
+        report("SH39", ok, f"with a hidden frame, {len(drops)} addresses that are not an address link (the first of {size} bytes): " +
+               ("each ended 0 with its one line and the reader's word" if not bad else " | ".join(bad)) + f"; the window still hidden {hidden}, nothing taken or handed {quiet}; "
+               f"{len(halves)} address links that are not whole ended {rcs}: the window shown {shown}, and all the page ever got is {len(raw)} messages that a credits link was not whole, "
+               f"with no character of an address {not_whole}; the log's not-whole line {log.count(LINK_CREDITS_NOT_WHOLE)} times, the page's taking of them {log.count(LINK_PAGE_TOOK % K_CBAD)}; "
+               f"runs of 10 characters of the address in the logs and the frames' output: {leak}; of an address in the frame's log: {words or 'nothing'}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def frames_log_count(data, sh, line):
+    """how often the data folder's frame log holds LINE (a link start that drops its address writes there too: it
+    has the same data folder)"""
+    return sh.log().count(line)
+
+
+def sh40():
+    """137.5: a link that arrives while the installer's window holds the first frame is dropped and logged. The frame
+    is started as the setup's window on the suite's data folder, told the disk has no room (--setup-test-free-mb 0,
+    with --test only), so it stops at its room check and writes nothing in the home. Five lines find its socket, as
+    five link starts would write them (a code's, a keyed text's, linkbad, an address's, linkabad), and one real link
+    start of each family. Each is answered (the first window took the line); the setup's log has the refusal's line
+    for each, by its kind alone (a friend's link four times, a credits link three), no line of the kind LINK, and no
+    piece of the code, the invite's text or the address; the setup's window goes on.
+    UNSURE, never run: that the setup's frame reaches its window with an empty source folder and this size (the
+    installer's own suite starts it from its one file); if it does not, the case says so and fails at its first line.
+    Not driven here: the removal's window (`--remove-run`), which ends by removing its own program; it takes the same
+    one line of the frame's code (the window is not the program's own)"""
+    e = Engine().start()
+    s = None
+    try:
+        src = tempdir("dn-setup-")
+        s = Shell(e.data, extra=["--setup", src, "--setup-version", "0.1.0", "--setup-size", str(50 << 20), "--setup-test-free-mb", "0"]).start(connect=False)
+        up_sock = bool(wait_for(lambda: os.path.exists(os.path.join(e.data, "run", "shell.sock")), 20))
+        lines = ["link " + L_CODE, "linkk " + L_INVITE, "linkbad", "linka " + L_ADDR, "linkabad"]
+        answers = [one_line(e.data, ln) for ln in lines] if up_sock else []
+        ends = [link_start(e.data, ["--link", a], timeout=15) for a in (LINK + L_CODE2, CLINK + L_ADDR)] if up_sock else []
+        time.sleep(0.5)
+        log = s.log()
+        refused = (log.count(LINK_IN_SETUP % "a friend's link"), log.count(LINK_IN_SETUP % "a credits link"))
+        taken = [x for _, x in link_lines(log)]
+        leak = link_pieces(log, L_CODE) + link_pieces(log, L_CODE2, False) + ["an invite's run"] * bool(invite_pieces(log) + invite_pieces(frames_out())) + \
+            ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        ok = up_sock and answers == ["ok\n"] * 5 and [rc for rc, _ in ends] == [0, 0] and refused == (4, 3) and not taken and not leak and still
+        report("SH40", ok, f"the setup's window is the first frame, its socket there {up_sock}" + ("" if up_sock else " (THE SETUP'S FRAME DID NOT COME UP: nothing else was tried)") +
+               f"; five lines of a link were answered {answers}; two link starts ended {[rc for rc, _ in ends]}; the refusal's line (a friend's link, a credits link) {refused}; "
+               f"lines of the kind LINK: {len(taken)}; of the codes, the invite or the address in the log and the frames' output: {leak or 'nothing'}; the setup's window goes on {still}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def hold_frame(data, ms):
+    """a frame on the suite's own page that never answers link_taken (HOLD_PAGE), its hold of a link made MS by the
+    test switch DN_TEST_LINK_HOLD_MS (read with --test only); the page is reached through the frame's test hook"""
+    stage = tempdir("dn-hold-")
+    ui = os.path.join(stage, "ui")
+    os.makedirs(os.path.join(ui, "hold"))
+    for name, text in (("index.html", HOLD_PAGE), ("hold.js", HOLD_JS)):
+        with open(os.path.join(ui, "hold", name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    s = Shell(data, page="hold/index.html", ui=ui, env={"DN_TEST_LINK_HOLD_MS": str(ms)}).start(connect=False)
+    try:
+        s.hook = Hook(data)
+        s.page = Page(s.hook, xs())
+        if not seen_js(s.page, "Array.isArray(window.__raw)", 15000):
+            raise RuntimeError("the hold's page was not reached")
+        return s
+    except Exception:
+        s.close()
+        raise
+
+
+def sh41():
+    """137.4, the two minutes of a held link, with the test switch DN_TEST_LINK_HOLD_MS (1500 ms; with --test only:
+    the frame's log names it at its start), so that no test waits two minutes. The page is the suite's own and never
+    answers link_taken. For each kind (a code's link, a keyed one, an address link, a friend's link that is not whole,
+    an address link that is not whole): the page gets the link's message; the frame's log then has the line that a
+    link no page took was dropped, with the hold's length and the link's kind and nothing else of it, no sooner than
+    the hold after the link's own line (read from the log's own times) and within 2 s more; a hello_state after it
+    brings the page nothing. A link replaced inside its hold (an address link, then a code's at once) is dropped
+    once, as the newer kind. The log never says the page took a link, and has no piece of the code, the text or the
+    address. A check of times: it counts after ten passes. Not checked here: that the switch is ignored without
+    --test (a frame without --test uses the person's own places)"""
+    e = Engine().start()
+    s = None
+    try:
+        s = hold_frame(e.data, HOLD_MS)
+        said = s.log().count(LINK_HOLD_SAID % HOLD_MS) == 1
+        steps = [(K_CODE, LINK + L_CODE, CODE_MSG), (K_KEYED, LINK + L_INVITE, KEYED_MSG), (K_CREDITS, CLINK + L_ADDR, CREDITS_MSG),
+                 (K_BAD, LINK + L_CODE[:8], BAD_MSG), (K_CBAD, CLINK + L_ADDR[:39], CREDITS_BAD_MSG)]
+        rows = []
+        for i, (kind, address, msg) in enumerate(steps):
+            line = LINK_HOLD_DROPPED % (HOLD_MS, kind)
+            n0 = s.log().count(line)
+            rc, _ = link_start(e.data, ["--link", address])
+            wait_for(lambda: s.page.evaluate("window.__raw.length") >= i + 1, 5)
+            raw = s.page.evaluate("window.__raw")
+            got = len(raw) == i + 1 and raw[-1] == msg
+            dropped = bool(wait_for(lambda: s.log().count(line) == n0 + 1, HOLD_MS / 1000 + 4))
+            s.page.evaluate("() => { window.__say({shell: 'hello_state'}); return true; }")
+            time.sleep(0.6)
+            again = s.page.evaluate("window.__raw.length") == i + 1
+            rows.append((kind, rc, got, dropped, again))
+        # a link replaced inside its hold
+        n_c, n_k = s.log().count(LINK_HOLD_DROPPED % (HOLD_MS, K_CREDITS)), s.log().count(LINK_HOLD_DROPPED % (HOLD_MS, K_CODE))
+        link_start(e.data, ["--link", CLINK + L_ADDR])
+        link_start(e.data, ["--link", LINK + L_CODE2])
+        newer = bool(wait_for(lambda: s.log().count(LINK_HOLD_DROPPED % (HOLD_MS, K_CODE)) == n_k + 1, HOLD_MS / 1000 + 4))
+        time.sleep(HOLD_MS / 1000 + 0.5)
+        log = s.log()
+        once = log.count(LINK_HOLD_DROPPED % (HOLD_MS, K_CREDITS)) == n_c and log.count(LINK_HOLD_DROPPED % (HOLD_MS, K_CODE)) == n_k + 1
+        # the log's own times: each drop comes the hold after the line of the link it drops (the line just before it)
+        ll = link_lines(log)
+        gaps = [round(t - ll[i - 1][0], 3) for i, (t, x) in enumerate(ll) if i and "was dropped after" in x]
+        timed = len(gaps) == len(steps) + 1 and all(HOLD_MS / 1000 - 0.1 <= g <= HOLD_MS / 1000 + 2.0 for g in gaps)
+        never = "the page took the link" not in log and "dropped after two minutes" not in log
+        leak = link_pieces(log, L_CODE) + link_pieces(log, L_CODE2, False) + ["an invite's run"] * bool(invite_pieces(log) + invite_pieces(frames_out())) + \
+            ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out()))
+        still = s.p.poll() is None
+        bad = [f"{k}: start ended {rc}, the page got it {g}, dropped {d}, nothing at a later hello_state {a}" for k, rc, g, d, a in rows if rc != 0 or not (g and d and a)]
+        ok = said and not bad and newer and once and timed and never and not leak and still
+        report("SH41", ok, f"the log names the test's hold of {HOLD_MS} ms {said}; five kinds of link held by a page that never answers: " +
+               ("each given to the page, dropped by its kind and gone at a later hello_state" if not bad else " | ".join(bad)) +
+               f"; a link replaced inside its hold: dropped as the newer kind {newer}, once {once}; seconds from each link's line to its drop, by the log's own times: {gaps} "
+               f"(each the hold or up to 2 s more {timed}); the log never says a page took a link, nor two minutes {never}; of the code, the invite or the address in it and the frames' output: "
+               f"{leak or 'nothing'}; the frame goes on {still} (a check of times: it counts after ten passes)")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def sh42():
+    """Round P145, the log's line when the page takes a link: one line, with the link's kind and nothing else of it.
+    Five links are handed to a running frame whose page answers link_taken (the bridge's own answer): a code's link, a
+    keyed one, an address link, a friend's link that is not whole and an address link that is not whole. The frame's
+    log has "the page took the link (<kind>): the frame forgot it" once for each kind; a link_taken with nothing held
+    (sent twice more by the suite) writes no line; no link is dropped by the hold; every line of the kind LINK is one
+    of the frame's fixed lines; the log has no piece of the code, no run of the invite's text or of the address, no
+    word with its slash"""
+    e = Engine().start()
+    s = None
+    try:
+        s = link_frame(e.data)
+        hid = link_away(s)
+        gives = [(K_CODE, LINK + L_CODE, LINK_TOOK), (K_KEYED, LINK + L_INVITE, LINK_KEYED), (K_CREDITS, CLINK + L_ADDR, LINK_CREDITS),
+                 (K_BAD, LINK + L_CODE[:8], LINK_NOT_WHOLE), (K_CBAD, CLINK + L_ADDR[:39], LINK_CREDITS_NOT_WHOLE)]
+        rows = []
+        for i, (kind, address, _) in enumerate(gives):
+            rc, _ = link_start(e.data, ["--link", address])
+            link_seen(s, i + 1)
+            said = bool(wait_for(lambda: s.log().count(LINK_PAGE_TOOK % kind) == 1, 3))
+            rows.append((kind, rc, said))
+        s.page.evaluate("() => { chrome.webview.postMessage({shell: 'link_taken'}); chrome.webview.postMessage({shell: 'link_taken'}); return true; }")
+        time.sleep(1.0)
+        log = s.log()
+        counts = [log.count(LINK_PAGE_TOOK % k) for k, _, _ in gives]
+        total = log.count("the page took the link")
+        fixed = tuple(x for _, _, x in gives) + tuple(LINK_PAGE_TOOK % k for k, _, _ in gives)
+        spoke = [x for _, x in link_lines(log)]
+        other = sum(1 for x in spoke if x not in fixed)
+        dropped = "was dropped after" in log
+        leak = link_pieces(log, L_CODE) + ["an invite's run"] * bool(invite_pieces(log) + invite_pieces(frames_out())) + \
+            ["an address's run"] * bool(address_pieces(log) + address_pieces(frames_out())) + [w for w in ("credits/",) if w in log.lower()]
+        bad = [f"{k}: start ended {rc}, its line {sd}" for k, rc, sd in rows if rc != 0 or not sd]
+        ok = hid and not bad and counts == [1] * 5 and total == 5 and len(spoke) == 10 and other == 0 and not dropped and not leak
+        report("SH42", ok, "five links handed to a frame whose page answers: " + ("each start ended 0 and the log said the page took it, by its kind" if not bad else " | ".join(bad)) +
+               f"; the taking's line for each kind {counts}, {total} in all after two more link_taken with nothing held; {len(spoke)} lines of the kind LINK, {other} of them not the frame's "
+               f"fixed lines; a link dropped by the hold {dropped}; of the code, the invite or the address in the log and the frames' output: {leak or 'nothing'}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def shl25():
+    """142, the first frame's socket for an address link (single.inc): beside the lines of SHL23 and SHL24 it takes
+    `linka <the 40 characters> [token]` and `linkabad [token]`. The suite writes the lines itself, as a second start
+    does. The whole forms are answered `ok` and reach the page: the address alone, with a token, and in capitals
+    (it comes in lower case: the first frame reads it again with the one reader before it believes it), and
+    `linkabad` alone and with a token (the fact of an address link that is not whole). Every malformed line is
+    refused: no answer, one log line for it, no message to the page and no run of the address in the log: 39
+    characters, 41, a letter past f, no address (the word alone, and with a space), two spaces, a space after the
+    address and nothing, a token with a space, a control byte or past 256 bytes, the word in capitals, a whole
+    address link where the characters go (never an address), the 40 characters under the words `link` and `linkk`,
+    nine digits under `linka`, the 40 characters with no word, `linkabad` with no space before what follows, with a
+    space and nothing, and with a space in what follows"""
+    e = Engine().start()
+    s = None
+    try:
+        s = Shell(e.data).start()
+        up(s)
+        s.page.evaluate(LINK_SPY)
+        whole = [("the address alone", "linka " + L_ADDR, CREDITS_MSG), ("the address and a token", "linka " + L_ADDR + " dn-suite-token-7", CREDITS_MSG),
+                 ("the address in capitals", "linka " + L_ADDR.upper(), CREDITS_MSG), ("linkabad alone", "linkabad", CREDITS_BAD_MSG),
+                 ("linkabad and a token", "linkabad dn-suite-token-8", CREDITS_BAD_MSG)]
+        took = []
+        for i, (_, line, want) in enumerate(whole):
+            ans = one_line(e.data, line)
+            raw, _ = link_seen(s, i + 1, 3)
+            took.append(ans == "ok\n" and len(raw) == i + 1 and raw[-1] == want)
+        n_raw = len(s.page.evaluate("window.__raw"))
+        a = L_ADDR
+        wrong = [("39 characters", "linka " + a[:39]), ("41 characters", "linka " + a + "0"), ("a letter past f", "linka " + a[:39] + "g"),
+                 ("the word alone", "linka"), ("the word and a space", "linka "), ("two spaces", "linka  " + a), ("a space after the address and nothing", "linka " + a + " "),
+                 ("a token with a space", "linka " + a + " a b"), ("a token with a control byte", b"linka " + a.encode() + b" a\x01b"),
+                 ("a token past 256 bytes", "linka " + a + " " + "t" * 257), ("the word in capitals", "LINKA " + a),
+                 ("a whole address link where the characters go", "linka " + CLINK + a), ("the characters under the word link", "link " + a),
+                 ("the characters under the word linkk", "linkk " + a), ("nine digits under the word linka", "linka " + L_CODE3),
+                 ("the characters with no word", a), ("linkabad with no space before what follows", "linkabad" + a),
+                 ("linkabad and a space and nothing", "linkabad "), ("linkabad and words with a space", "linkabad a b")]
+        refused = []
+        for name, line in wrong:
+            before = s.log().count(LINE_UNKNOWN)
+            ans = one_line(e.data, line)
+            wait_for(lambda: s.log().count(LINE_UNKNOWN) > before, 3)
+            refused.append((name, ans, s.log().count(LINE_UNKNOWN) - before))
+        time.sleep(1.0)
+        raw_after = s.page.evaluate("window.__raw")
+        log = s.log()
+        bad = [f"{name}: answered {ans!r}, its line {n}" for name, ans, n in refused if ans != "" or n != 1]
+        leak = address_pieces(log) + address_pieces(frames_out())
+        still = s.p.poll() is None
+        ok = all(took) and n_raw == len(whole) and not bad and len(raw_after) == n_raw and log.count(LINK_CREDITS) == 3 and log.count(LINK_CREDITS_NOT_WHOLE) == 2 \
+            and LINK_TOOK not in log and LINK_KEYED not in log and LINK_NOT_WHOLE not in log and not leak and still
+        report("SHL25", ok, f"the five whole lines answered ok and given to the page {took}; {len(wrong)} malformed lines: " + ("each refused with no answer and one log line" if not bad else " | ".join(bad)) +
+               f"; the page's messages after them still {len(raw_after)} of {n_raw}; the log's lines (a credits link, one not whole) {(log.count(LINK_CREDITS), log.count(LINK_CREDITS_NOT_WHOLE))}; "
+               f"runs of 10 characters of the address in the log and the frames' output: {leak}; the frame goes on {still}")
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
          "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28,
-         "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32, "SH33": sh33, "SH34": sh34, "SH35": sh35, "SH36": sh36, "SHL23": shl23, "SHL24": shl24, "SHL1": shl1, "SHL2": shl2,
+         "SH29": sh29, "SH30": sh30, "SH31": sh31, "SH32": sh32, "SH33": sh33, "SH34": sh34, "SH35": sh35, "SH36": sh36,
+         "SH37": sh37, "SH38": sh38, "SH39": sh39, "SH40": sh40, "SH41": sh41, "SH42": sh42, "SHL23": shl23, "SHL24": shl24, "SHL25": shl25, "SHL1": shl1, "SHL2": shl2,
          "SHL3": shl3, "SHL4": shl4, "SHL5": shl5, "SHL6": shl6, "SHL7": shl7, "SHL8": shl8, "SHL9": shl9, "SHL10": shl10,
          "SHL11": shl11, "SHL12": shl12, "SHL13": shl13, "SHL14": shl14, "SHL15": shl15, "SHL16": shl16, "SHL17": shl17, "SHL18": shl18, "SHL19": shl19, "SHL20": shl20, "SHL21": shl21, "SHL22": shl22,
          "SB1": sb1, "SB2": sb2, "SB3": sb3, "SB4": sb4, "SB6": sb6}

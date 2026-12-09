@@ -650,6 +650,45 @@ def im9():
     report("IM9", ok, str(out))
 
 
+# ---------------------------------------------------------------- round P145 (E.14 (m)): the licence texts in the bundle
+
+LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
+LIC_MAC = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md"]
+LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
+
+
+def licences_bad(app, with_set):
+    """'' when the bundle's Contents/Resources/licenses is a Mac package's: exactly its texts and their list (none of
+    Windows' alone), each text the source folder's bytes, the list naming each once, and no text file of them in
+    Contents/MacOS (codesign would take it for code); else what is wrong"""
+    folder = os.path.join(app, "Contents", "Resources", "licenses")
+    want = sorted(LIC_MAC + (LIC_SET if with_set else []))
+    if not os.path.isdir(folder):
+        return "no Contents/Resources/licenses"
+    have = sorted(os.listdir(folder))
+    if have != sorted(want + ["LICENSES.txt"]):
+        return "it holds %s" % have
+    diff = [n for n in want if read(os.path.join(folder, n), "rb") != read(os.path.join(LIC_SRC, n), "rb")]
+    if diff:
+        return "not the source's bytes: %s" % diff
+    listed = sorted(ln.split(" | ")[0] for ln in (read(os.path.join(folder, "LICENSES.txt")) or "").splitlines() if ln.strip() and not ln.startswith("#"))
+    if listed != want:
+        return "its list names %s" % listed
+    stray = sorted(n for n in os.listdir(os.path.join(app, "Contents", "MacOS")) if n.lower().endswith((".txt", ".md")) or n == "licenses")
+    return "in Contents/MacOS: %s" % stray if stray else ""
+
+
+def im15():
+    """IM15 (round P145): each bundle build-app.sh made with no set carries Contents/Resources/licenses: DeepNile's own
+    licence and the texts of what the program itself is built on (six), with their list; none of the network's, none of
+    Windows' alone, and no text file beside the programs in Contents/MacOS"""
+    out = {}
+    for v in VERS:
+        out[v] = licences_bad(APP[v], False) or "six texts and their list"
+    ok = all(o == "six texts and their list" for o in out.values())
+    report("IM15", ok, str(out))
+
+
 # ---------------------------------------------------------------- 118 (round P115): a person who is not an administrator
 
 SYSAPP = "/Applications/DeepNile.app"   # put there by mac-prog.sh's word asuser, as the administrator puts it
@@ -1006,6 +1045,7 @@ def im10():
                         and not glob.glob(os.path.join(w, "app", "**", "FILES.txt"), recursive=True))
         if bad:
             out["bad"] = bad
+        out["licences"] = licences_bad(os.path.join(w, "app", "DeepNile.app"), True) or "eleven texts and their list"   # P145: with the set
         keep = engtest.EXE
         engtest.EXE = os.path.join(mac, "dn-engine")
         try:
@@ -1031,7 +1071,7 @@ def im10():
         out["first trust"] = read(os.path.join(e.data, "updates", "metadata", "root.json"), "rb") == read(os.path.join(MD, "root.json"), "rb")
         ok_line = bool(m) and m[-1].split("CHECK ", 1)[1].startswith("ok (%d files; %d hashed" % (n, n))
         ok = (out["refused"] and out["split"] and out["check"] == {"state": "ok", "why": None, "files": []} and out["mt-node up"]
-              and ok_line and out["profile signed"] and out["first trust"])
+              and ok_line and out["profile signed"] and out["first trust"] and out["licences"] == "eleven texts and their list")
         report("IM10", ok, str(out))
     except AssertionError as x:
         report("IM10", False, "%s; %s" % (out, x))
@@ -1073,7 +1113,7 @@ def im14():
     report("IM14", ok, "the bundles: %s; the template's schemes %s" % (out, tmpl))
 
 
-TESTS = {"IM1": im1, "IM2": im2, "IM3": im3, "IM4": im4, "IM5": im5, "IM6": im6, "IM7": im7, "IM8": im8, "IM9": im9, "IM10": im10, "IM13": im13, "IM14": im14, "SS1": ss1}
+TESTS = {"IM1": im1, "IM2": im2, "IM3": im3, "IM4": im4, "IM5": im5, "IM6": im6, "IM7": im7, "IM8": im8, "IM9": im9, "IM10": im10, "IM13": im13, "IM14": im14, "IM15": im15, "SS1": ss1}
 AS_USER = {"IM11": im11, "IM12": im12}   # only when named (118.2)
 
 if __name__ == "__main__":

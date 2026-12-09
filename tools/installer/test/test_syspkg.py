@@ -545,6 +545,19 @@ def build(kind, v, out=None, stage_dir=None, extra=None):
     return sh(args)
 
 
+LICENCES_LINUX = ("DeepNile.txt", "monocypher.md", "katex.txt", "OFL-OpenSans.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt")   # a stage with no set (P145)
+
+
+def licence_names(sf):
+    """the licence texts the stage carries, by its own list, in its order; the suite's stage is built with no set, so
+    they must be exactly the six of a Linux package without one, each a file of the folder, and nothing else in it"""
+    listed = [ln.split(" | ")[0].strip() for ln in sf["licenses/LICENSES.txt"][0].decode("utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+    have = sorted(rel[len("licenses/"):] for rel in sf if rel.startswith("licenses/"))
+    if tuple(listed) != LICENCES_LINUX or have != sorted(listed + ["LICENSES.txt"]):
+        raise RuntimeError("the stage's licenses folder is not a Linux package's without a set: its list names %s, the folder holds %s" % (listed, have))
+    return listed
+
+
 def want_files(kind, v):
     """99.1: every file the package installs, by its path without the first /: (its bytes, or None when text_check reads
     its words; its mode)"""
@@ -555,6 +568,14 @@ def want_files(kind, v):
     want["opt/deepnile/pkgcheck.sh"] = (read(os.path.join(LIN, "pkgcheck.sh")), 0o755)
     want["usr/share/applications/%s.desktop" % APPID] = (None, 0o644)
     want["usr/share/applications/%s.link.desktop" % APPID] = (None, 0o644)   # program-spec 137.4: the invite link's entry
+    # round P145 (E.14 (m)): the stage's licence texts are in /opt/deepnile/licenses with the rest of the stage (sf, above);
+    # Debian's one copyright file holds each of them whole, Fedora's licence folder each as a file of its own
+    lic = licence_names(sf)
+    if kind == "deb":
+        want["usr/share/doc/deepnile/copyright"] = (None, 0o644)
+    else:
+        for n in lic:
+            want["usr/share/licenses/deepnile/" + n] = (sf["licenses/" + n][0], 0o644)
     for n in SIZES:
         want["usr/share/icons/hicolor/%dx%d/apps/%s.png" % (n, n, APPID)] = (sf["icons/deepnile-%d.png" % n][0], 0o644)
     if kind == "deb":
@@ -608,6 +629,15 @@ def text_check(rel, data, asc):
     elif rel.endswith("deepnile.repo"):
         has("[deepnile]", "name=DeepNile", "baseurl=https://deepnile.net/rpm/$basearch", "enabled=1", "gpgcheck=1", "repo_gpgcheck=1",
             "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-deepnile")
+    elif rel == "usr/share/doc/deepnile/copyright":   # P145: who made it, then each licence text of the stage whole, named
+        has("DeepNile, packaged by its makers: https://deepnile.com")
+        sf = stage_files("0.1.0")
+        for n in licence_names(sf):
+            body = sf["licenses/" + n][0].decode("utf-8").replace("\r\n", "\n")
+            if body not in t:
+                bad.append("%s lacks the whole text of %s" % (rel, n))
+            if not any(x.endswith("(/opt/deepnile/licenses/%s)" % n) for x in lines):
+                bad.append("%s does not name %s" % (rel, n))
     elif rel.endswith("deepnile.actions"):
         has("pre_transaction:deepnile:in:raise_error=1:/opt/deepnile/pkgcheck.sh rpm ${pkg.version} ${pkg.repo_id} ${pkg.location} ${conf.cachedir}",
             "repos_loaded::::/opt/deepnile/pkgcheck.sh rpm-index ${conf.cachedir}")   # 131.3
@@ -1449,7 +1479,7 @@ def sy9():
     apt, bad, out = s["pm"], [], {}
     if deb_status("deepnile")[1] != "deinstall ok config-files":
         raise RuntimeError("SY9 follows SY8 (removed, not purged)")
-    gone = [p for p in ["/opt/deepnile", "/usr/share/applications/%s.desktop" % APPID, "/etc/apt/apt.conf.d/50deepnile"]
+    gone = [p for p in ["/opt/deepnile", "/usr/share/applications/%s.desktop" % APPID, "/etc/apt/apt.conf.d/50deepnile", "/usr/share/doc/deepnile"]
             + ["/usr/share/icons/hicolor/%dx%d/apps/%s.png" % (n, n, APPID) for n in SIZES] if os.path.lexists(p)]
     src = "/etc/apt/sources.list.d/deepnile.sources"
     kept = os.path.isfile(src)
@@ -1612,7 +1642,7 @@ def sy13():
         bad.append("a DeepNile update with no engine: %s %r" % (out["a DeepNile update"], o.strip()[-300:]))
     code, o = dnf.run("remove", "deepnile", OTHER)
     gone = [p for p in ["/opt/deepnile", "/usr/share/applications/%s.desktop" % APPID, "/etc/yum.repos.d/deepnile.repo",
-                        "/etc/pki/rpm-gpg/RPM-GPG-KEY-deepnile", "/etc/dnf/libdnf5-plugins/actions.d/deepnile.actions", KEEPOUT]
+                        "/etc/pki/rpm-gpg/RPM-GPG-KEY-deepnile", "/etc/dnf/libdnf5-plugins/actions.d/deepnile.actions", KEEPOUT, "/usr/share/licenses/deepnile"]
             + ["/usr/share/icons/hicolor/%dx%d/apps/%s.png" % (n, n, APPID) for n in SIZES] if os.path.lexists(p)]
     out["remove"] = (code, rpm_v("deepnile"), gone, os.path.exists("/var/lib/deepnile"))   # 128.5: the state goes too
     if out["remove"] != (0, None, [], False):

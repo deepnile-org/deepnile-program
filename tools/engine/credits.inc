@@ -162,7 +162,7 @@ struct CrFile : CrLedger {
 };
 
 static std::unique_ptr<CrLedger> g_cr;       // the source; empty on every install (138.1, CRD-I8)
-static const char* CR_OPS[] = {"credits.get", "credits.history", "credits.send", "credits.watch"};
+static const char* CR_OPS[] = {"credits.get", "credits.history", "credits.send", "credits.watch", "credits.link"};   // credits.link: section 142 (P145)
 static bool g_crn_on = false;                // 138.11: the node answered `dir pay status` as a node with a pay path
 static bool cr_on() { return (bool)g_cr || g_crn_on; }
 static void crn_look();
@@ -270,6 +270,7 @@ static J cr_get_obj() {
     r.set("proof_age_s", have && b.proven ? J(std::floor(b.proof_age_s + (fresh ? 0.0 : std::max(0.0, unix_now() - g_cr_as_of)))) : J());   // P-I30
     string id = cr_own_id();
     r.set("id", id.empty() ? J() : J(id));
+    { string l = dnlink::credits_make(id); r.set("link", l.empty() ? J() : J(l)); }   // 142.2: the address written as a link
     r.set("home", owner_exists());
     r.set("as_of", have ? J(std::floor(g_cr_as_of)) : J());
     r.set("stale", !fresh);
@@ -282,6 +283,7 @@ static J cr_get_obj() {
 struct CrnPay {
     bool home = false, registered = false;
     string address, hold = "none", path = "none";
+    string key;   // 144.1 (P145; 15.6, mt-node v9.8u): ok | none | moving | replaced; empty: a node before it, not known
     uint64_t credits = 0, confirming = 0, held = 0, debt = 0, withheld = 0, sendable = 0, epoch = 0, proven_at = 0, asked_at = 0;
 };
 struct CrnSend { string id, to, state; uint64_t amount = 0, time = 0; int code = 0; };
@@ -346,6 +348,7 @@ static int crn_status(const string& got, CrnPay& p) {
     if (x.hold != "none" && x.hold != "held" && x.hold != "move") x.hold = kv["held-from-sending"] == "1" ? "held" : "none";   // a hold of a later kind still stops a send
     x.path = kv["path"] == "forwarder" || kv["path"] == "direct" ? kv["path"] : string("none");
     x.address = cr_hex(kv["address"], 40) ? kv["address"] : string();
+    { const string& k = kv["key"]; x.key = (k == "ok" || k == "none" || k == "moving" || k == "replaced") ? k : string(); }   // a word of a later node reads as not known
     p = x;
     return 1;
 }
@@ -410,6 +413,19 @@ static string crn_send_word(const string& got) {
     if (has(": held")) return "held";
     if (has("8 are waiting")) return "waiting";
     return "node";   // `not signed`, the usage line
+}
+// the node's answer to `dir pay check ADDRESS` (15.6, mt-node v9.8u; program-spec 143.1), as one word: "" the address
+// checks; "id" it does not; "own" this owner's own; "old" the node does not know the line (its usage line, which
+// begins `err dir pay `: v9.8s and v9.8t) and the probe of 138.11 is used; "node" no answer, or another line
+static string crn_check_word(const string& got) {
+    if (got == "ok") return "";
+    if (got.rfind("err pay check:", 0) == 0) {
+        if (got.find("the address does not check") != string::npos) return "id";
+        if (got.find("your own address") != string::npos) return "own";
+        return "node";   // its own usage line (another count of words): never from this engine's line
+    }
+    if (got.rfind("err dir pay ", 0) == 0) return "old";
+    return "node";
 }
 // economy-protocol-spec 14.5's number of a refused transfer, as one word the page has words for
 static const char* crn_code_word(int code) {
@@ -513,6 +529,9 @@ static const char* crn_selftest_fail() {
         || crn_send_word("err pay send: your own address") != "own" || crn_send_word("err pay send: the amount is millionths, 1 or more") != "amount" || crn_send_word("err pay send: held") != "held"
         || crn_send_word("err pay send: a move is pending") != "move" || crn_send_word("err pay send: 8 are waiting") != "waiting" || crn_send_word("err pay send: not signed") != "node"
         || crn_send_word("") != "node" || crn_send_word("err pay: not on") != "node" || crn_send_word("ok short") != "node") return "a send's refusal";
+    if (crn_check_word("ok") != "" || crn_check_word("err pay check: the address does not check") != "id" || crn_check_word("err pay check: your own address") != "own"
+        || crn_check_word("err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT") != "old" || crn_check_word("err pay check: dir pay check ADDRESS") != "node"
+        || crn_check_word("") != "node" || crn_check_word("err pay: not on") != "node" || crn_check_word("ok asked") != "node" || crn_check_word("ok " + id1) != "node") return "the answer of dir pay check";
     static const char* W[] = {"other", "form", "form", "id", "key", "clock", "late", "replaced", "repeat", "to", "own", "over", "full", "move", "held", "other"};
     for (int i = 0; i < 16; i++) if (strcmp(crn_code_word(i), W[i])) return "a refusal's number";
     uint64_t v = 0;
@@ -527,7 +546,7 @@ static bool g_crn_stale_ev = false;           // the node's last word was `stale
 static std::vector<CrnSend> g_crn_sends;
 static unsigned long g_crn_pid = 0;
 static std::future<string> g_crn_ask, g_crn_hask;
-static bool g_crn_want = false, g_crn_stale_said = false, g_crn_watch_was = false, g_crn_rows_said = false;
+static bool g_crn_want = false, g_crn_stale_said = false, g_crn_watch_was = false, g_crn_rows_said = false, g_crn_probe_said = false;
 static uint64_t g_crn_next = 0, g_crn_ask_next = 0;
 static string g_crn_sig;                      // what the pages were last told of (the two answers, whole)
 // the history read so far, newest first (15.5: pages from the newest down, each proven by the one above)
@@ -569,11 +588,13 @@ static J crn_get_obj() {
     r.set("proven", proven);
     r.set("proof_age_s", proven ? J(std::max(0.0, std::floor(unix_now() - (double)p.proven_at))) : J());
     r.set("id", have && !p.address.empty() ? J(p.address) : J());
+    { string l = have ? dnlink::credits_make(p.address) : string(); r.set("link", l.empty() ? J() : J(l)); }   // 142.2
     r.set("home", owner_exists() && (!have || p.home));
     r.set("as_of", have && p.proven_at > 0 ? J((double)p.proven_at) : J());
     r.set("stale", !have || stale);
     r.set("registered", have && p.registered);
     r.set("hold", have ? p.hold : string("none"));
+    r.set("key", have && !p.key.empty() ? J(p.key) : J());   // 144.1
     r.set("can_send", have ? J(crn_can(p, g_crn_sends, stale)) : J());
     r.set("sending", have ? J(crn_th(crn_out(g_crn_sends))) : J());
     return r;
@@ -610,6 +631,7 @@ static void crn_look() {
                 if (g_crn_have && p.proven_at > g_crn.proven_at) g_crn_stale_ev = false;   // a proof after the refused answer
                 if (g_crn_h_loaded && p.epoch != g_crn_h_epoch) crn_h_drop();              // another root: its history is read again
                 g_crn = p; g_crn_have = true;
+                if (!p.key.empty()) devs_replaced_set(p.key == "replaced", "the PAY line");   // 144.3
                 std::vector<CrnSend> sv;
                 if (crn_sends(sends, sv)) g_crn_sends = std::move(sv);
             }
@@ -721,6 +743,12 @@ static bool crn_op(const std::shared_ptr<Client>& c, const J& id, const string& 
     }
     // credits.send: the home alone (CRD-I5); the node signs (CRD-I13)
     if (!owner_exists() || (g_crn_have && !g_crn.home)) { refuse("not_available", "not_home"); return true; }
+    if (g_crn_have && (g_crn.key == "replaced" || g_crn.key == "moving")) {   // 144.1 (CRD-I20): the ledger would refuse it (refusal 7) or does not know the new key yet: no draft, the node not asked
+        LOG.line("CREDITS", g_crn.key == "replaced" ? "a send was refused: this owner key was replaced by a recovery" : "a send was refused: the recovery is still on its way to the ledger");
+        cr_draft_end();
+        refuse("not_available", g_crn.key == "replaced" ? "replaced" : "moving");
+        return true;
+    }
     if (g_crn_have && g_crn.hold != "none") {   // CRD-I15 (the owner's decision of 9 Dec 2026): no draft while held
         LOG.line("CREDITS", "a send was refused: sending is paused for this owner");
         cr_draft_end();
@@ -779,18 +807,27 @@ static bool crn_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         refuse("no_credits", "over", &more);
         return true;
     }
-    // CRD-I14: the node checks the address before the person reads a draft. `dir pay` has no line that only checks, so the
-    // send line is given an amount of 0: the node judges the address first and can never sign 0. A NAMED SHORTCUT (138.11):
-    // it leans on the order of the node's refusals; the line that closes it is `dir pay check ADDRESS`.
+    // CRD-I14: the node checks the address before the person reads a draft, by its own line `dir pay check ADDRESS`
+    // (143.1; mt-node v9.8u). A node that does not know the line (v9.8s, v9.8t: its usage line) is asked 138.11's way:
+    // the send line with an amount of 0, since the node judges the address first and can never sign 0. THAT WAY IS A
+    // NAMED SHORTCUT (it leans on the order of the node's refusals), kept for those two nodes alone.
     string to = tj->s; const double amount = nj->n;
-    string probe = "dir pay send " + to + " 0";
-    string got = pair_talk(g, probe);
-    dnos::wipe(&probe[0], probe.size());
-    const string w = crn_send_word(got);
-    if (w != "amount") {
+    string check = "dir pay check " + to;
+    string got = pair_talk(g, check);
+    dnos::wipe(&check[0], check.size());
+    string w = crn_check_word(got);
+    if (w == "old") {
+        string probe = "dir pay send " + to + " 0";
+        got = pair_talk(g, probe);
+        dnos::wipe(&probe[0], probe.size());
+        w = crn_send_word(got);
+        w = w == "amount" ? string() : w.empty() ? string("node") : w;   // `ok ID` for an amount of 0 is no answer of a node this engine knows
+        if (!g_crn_probe_said) { g_crn_probe_said = true; LOG.line("CREDITS", "this node has no line that only checks an address: the older way is used (143.1)"); }
+    }
+    if (!w.empty()) {
         dnos::wipe(&to[0], to.size());
-        LOG.line("CREDITS", "a send was refused before its draft (" + (w.empty() ? string("node") : w) + ")");
-        node_refusal(w.empty() ? string("node") : w);   // `ok ID` for an amount of 0 is no answer of a node this engine knows
+        LOG.line("CREDITS", "a send was refused before its draft (" + w + ")");
+        node_refusal(w);
         return true;
     }
     unsigned char rnd[8];
@@ -810,6 +847,17 @@ static bool crn_op(const std::shared_ptr<Client>& c, const J& id, const string& 
 // the ops (138.4); true when op was one of them (answered)
 static bool cr_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
     if (!cr_on() || !cr_is_op(op)) return false;
+    if (op == "credits.link") {   // 142.2: a link held as text read by the one reader. It asks the node nothing, drafts nothing and needs no home (AL-I1); the address is in no log (CRD-I7)
+        if (!devs_paired()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return true; }
+        const J* lj = a.get("link");
+        string to;
+        const char* why = lj && lj->is_str() ? dnlink::credits_parse(lj->s, to) : "form";
+        if (why) { LOG.line("CREDITS", string("an address link was not read (") + why + ")"); J d = J::obj(); d.set("why", why); c->error(id, "bad_request", "err.bad_request", d); return true; }
+        LOG.line("CREDITS", "an address link was read");
+        J rr = J::obj(); rr.set("to", to);
+        c->reply(id, rr);
+        return true;
+    }
     if (!g_cr) return crn_op(c, id, op, a, g);   // 138.11: no test's file: the node is the source
     auto refuse = [&](const char* code, const char* why, const J* more = nullptr) {
         J d = more ? *more : J::obj();

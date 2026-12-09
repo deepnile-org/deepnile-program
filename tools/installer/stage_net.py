@@ -23,7 +23,7 @@ import binread  # noqa: E402  (tools/release/binread.py, standard library only)
 FORMS = {'linux-x86_64': 'linux', 'macos-arm64': 'macos'}
 DATA = ('exam-share.txt', 'beacon.json', 'decoy-seed.txt')   # 97.1: the three data files FILES.txt names
 META = ('root.json', 'timestamp.json', 'snapshot.json', 'targets.json')
-OWN = ('dn-shell', 'dn-engine', 'deepnile', 'release.txt', 'ui', 'icons', 'profile.json')   # the program's own names
+OWN = ('dn-shell', 'dn-engine', 'deepnile', 'release.txt', 'ui', 'icons', 'licenses', 'profile.json')   # the program's own names (licenses: stage_licenses.py's folder)
 PROGRAM_FORMS = (re.compile(r'^windows/DeepNile(?:-Test)?-.+\.msi$'), re.compile(r'^linux/DeepNile-.+-(?:x86_64|aarch64)\.run$'),
                  re.compile(r'^macos/DeepNile-.+-arm64\.dmg$'))   # 42.1, 91.1, 93.1: the program's own release files
 LIB = re.compile(r'^lib.*\.so(?:\.[0-9.]+)?$')

@@ -37,6 +37,10 @@ window.DN_WORDS = {
   "rn.checkp": ["Your current words keep working until then. Any of your computers can still stop it.", "تبقى كلماتك الحالية كما هي حتى ذلك الحين. وما زال أي من أجهزتك يستطيع إيقاف التغيير."],
   "rn.applied": ["Your new recovery words work now. The old ones no longer do.", "كلمات الاسترجاع الجديدة تعمل الآن. القديمة لم تعد تعمل."],
   "rn.stopped": ["The change was stopped. Your current words stay.", "أُوقف التغيير. كلماتك الحالية باقية."],
+  /* 143.10 (P145): why it ended, when the node says so */
+  "rn.stopped.stop": ["The change was stopped from another of your computers. Your current words stay.", "أُوقف التغيير من جهاز آخر من أجهزتك. كلماتك الحالية باقية."],
+  "rn.stopped.removed": ["The change ended because this computer was removed from your computers.", "انتهى التغيير لأن هذا الجهاز أُزيل من أجهزتك."],
+  "rn.stopped.recovery": ["The change ended because your recovery words were used on another computer. That computer's words are the ones that work now.", "انتهى التغيير لأن كلمات الاسترجاع استُخدمت على جهاز آخر. كلمات ذلك الجهاز هي التي تعمل الآن."],
   "se.skipnote": ["You skipped the words before, so new ones are made at once.", "تخطيت الكلمات من قبل، لذلك تُنشأ الجديدة فورًا."],
   "se.done": ["New words made. The old ones no longer work.", "أُنشئت كلمات جديدة، ولم تعد القديمة تعمل."],
   "wd.s": ["Write these 24 words on paper, in order. If this computer is lost, they are the only way back to your computers and your friends.", "اكتب هذه الكلمات الأربع والعشرين على ورقة بالترتيب. إذا فُقد هذا الجهاز، فهي الطريق الوحيد للعودة إلى أجهزتك وأصدقائك."],
@@ -70,6 +74,9 @@ window.DN_WORDS = {
   "p.print": ["Print", "اطبع"], "p.pdf": ["Save as PDF", "احفظ PDF"], "p.close": ["Close", "أغلق"],
   "p.title": ["Save the recovery sheet", "احفظ ورقة الاسترجاع"],
   "p.cloud": ["This folder is copied to OneDrive, so the words would leave this computer.", "هذا المجلد يُنسخ إلى OneDrive، فتخرج الكلمات من هذا الجهاز."],
+  "p.cloud.mac": ["This folder is copied to iCloud, so the words would leave this computer.", "هذا المجلد يُنسخ إلى iCloud، فتخرج الكلمات من هذا الجهاز."],   /* 143.8 (P145) */
+  "p.cloud.linux": ["This folder is copied to a cloud service, so the words would leave this computer.", "هذا المجلد يُنسخ إلى خدمة سحابية، فتخرج الكلمات من هذا الجهاز."],
+  "se.notray.mac": ["DeepNile has no icon in the menu bar right now (the bar may be full). Open DeepNile from the Dock or from your applications.", "لا أيقونة لـ DeepNile في شريط القوائم الآن (قد يكون الشريط ممتلئًا). افتح DeepNile من الـ Dock أو من تطبيقاتك."],
   "p.other": ["Choose another place", "اختر مكانًا آخر"], "p.anyway": ["Save here anyway", "احفظ هنا على أي حال"],
   "p.saved": ["Saved: {name}. Move it to a USB drive you keep unplugged, then delete it here.", "حُفظت: {name}. انقلها إلى ذاكرة USB تبقى مفصولة، ثم احذفها من هنا."],
   "p.show": ["Show in folder", "اعرضها في المجلد"], "p.fail": ["Couldn't print or save. Write them by hand.", "تعذّرت الطباعة أو الحفظ. اكتبها بيدك."],
@@ -267,6 +274,11 @@ window.DN_WORDS = {
   "hp.p.mono": ["Monocypher: the cryptography of your identity and its signatures", "Monocypher: تشفير هويتك وتواقيعها"],
   "hp.p.bip": ["BIP 39's English word list: your recovery words", "قائمة كلمات BIP 39 الإنجليزية: كلمات الاسترجاع"],
   "hp.p.fonts": ["Open Sans, Cairo and JetBrains Mono: the program's letters", "Open Sans وCairo وJetBrains Mono: حروف البرنامج"],
+  "hp.p.llama": ["llama.cpp and ggml: running a model's parts", "llama.cpp وggml: تشغيل أجزاء النموذج"],   /* 145.2 (P145, E.14 (m)) */
+  "hp.p.blst": ["blst: the network's signatures", "blst: تواقيع الشبكة"],
+  "hp.p.zstd": ["Zstandard: packing what travels between computers", "Zstandard: ضغط ما ينتقل بين الأجهزة"],
+  "hp.p.lz4": ["LZ4: fast packing of what travels between computers", "LZ4: ضغط سريع لما ينتقل بين الأجهزة"],
+  "hp.l.apache": ["Apache 2.0", "Apache 2.0"], "hp.l.bsd3": ["BSD 3-Clause", "BSD 3-Clause"], "hp.l.bsd2": ["BSD 2-Clause", "BSD 2-Clause"],
   "hp.p.katex": ["KaTeX: maths drawn in an answer", "KaTeX: رسم المعادلات في الإجابات"],   /* section 130: ui/vendor/katex (58) */
   "hp.p.wv": ["Microsoft's WebView2 SDK: the window's bridge to Windows' own web view", "WebView2 SDK من Microsoft: صلة النافذة بعارض الويب في ويندوز"],
   "hp.p.cuda": ["NVIDIA's CUDA runtime and cuBLAS, and CCCL: the graphics card's files", "‏CUDA runtime وcuBLAS من NVIDIA، وCCCL: ملفات كرت الشاشة"],   /* 97.5a CR4: only while the card's set is ok */
@@ -428,6 +440,13 @@ window.DN_WORDS = {
   "fr.f.clock": ["The two computers' clocks disagree. Set the time on both and try again.", "ساعتا الجهازين مختلفتان. اضبط الوقت على الاثنين وحاول مرة أخرى."],
   "fr.f.code": ["That code didn't work. Check it and try again.", "لم ينجح هذا الرمز. راجعه وحاول مرة أخرى."],
   "fr.f.full": ["You've reached the most friends DeepNile allows.", "بلغت الحد الأقصى لعدد الأصدقاء."],
+  /* 143.7 (P145): no computer showed that code; the last sentence leaves when the network closes the gap of 140.8 */
+  "fr.f.not_found": ["No computer answered for that code. Check the code, and that both computers are on. If it is right and still fails, the two internet connections can't reach each other directly, and DeepNile can't connect them yet.",
+                     "لم يردّ أي جهاز على هذا الرمز. راجع الرمز، وتأكد أن الجهازين يعملان. إن كان الرمز صحيحًا وما زال يفشل، فاتصالا الإنترنت لا يصل أحدهما إلى الآخر مباشرةً، ولا يستطيع DeepNile ربطهما بعد."],
+  /* 144.2 (P145): a refusal the other side said (mt-node v9.8u) */
+  "fr.f.full_other": ["Your friend has reached the most friends DeepNile allows. Your own list has room.", "بلغ صديقك الحد الأقصى لعدد الأصدقاء. قائمتك أنت فيها متسع."],
+  "fr.f.old_other": ["The other computer refused: one of the two accounts was replaced by its recovery words. Whoever recovered makes a new invite from the computer that approves new computers.",
+                     "رفض الجهاز الآخر: أحد الحسابين استُبدل بكلمات الاسترجاع. من استرجع حسابه يُنشئ دعوة جديدة من جهازه الذي يوافق على الأجهزة الجديدة."],
   "fr.f.busy": ["Another invite is still open. Cancel it first.", "ما زالت دعوة أخرى مفتوحة. ألغِها أولًا."],
   /* section 140 (P143): the keyed invite. One invite, the link first and the code as the other way; the card that takes one; every ending in words */
   "fr.k.send": ["Send this link to {name} and to no one else. Whoever opens it first becomes your friend, once.", "أرسل هذا الرابط إلى {name} وحده. أول من يفتحه يصبح صديقك، ولمرة واحدة."],
@@ -489,6 +508,19 @@ window.DN_WORDS = {
   "cr.s.held": ["Sending is paused: some of your credits are held while the network checks your computers' work. You can still receive credits.", "الإرسال متوقف مؤقتًا: جزء من رصيدك محجوز ريثما تراجع الشبكة عمل أجهزتك. ما زال بإمكانك استلام الرصيد."],
   "cr.s.move": ["Sending is paused while a change to this owner's account is waiting. It comes back when that change is done or stopped.", "الإرسال متوقف مؤقتًا ما دام هناك تغيير في حساب هذا المالك قيد الانتظار. يعود حين يتم ذلك التغيير أو يُلغى."],
   "cr.s.nothome": ["To send credits, use the computer that approves new computers.", "للإرسال من رصيدك، استخدم جهازك الذي يوافق على الأجهزة الجديدة."],
+  /* 144.1 (P145): the node's word for this owner key after a recovery (mt-node v9.8u) */
+  "cr.s.replaced": ["Sending is off on this computer: your recovery words were used on another computer, and your account is there now. Add this computer from that one to use it again.",
+                    "الإرسال متوقف على هذا الجهاز: استُخدمت كلمات الاسترجاع على جهاز آخر، وحسابك هناك الآن. أضف هذا الجهاز من ذلك الجهاز لتستخدمه من جديد."],
+  "cr.s.moving": ["Sending is paused while the network moves your account here after the recovery. It comes back by itself.", "الإرسال متوقف مؤقتًا ريثما تنقل الشبكة حسابك إلى هنا بعد الاسترجاع. يعود من تلقاء نفسه."],
+  /* section 142 (P145): the owner's address as a link */
+  "cr.id.copylink": ["Copy the link", "انسخ الرابط"],
+  "cr.id.linkh": ["Or send this link. It opens DeepNile with your address filled in.", "أو أرسل هذا الرابط. يفتح DeepNile وعنوانك مكتوب فيه."],
+  "cr.id.qralt": ["A QR picture of the address link above", "صورة QR لرابط العنوان المكتوب أعلاه"],
+  "cr.l.got": ["The address from the link is filled in. Type how many credits, then press Review.", "العنوان من الرابط مكتوب. اكتب مقدار الرصيد ثم اضغط «راجع»."],
+  "cr.l.bad": ["That address link isn't complete. Ask for the address and type it here.", "رابط العنوان هذا غير مكتمل. اطلب العنوان واكتبه هنا."],
+  "cr.l.draft": ["A send is waiting for your answer. Send it or cancel it first.", "هناك إرسال ينتظر ردّك. أرسله أو ألغِه أولًا."],
+  "cr.l.not": ["That isn't a DeepNile address link. Type or paste the address itself.", "هذا ليس رابط عنوان من DeepNile. اكتب العنوان نفسه أو الصقه."],
+  "cr.l.setup": ["Finish setting up DeepNile, then open the link again.", "أكمل إعداد DeepNile، ثم افتح الرابط مرة أخرى."],
   "cr.d.t": ["Check before you send", "راجع قبل الإرسال"],
   "cr.d.send": ["Send {n} credits to", "إرسال {n} من رصيدك إلى"], "cr.d.send1": ["Send {n} credit to", "إرسال {n} من رصيدك إلى"],
   "cr.d.left": ["You will have {n} credits left.", "سيبقى لك {n}."], "cr.d.left1": ["You will have {n} credit left.", "سيبقى لك {n}."],
@@ -555,6 +587,9 @@ window.DN_WORDS = {
   "dv.joined": ["To add, rename or remove a computer, use {name}. It approves new computers.", "لإضافة جهاز أو تغيير اسمه أو إزالته، استخدم {name}؛ فهو الذي يوافق على الأجهزة الجديدة."],
   "dv.joined0": ["To add, rename or remove a computer, use the one that approves new computers.", "لإضافة جهاز أو تغيير اسمه أو إزالته، استخدم جهازك الذي يوافق على الأجهزة الجديدة."],
   "dv.gone.t": ["This computer was removed from your computers.", "أُزيل هذا الجهاز من أجهزتك."],
+  /* 144.3 (P145): a recovery on another computer replaced this owner key */
+  "dv.repl.t": ["Your recovery words were used on another computer.", "استُخدمت كلمات الاسترجاع على جهاز آخر."],
+  "dv.repl.s": ["That computer approves your computers now. Add this one from there to bring it back to your list; its files stay.", "ذلك الجهاز هو الذي يوافق على أجهزتك الآن. أضف هذا الجهاز من هناك ليعود إلى قائمتك؛ ملفاته باقية."],
   "dv.gone.s": ["It keeps its files, but it no longer works with your other computers or answers for you.", "يحتفظ بملفاته، لكنه لم يعد يعمل مع أجهزتك الأخرى ولا يجيب عنك."],
   "dv.sr.named": ["Its name is now {name}.", "صار اسمه {name}."], "dv.sr.removed": ["{name} was removed.", "أُزيل {name}."],
   "se.comps": ["Add a computer, rename one or remove one.", "أضف جهازًا، أو غيّر اسم جهاز، أو أزل جهازًا."], "se.compgo": ["Open My computers", "افتح «أجهزتي»"],

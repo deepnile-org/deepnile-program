@@ -42,8 +42,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.100";
-static const char* ROUND = "P144";
+static const char* VERSION = "0.1.101";
+static const char* ROUND = "P145";
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -721,6 +721,8 @@ struct Client : std::enable_shared_from_this<Client> {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<string> q;
+    std::deque<char> qs;                      // beside q, a mark a line: 1, the line holds a secret and is wiped once written (143.9)
+    bool secret_line = false;                 // the request being handled held a secret: the reader wipes its line (143.9; the reader's thread alone)
     size_t events_queued = 0, lost = 0;
     bool closing = false, hello_ok = false;
     bool ending = false;                      // stop reading; what is queued is still written, then the end
@@ -736,15 +738,23 @@ struct Client : std::enable_shared_from_this<Client> {
         if (conn) conn->cancel();
         cv.notify_all();
     }
-    void put(const string& line, bool is_event) {
+    void put(const string& line, bool is_event, bool secret = false) {
         std::lock_guard<std::mutex> g(mu);
         if (closing) return;
         if (is_event) {
             if (events_queued >= EVENT_QUEUE) { lost++; return; }
             events_queued++;
         }
-        q.push_back(line + "\n");
+        q.push_back(line + "\n"); qs.push_back(secret ? 1 : 0);
         cv.notify_all();
+    }
+    // 143.9: an answer that holds an invite's text or a code: its line is wiped here and in the queue once written
+    void reply_secret(const J& re, const J& r) {
+        J m = J::obj(); m.set("v", MAJOR); m.set("re", re); m.set("ok", true); m.set("r", r);
+        string l = dn::dump(m);
+        put(l, false, true);
+        if (!l.empty()) dnos::wipe(&l[0], l.size());
+        m.wipe();
     }
     void reply(const J& re, const J& r) {
         J m = J::obj(); m.set("v", MAJOR); m.set("re", re); m.set("ok", true); m.set("r", r);
@@ -756,11 +766,13 @@ struct Client : std::enable_shared_from_this<Client> {
         m.set("err", e);
         put(dn::dump(m), false);
     }
-    void event(double sub, const char* ev, const J& d) {
+    void event(double sub, const char* ev, const J& d, bool secret = false) {
         uint64_t s;
         { std::lock_guard<std::mutex> g(mu); s = ++seq[sub]; }
         J m = J::obj(); m.set("v", MAJOR); m.set("ev", ev); m.set("sub", sub); m.set("seq", (double)s); m.set("d", d);
-        put(dn::dump(m), true);
+        string l = dn::dump(m);
+        put(l, true, secret);
+        if (secret) { if (!l.empty()) dnos::wipe(&l[0], l.size()); m.wipe(); }
     }
 };
 
@@ -1089,13 +1101,35 @@ static int hhmm(const string& x) {
     int h = atoi(x.c_str()), m = atoi(x.c_str() + 3);
     return h < 24 && m < 60 ? h * 60 + m : -1;
 }
+// program-spec 143.12 (P145; open item A.20, PL-I9): the card the engine plans for, one rule on every system. Of the
+// hardware cards the system lists: the one with the most memory of its own; when two have the same, the first in the
+// system's order; a card whose memory is not known (0) is chosen only when no card's is known, and then the first.
+// -1: no card. The planner (plan_room), the share's totals (share_mb_of), the card switch's check (card_present) and
+// Help's line (help_card) all read this card. NAMED: the member program's own choice of card is not bound to it yet.
+static int planned_card(const std::vector<dnos::Card>& cs) {
+    int best = -1;
+    for (size_t i = 0; i < cs.size(); i++) if (best < 0 || cs[i].own_bytes > cs[(size_t)best].own_bytes) best = (int)i;
+    return best;
+}
+static const char* planned_card_selftest_fail() {
+    auto card = [](uint64_t gb) { dnos::Card c; c.own_bytes = gb << 30; return c; };
+    typedef std::vector<dnos::Card> V;
+    if (planned_card(V{}) != -1) return "no card";
+    if (planned_card(V{card(8)}) != 0 || planned_card(V{card(0)}) != 0) return "one card, its memory known or not";
+    if (planned_card(V{card(1), card(8)}) != 1 || planned_card(V{card(8), card(1)}) != 0) return "the larger of two, wherever it stands";
+    if (planned_card(V{card(8), card(8)}) != 0 || planned_card(V{card(2), card(8), card(8)}) != 1) return "of two the same, the first in the system's order";
+    if (planned_card(V{card(0), card(4)}) != 1 || planned_card(V{card(4), card(0)}) != 0) return "a card whose memory is not known gives way to one whose is";
+    if (planned_card(V{card(0), card(0)}) != 0) return "no memory known: the first";
+    return nullptr;
+}
 static bool card_present() {
     if (g_test && !g_fake_sensors.empty()) {
         string text; J f;
         if (read_file(g_fake_sensors, text) && dn::parse(text, f) && f.is_obj() && f.get("card_free_mb")) return f.num("card_free_mb", -1) >= 0;
     }
     std::vector<dnos::Card> cs = dnos::cards();
-    return !cs.empty() && (cs[0].free_known || cs[0].own_bytes > 0);
+    const int pc = planned_card(cs);         // 143.12
+    return pc >= 0 && (cs[(size_t)pc].free_known || cs[(size_t)pc].own_bytes > 0);
 }
 static J unavailable(const Sensors& s) {
     J u = J::arr();
@@ -1140,7 +1174,8 @@ static double share_mb_of(const J& sh) {
     static bool have = false; static double card_total = -1, ram_total = 0; static bool unified = false;
     if (!have) {
         std::vector<dnos::Card> cs = dnos::cards();
-        if (!cs.empty() && cs[0].own_bytes > 0) { card_total = (double)(cs[0].own_bytes >> 20); unified = cs[0].unified; }
+        const int pc = planned_card(cs);     // 143.12
+        if (pc >= 0 && cs[(size_t)pc].own_bytes > 0) { card_total = (double)(cs[(size_t)pc].own_bytes >> 20); unified = cs[(size_t)pc].unified; }
         ram_total = (double)(dnos::memory().total >> 20);
         have = true;
     }
@@ -1467,6 +1502,8 @@ static bool g_node_open_given = false;                  // section 132.1: the {o
 static bool devs_file_keys(std::vector<string>& out);   // devices.inc: the owner's other computers' keys; false: not known yet
 static bool devs_any_key(const string& k);              // devices.inc: a key of the node's list, a removed computer's too
 static void rc_wanted();                                 // recnew.inc: the node's change of words asked again (section 135)
+static void devs_replaced_set(bool on, const char* by);   // devices.inc: the node says this owner key was replaced by a recovery (144.3, P145)
+static void rc_event(const J& e);                        // recnew.inc: the node's `recnew` event, with why a change was cancelled (143.10, P145)
 static double rc_made();                                 // recnew.inc: the time of the OWNREC the node holds now, 0 not known (P142: the stat's `rec`)
 static bool g_frs_want = false;                         // section 133 (P135): the node's list of friends asked again (friends.inc)
 static bool frs_file_keys(std::vector<string>& out);    // friends.inc: every mutual friend's device keys; false: not known yet
@@ -1855,7 +1892,7 @@ static const char* p142_selftest_fail() {
     if (string(frs_line_refusal("err not the home")) != "not_home" || string(frs_line_refusal("err no such friend")) != "gone"
         || string(frs_line_refusal("err NAME: 64 bytes at most, percent-encoded UTF-8, no control byte, - for none")) != "name" || string(frs_line_refusal("err the ending was not made")) != "node") return "a friend's name's or ending's refusal";
     if (frs_why("5 wrong tries") != "tries" || frs_why("expired") != "timeout" || frs_why("your own code") != "own" || frs_why("old owner") != "own" || frs_why("clocks apart") != "clock"
-        || frs_why("too many friends") != "full" || frs_why("wrong code") != "code" || frs_why("not found") != "code" || frs_why("no answer") != "no_answer" || frs_why("bad offer") != "no_answer"
+        || frs_why("too many friends") != "full" || frs_why("wrong code") != "code" || frs_why("not found") != "not_found" || frs_why("no answer") != "no_answer" || frs_why("bad offer") != "no_answer"
         || frs_why("no link pairing") != "no_answer" || frs_why("something new") != "other") return "a friend's run's failure word";
     if (rc_refusal("err recnew: one waits") != "change" || rc_refusal("err recnew: not the home") != "not_home" || rc_refusal("err recnew: not newer than the record held") != "clock"
         || rc_refusal("err recnew: this owner key was replaced") != "replaced" || rc_refusal("err recnew: the signature does not check") != "refused" || rc_refusal("err recnew: not taken") != "refused"
@@ -1924,6 +1961,9 @@ static void handle(const std::shared_ptr<Client>& c, const string& line) {
     string op = m.str("op");
     const J* av = m.get("a");
     J a = av && av->is_obj() ? *av : J::obj();
+    // 143.9 (LK-I12): a request that holds an invite's text or a code is wiped, parsed form and line, when its op has answered
+    struct SecretReq { J& m; J& a; Client& c; bool on; ~SecretReq() { if (on) { m.wipe(); a.wipe(); c.secret_line = true; } } };
+    SecretReq secret_req{m, a, *c, op == "friend.take" || op == "friend.link" || op == "friend.accept"};
     if (!id.is_num()) { c->error(id, "bad_request", "err.bad_request", J::obj()); return; }
     if (m.get("v") && m.num("v", -1) != MAJOR && op != "hello") { c->error(id, "needs_update", "err.f05"); return; }
 
@@ -2463,7 +2503,7 @@ static dnos::Listener g_listener;            // the channel's name, this user al
 
 static void client_writer(std::shared_ptr<Client> c) {
     while (true) {
-        string s;
+        string s; bool secret = false;
         {
             std::unique_lock<std::mutex> g(c->mu);
             c->cv.wait(g, [&] { return c->closing || !c->q.empty() || (c->lost && c->events_queued == 0); });
@@ -2475,11 +2515,13 @@ static void client_writer(std::shared_ptr<Client> c) {
                 s = dn::dump(m) + "\n";
             } else {
                 s = std::move(c->q.front()); c->q.pop_front();
+                if (!c->qs.empty()) { secret = c->qs.front() != 0; c->qs.pop_front(); }
                 if (s.find("\"ev\":") != string::npos && c->events_queued) c->events_queued--;
             }
             c->writing = true;
         }
         bool ok = c->conn->write(s.data(), s.size());
+        if (secret && !s.empty()) dnos::wipe(&s[0], s.size());   // 143.9
         { std::lock_guard<std::mutex> g(c->mu); c->writing = false; c->cv.notify_all(); }
         if (!ok) { c->close(); break; }
     }
@@ -2495,11 +2537,18 @@ static void client_reader(std::shared_ptr<Client> c) {
         acc.append(buf.data(), n);
         size_t s = 0, k;
         while ((k = acc.find('\n', s)) != string::npos) {
+            const size_t from = s;
             string line = acc.substr(s, k - s);
             s = k + 1;
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.size() > MAX_LINE) { c->error(J(), "too_large", "err.too_large"); goto out; }
             if (!line.empty()) handle(c, line);
+            if (c->secret_line) {                      // 143.9: the line held an invite's text or a code: its three copies here are wiped
+                c->secret_line = false;
+                if (!line.empty()) dnos::wipe(&line[0], line.size());
+                dnos::wipe(&acc[from], k - from);
+                dnos::wipe(buf.data(), buf.size());
+            }
             if (c->closing || c->ending) goto out;
         }
         acc.erase(0, s);
@@ -2605,6 +2654,41 @@ static int selftest() {
     {   // section 140 (P143): the keyed invite's words (mt-node v9.8r, directory-spec 3b.12), read by pure functions
         const char* iw = frs_inv_selftest_fail();
         check(!iw, iw ? (string("140: the keyed invite: ") + iw).c_str() : "140: an invite's failure words and the node's refusals of its lines each give the engine's own word; the answer of invite-new gives the text and its life, another form none; invite-status read, an older node's answer not");
+    }
+    {   // section 143 (P145): the round's pure pieces
+        const char* cw = planned_card_selftest_fail();
+        const char* w = cw;
+        if (!w && (frs_inv_gap(0) != -1 || frs_inv_gap(1) != 2 || frs_inv_gap(2) != 5 || frs_inv_gap(3) != 10 || frs_inv_gap(4) != 20 || frs_inv_gap(5) != -1 || FRS_INV_ASKS != 5)) w = "the times of the five asks of invite-status";
+        if (!w && (frs_said("full", "too many friends", "other") != "full_other" || frs_said("own", "old owner", "other") != "old_other" || frs_said("full", "too many friends", "") != "full"
+                   || frs_said("clock", "clocks apart", "other") != "clock" || frs_said("own", "old owner", "me") != "own")) w = "a refusal the other side said";
+        if (!w) {   // 144.1: the PAY line's key= (mt-node v9.8u), absent on an older node, a later word not known
+            const string base = "PAY home=1 registered=1 address=- credits=5 confirming=0 held=0 debt=0 withheld=0 sendable=5 held-from-sending=0 hold=none epoch=1 proven-at=9 asked-at=9 path=direct sends-waiting=0";
+            CrnPay p0, p1, p2, p3;
+            if (crn_status(base + "\nok\n", p0) != 1 || !p0.key.empty() || crn_status(base + " key=replaced\nok\n", p1) != 1 || p1.key != "replaced"
+                || crn_status(base + " key=moving later=7\nok\n", p2) != 1 || p2.key != "moving" || crn_status(base + " key=another\nok\n", p3) != 1 || !p3.key.empty()) w = "the PAY line's key word";
+        }
+        if (!w) {   // 144.3: an empty list is believed only while the node says the owner key was replaced
+            const std::vector<Dev> keep = g_devs; const bool k1 = g_devs_known, k2 = g_devs_removed, k3 = g_devs_replaced;
+            g_devs_known = false; g_devs_replaced = false;
+            const bool not_believed = !devs_take("ok 0\n") && !g_devs_known;
+            g_devs_replaced = true;
+            const bool believed = devs_take("ok 0\n") && g_devs_known && g_devs.empty();
+            g_devs = keep; g_devs_known = k1; g_devs_removed = k2; g_devs_replaced = k3;
+            if (!not_believed || !believed) w = "an empty list of computers, believed only after a recovery";
+        }
+        if (!w && (string(rc_why_word("stop")) != "stop" || string(rc_why_word("removed")) != "removed" || string(rc_why_word("recovery")) != "recovery" || string(rc_why_word("owner")) != "owner"
+                   || string(rc_why_word("stop-here")) != "" || string(rc_why_word("")) != "" || string(rc_why_word("later")) != "")) w = "why a change of recovery words was cancelled";
+        if (!w) {
+            J wj; string werr;
+            if (!dn::parse("{\"invite\":\"kabcdefgh\",\"list\":[\"428913705\",{\"name\":\"x\"}],\"n\":5}", wj, &werr)) w = "a tree of JSON read";
+            else {
+                const J* iv = wj.get("invite");
+                const bool read = iv && iv->s.size() == 9;
+                wj.wipe();   // (that the bytes are cleared is not read back here: a cleared string's old bytes are not the program's to read)
+                if (!wj.is_null() || !wj.o.empty() || !wj.a.empty() || !wj.s.empty() || !read) w = "a tree of JSON wiped";
+            }
+        }
+        check(!w, w ? (string("143: the small items: ") + w).c_str() : "143: the card planned for is the one with the most memory of its own, the first of equals, an unknown one last; the five asks of invite-status at 0, 2, 5, 10 and 20 s; why a change of recovery words was cancelled gives its word, this computer's own stop none; a tree of JSON is wiped and emptied; the answer of dir pay check is in 138.11's line");
     }
     {   // section 102.5 (link-security-spec 9e.1, TPM-I2): the 'T' form's lengths before any TPM, on every system
         const string w = mtid::tpm_form_selftest();

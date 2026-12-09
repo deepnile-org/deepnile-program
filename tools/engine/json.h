@@ -34,6 +34,16 @@ struct J {
     static J arr() { J j; j.t = Arr; return j; }
     static J obj() { J j; j.t = Obj; return j; }
 
+    // program-spec 143.9: every string of the tree cleared in place, then the tree emptied; for a value that held an
+    // invite's text or a code. (A string that grew while it was read left shorter copies in freed memory: not reached.)
+    void wipe() {
+        if (!s.empty()) { volatile char* p = &s[0]; for (size_t i = 0; i < s.size(); i++) p[i] = 0; }
+        s.clear();
+        for (auto& x : a) x.wipe();
+        for (auto& kv : o) kv.second.wipe();
+        a.clear(); o.clear(); t = Null; b = false; n = 0;
+    }
+
     bool is_null() const { return t == Null; }
     bool is_obj() const { return t == Obj; }
     bool is_arr() const { return t == Arr; }

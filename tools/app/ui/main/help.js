@@ -223,7 +223,8 @@
       row(esc(t("hp.parts")), esc(t("hp.partss")), btn("hp-parts", S.parts ? "hp.hide" : "hp.show"));
     if (S.parts) {
       /* section 130: what DeepNile carries on this system; WebView2's SDK is Windows' frame's alone (an unknown system: left out) */
-      var parts = [["hp.p.mono", "hp.l.mono"], ["hp.p.bip", "hp.l.mit"], ["hp.p.fonts", "hp.l.ofl"], ["hp.p.katex", "hp.l.mit"]];
+      var parts = [["hp.p.mono", "hp.l.mono"], ["hp.p.bip", "hp.l.mit"], ["hp.p.fonts", "hp.l.ofl"], ["hp.p.katex", "hp.l.mit"],
+                   ["hp.p.llama", "hp.l.mit"], ["hp.p.blst", "hp.l.apache"], ["hp.p.zstd", "hp.l.bsd3"], ["hp.p.lz4", "hp.l.bsd2"]];   /* 145.2 (E.14 (m)): the network's programs' parts; each text is in the program's licenses folder */
       if (DNE.os && DNE.os() === "windows") parts.push(["hp.p.wv", "hp.l.wv"]);
       h += '<ul class="hp-parts" id="hp-list">' + parts.map(function (p) {
         return "<li><span>" + esc(t(p[0])) + "</span><small>" + esc(t(p[1])) + "</small></li>";

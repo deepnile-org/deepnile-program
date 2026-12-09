@@ -115,6 +115,29 @@ def installed():
     return out
 
 
+# round P145 (E.14 (m)): the licence texts a Windows package carries, from tools\installer\licenses through
+# stage_licenses.py: these always, and the second list only with the network's set (-Set)
+LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
+LIC_WINDOWS = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md", "webview2-notice.txt", "webview2.txt"]
+LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
+
+
+def licences_bad(folder, with_set):
+    """'' when folder is a Windows package's licenses folder: exactly its texts and their list, each text the source
+    folder's bytes, the list naming each once; else what is wrong"""
+    want = sorted(LIC_WINDOWS + (LIC_SET if with_set else []))
+    if not os.path.isdir(folder):
+        return "no licenses folder"
+    have = sorted(os.listdir(folder))
+    if have != sorted(want + ["LICENSES.txt"]):
+        return f"it holds {have}"
+    diff = [n for n in want if sha(os.path.join(folder, n)) != sha(os.path.join(LIC_SRC, n))]
+    if diff:
+        return f"not the source's bytes: {diff}"
+    listed = sorted(ln.split(" | ")[0] for ln in open(os.path.join(folder, "LICENSES.txt"), encoding="utf-8").read().splitlines() if ln.strip() and not ln.startswith("#"))
+    return "" if listed == want else f"its list names {listed}"
+
+
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ARP = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\\" + KEY
 
@@ -201,8 +224,9 @@ def in1():
         IV = os.path.join(DIR, "ui", "vendor")
         have = sorted(os.path.relpath(os.path.join(d, x), IV) for d, _, fs in os.walk(IV) for x in fs) if os.path.isdir(IV) else []
         vendor = bool(want) and have == want and os.path.join("katex", "katex.min.js") in have and os.path.join("katex", "LICENSE") in have
-        ok = code == 0 and same and f["menu"] and f["desktop"] and f["sign-in"] and f["sign-in"].endswith('dn-shell.exe" --background') and f["list"] == NAME and f["registered"] == 1 and elevated and vendor
-        report("IN1", ok, f"msiexec {code}; run by a user who is no administrator {not admin}, held in the user's own context {ctx}; the files as staged {same}; the shortcuts {f['menu']} {f['desktop']}; the start at sign-in {f['sign-in']!r}; our list entry {f['list']!r}; registered {f['registered']}; the pages' vendor folder {len(have)} of {len(want)} files")
+        lic = licences_bad(os.path.join(DIR, "licenses"), False)   # P145: the licence texts installed, a package with no set
+        ok = code == 0 and same and f["menu"] and f["desktop"] and f["sign-in"] and f["sign-in"].endswith('dn-shell.exe" --background') and f["list"] == NAME and f["registered"] == 1 and elevated and vendor and not lic
+        report("IN1", ok, f"msiexec {code}; run by a user who is no administrator {not admin}, held in the user's own context {ctx}; the files as staged {same}; the shortcuts {f['menu']} {f['desktop']}; the start at sign-in {f['sign-in']!r}; our list entry {f['list']!r}; registered {f['registered']}; the pages' vendor folder {len(have)} of {len(want)} files; the licences folder: {lic or 'its eight texts and their list, byte for byte'}")
     finally:
         remove_all()
 
@@ -676,8 +700,9 @@ def in17():
             listed = set(n.lower() for n in names + ["profile.json", "mt-node.exe"]) <= got
         steps = all(f"step {i}:" in said for i in (1, 2, 3, 4))
         left = os.path.exists(os.path.join(OUT, f"profile-{KEY}.json"))
-        ok = code == 0 and same and pj and nd and nolist and listed and steps and not left
-        report("IN17", ok, f"exit {code}; the four steps said {steps}; the set's {len(names)} files byte for byte {same}; the commit's profile.json {pj}; mt-node.exe the one run {nd}; FILES.txt not carried {nolist}; the File table lists them {listed}; the profile's copy left {left}")
+        lic = licences_bad(os.path.join(STAGE, "licenses"), True)   # P145: with the set, the texts of what its programs are built on too
+        ok = code == 0 and same and pj and nd and nolist and listed and steps and not left and not lic
+        report("IN17", ok, f"exit {code}; the four steps said {steps}; the set's {len(names)} files byte for byte {same}; the commit's profile.json {pj}; mt-node.exe the one run {nd}; FILES.txt not carried {nolist}; the File table lists them {listed}; the profile's copy left {left}; the stage's licences folder with the set: {lic or 'thirteen texts and their list'}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

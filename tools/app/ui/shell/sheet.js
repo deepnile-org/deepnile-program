@@ -49,7 +49,7 @@
         DNE.sheet(what, { title: t("p.title") }).then(function (m) {
           b.removeAttribute("aria-busy"); note.hidden = true; show("acts");
           if (m.cancelled) return;
-          if (m.cloud) { note.textContent = t("p.cloud"); note.hidden = false; show("cloud"); return; }
+          if (m.cloud) { var os = window.DNE && DNE.os ? DNE.os() : ""; note.textContent = t(os === "macos" ? "p.cloud.mac" : os === "linux" ? "p.cloud.linux" : "p.cloud"); note.hidden = false; show("cloud"); return; }   /* 143.8: the service named by the system */
           if (!m.ok) { note.textContent = t("p.fail"); note.hidden = false; return; }
           if (m["do"] === "pdf") { note.innerHTML = esc(t("p.saved")).replace("{name}", "<bdi>" + esc(m.name || "") + "</bdi>"); note.hidden = false; show("saved"); }
         });

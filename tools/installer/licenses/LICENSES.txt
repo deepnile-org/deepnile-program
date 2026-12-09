@@ -1,0 +1,41 @@
+# The licences of what DeepNile carries (docs/program-spec.md, the section of round P145; open item E.14 (m)).
+#
+# One folder for every package: the Windows MSI, Linux's setup file, the .deb and the .rpm, and the Mac's bundle take
+# their licence texts from here through tools/installer/stage_licenses.py, which checks this list first (every file
+# named here is in the folder with its size and SHA-256, and the folder holds nothing else) and then copies the files of
+# the package's system into the program's "licenses" folder, with a list of its own for that system.
+#
+# A line: FILE | SIZE | sha256:HEX | SYSTEMS | WHEN | COMPONENT | LICENCE | FROM
+#   SYSTEMS  all, or some of windows, linux, macos with commas: the systems whose package carries the component
+#   WHEN     always: in every package;  set: only in a package that carries the network's programs (mt-node, mt-block
+#            and its libraries), which a lab build made without them does not
+#   FROM     where the text was copied from, byte for byte. Nothing was downloaded for this folder.
+# A new component is added here in the same change that brings its code in; a text is never typed by hand.
+#
+# Named, with no file here:
+#   - BIP 39's English word list (the recovery words; MIT by BIP 39's own header): its notice is in no tree we hold.
+#     Owed: the text from the bitcoin/bips repository.
+#   - Microsoft's Visual C++ runtime (the four DLLs a Windows set imports) is given out under Visual Studio's own terms
+#     for its redistributable files, which ask for no text in the package.
+#   - LLVM's OpenMP runtime (libomp.dll, only in a Windows set whose ggml libraries are clang's) travels with its own
+#     licence file inside the set, as a set file: tools/release/build-block.ps1 puts both there.
+#   - NVIDIA's files of the card's set travel with their own licence texts as targets of that set (program-spec 97.1).
+#   - Inside ggml, the YaRN rope code (MIT, Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng) is named by one line
+#     in ggml's own source; that line is all there is of it.
+#   - GTK, WebKitGTK, WebKit, libcurl, OpenSSL, libsecret and zlib are the system's own libraries on Linux and the Mac:
+#     DeepNile uses them and carries none of them.
+#   - KaTeX's fonts come inside KaTeX's package under KaTeX's licence file; no separate text for them is in that package.
+#
+DeepNile.txt | 11358 | sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 | all | always | DeepNile (Copyright MT THEMES LTD) | Apache License 2.0 | tools/publish/common/LICENSE
+monocypher.md | 9085 | sha256:5f8360e4c06ddcc584bdb4b210c6af824c4bb301e6a9a521869b6d90795ca4b3 | all | always | Monocypher 4.0.3 | BSD 2-Clause, or CC0 1.0 | tools/crypto/monocypher/LICENCE.md
+katex.txt | 1107 | sha256:766ccc1f306c885aa45542a9846bbd0a505b27a0374f146778171c2254ce18e3 | all | always | KaTeX 0.19.1 | MIT | tools/app/ui/vendor/katex/LICENSE
+OFL-OpenSans.txt | 4389 | sha256:fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602 | all | always | Open Sans (font) | SIL Open Font License 1.1 | tools/app/ui/kit/fonts/OFL-OpenSans.txt
+OFL-Cairo.txt | 4473 | sha256:a4554e1799d42e1405924b61eb0e0722ae1623b1f1f07f995348f96c496362a9 | all | always | Cairo (font) | SIL Open Font License 1.1 | tools/app/ui/kit/fonts/OFL-Cairo.txt
+OFL-JetBrainsMono.txt | 4399 | sha256:b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d | all | always | JetBrains Mono (font) | SIL Open Font License 1.1 | tools/app/ui/kit/fonts/OFL-JetBrainsMono.txt
+webview2.txt | 1487 | sha256:0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55 | windows | always | Microsoft WebView2 SDK 1.0.3719.77 (its loader, linked into the window's program) | Microsoft's BSD-style licence for the SDK | the NuGet package Microsoft.Web.WebView2 1.0.3719.77, its LICENSE.txt
+webview2-notice.txt | 3894 | sha256:106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90 | windows | always | Microsoft WebView2 SDK 1.0.3719.77: the notices of what it builds on | the notices' own (see the file) | the NuGet package Microsoft.Web.WebView2 1.0.3719.77, its NOTICE.txt
+llama.cpp.txt | 1078 | sha256:94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d | all | set | llama.cpp and ggml, commit 8bed7cf (The ggml authors) | MIT | llama.cpp's LICENSE at commit 8bed7cf (ggml is part of that tree and has no file of its own)
+llamafile-sgemm.txt | 1118 | sha256:7a5e15a60e6fbbf30c2e376d904dcda5e02fffe6473ecb465819393f3a547a0f | all | set | llamafile's sgemm, inside ggml (Mozilla Foundation) | MIT | the notice at the head of ggml/src/ggml-cpu/llamafile/sgemm.cpp at llama.cpp's commit 8bed7cf, its first 21 lines as they are
+blst.txt | 11357 | sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 | all | set | blst 0.3.17 (Supranational LLC) | Apache License 2.0 | tools/mt-block/blst/LICENSE
+zstd.txt | 1549 | sha256:7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8 | all | set | Zstandard 1.5.6 (Meta Platforms, Inc. and affiliates) | BSD 3-Clause (taken under it; GPLv2 is its other offer) | tools/mt-link/zstd/LICENSE
+lz4.txt | 1616 | sha256:4af8f46e6ad8dd7302e81bae55f9f5483c862c972d3544c1811984d9dc5747b0 | all | set | LZ4 1.10.0 (Yann Collet) | BSD 2-Clause | the notice at the head of tools/mt-link/lz4.h, its first comment as it is (LZ4's own LICENSE file is not in the tree)

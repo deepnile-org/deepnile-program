@@ -156,7 +156,7 @@ if ($Set -or $Node -or $CheckWith -or $Repo) {
     # step 4's list, read now: every line of FILES.txt not starting with #: a name, its size, its SHA-256, a note
     $FL = Join-Path $SD "FILES.txt"
     if (-not (Test-Path -LiteralPath $FL -PathType Leaf)) { Stop-Build "step 4" "the set has no FILES.txt" }
-    $taken = @{}; foreach ($n in "dn-engine.exe", "dn-shell.exe", "release.txt", "ui", "profile.json", "mt-node.exe") { $taken[$n] = 1 }
+    $taken = @{}; foreach ($n in "dn-engine.exe", "dn-shell.exe", "release.txt", "ui", "licenses", "profile.json", "mt-node.exe") { $taken[$n] = 1 }
     $seen = @{}
     $files = @()
     foreach ($l in [IO.File]::ReadAllLines($FL)) {
@@ -201,6 +201,15 @@ foreach ($f in "bridge.js", "frame.js", "frame.css", "sheet.js", "sheet.css") { 
 foreach ($f in "kit.css", "kit.js", "tokens.css", "brand.js") { Copy-Item "$R\tools\app\ui\kit\$f" "$S\ui\kit\$f" }
 Copy-Item -Recurse "$R\tools\app\ui\kit\fonts" "$S\ui\kit\fonts"
 Copy-Item -Recurse "$R\tools\app\ui\vendor" "$S\ui\vendor"   # E.16 (h), P62: KaTeX (its licence and source note with it), the maths' (program-spec 58)
+# the licence texts of what this package carries (round P145, E.14 (m)): the stage's licenses folder, from
+# tools\installer\licenses through stage_licenses.py, which checks each text against its list first; with -Set the texts of
+# what the network's programs are built on go in too. The one step of this build that needs Python (its standard library)
+$ErrorActionPreference = 'Continue'
+$lout = & python "$R\tools\installer\stage_licenses.py" --system windows $(if ($net) { "--with-set" }) --out "$S\licenses" 2>&1 | ForEach-Object { "$_" }
+$lcode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($lcode -ne 0) { $lout | Select-Object -Last 4 | ForEach-Object { "  $_" }; Stop-Build "the licences" "the licence texts were not staged (stage_licenses.py exited $lcode)" "145.3" }
+"$($lout | Select-Object -Last 1)"
 if ($net) {   # program-spec 89.2 step 4: into the stage's root (the engine's {bin}); nothing there is overwritten (MS-I5)
     foreach ($f in $net.files) {
         $src = Join-Path $SD $f[0]; $dst = Join-Path $S $f[0]

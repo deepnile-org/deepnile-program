@@ -25,6 +25,9 @@
      stand-in gives none, and then it is the confirmed figure */
   function can(b) { return b && isFig(b.can_send) ? b.can_send : b ? b.confirmed : null; }
   function held(b) { return !!b && (b.hold === "held" || b.hold === "move"); }
+  /* 144.1: the node's word for this owner key (mt-node v9.8u): replaced by a recovery, or the recovery still on its way */
+  function keyOff(b) { return !!b && (b.key === "replaced" || b.key === "moving"); }
+  function fours(a) { return (String(a).match(/.{1,4}/g) || []).join(" "); }
 
   /* ---- a figure as text (138.2) */
   /* every thousandth it has: an amount a person signs, a sent or received row */
@@ -84,7 +87,8 @@
      the field it stands under ({at: "to" | "amt" | "both", key, o}); draft: the engine's draft while it shows */
   var S = { on: false, bal: null, err: null, sub: null, asking: false, getting: false,
             hist: { items: [], more: false, next: null, busy: false, fail: false, loaded: false, pend: null },   /* pend: "top" | "more": the engine is still reading that page (138.11) */
-            view: "fields", typed: { to: "", amt: "" }, fail: null, draft: null, deadline: 0, left: 0, timer: 0, busy: false, sent: false, going: false, copied: false };
+            view: "fields", typed: { to: "", amt: "" }, fail: null, draft: null, deadline: 0, left: 0, timer: 0, busy: false, sent: false, going: false, copied: false,
+            link: null, note: null };   /* 142.3: an address link that waits for the engine ({to | null, at}); the words a link left under the field */
   var host = null, balEl = null, sendEl = null, histEl = null, live = null;
 
   function say(w) { if (live) { live.textContent = ""; setTimeout(function () { live.textContent = w; }, 30); } }
@@ -98,6 +102,7 @@
       if (m.ok) { S.bal = m.r; S.err = null; }
       if (window.DNMain && DNMain.credits) DNMain.credits(on);
       if (on && shownNow()) { draw(); load(); }
+      linkUse();
     });
   }
   function getNow() {
@@ -107,6 +112,7 @@
       S.getting = false;
       if (m.ok) { S.bal = m.r; S.err = null; } else { S.err = (m.err && m.err.code) || "not_ready"; if (S.err === "not_ready") S.bal = null; }
       draw();
+      linkUse();
     });
   }
   /* the history from its top: as many rows as are shown now (20 at least, 50 at most in one ask) */
@@ -150,8 +156,42 @@
   function leave() {
     if (S.sub !== null) { DNE.unwatch(S.sub); S.sub = null; }
     tickOff();
-    S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.busy = false; S.sent = false; S.going = false; S.copied = false;
+    S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.busy = false; S.sent = false; S.going = false; S.copied = false; S.note = null;
     if (sendEl) sendEl.innerHTML = "";
+  }
+
+  /* ---- section 142.3: an owner's address link. It fills "Their address" and nothing more (AL-I1): no op is sent
+     because a link came; the amount, Review and Send stay the person's. Held while the engine is not up or has not
+     answered credits.get, ten minutes at most, then dropped without a word */
+  var LINK_HOLD_MS = 600000;
+  function linkUse() {
+    var L = S.link; if (!L) return;
+    if (Date.now() - L.at > LINK_HOLD_MS) { S.link = null; return; }
+    if (!S.on || !S.bal) return;
+    S.link = null;
+    if (!shownNow() && window.DNMain) DNMain.go("credits");   /* (the place's show() empties the fields; no draft lives outside the place) */
+    var b = S.bal;
+    if (!L.to) { S.note = "cr.l.bad"; draw({ f: "to" }); say(t(S.note)); return; }
+    if (S.view === "draft" && S.draft) { S.note = "cr.l.draft"; draw(); say(t(S.note)); return; }   /* the draft stays as it is */
+    if (!b.home || held(b) || keyOff(b)) { draw(); return; }   /* no form: the card's own line says why */
+    S.typed.to = fours(L.to); S.fail = null; S.sent = false; S.note = "cr.l.got";
+    draw({ f: "amt" }); say(t(S.note));
+  }
+  function linkPasted(text) {   /* a paste that holds "://": the engine's one reader says its forty characters or refuses it */
+    var tx = String(text || "").trim();
+    if (!tx || tx.length > 200) { S.note = "cr.l.not"; draw({ f: "to" }); say(t(S.note)); return; }
+    DNE.call("credits.link", { link: tx }).then(function (m) {
+      if (m.ok && m.r && typeof m.r.to === "string" && /^[0-9a-f]{40}$/.test(m.r.to)) { S.typed.to = fours(m.r.to); S.fail = null; S.sent = false; S.note = "cr.l.got"; draw({ f: "amt" }); }
+      else { S.note = "cr.l.not"; draw({ f: "to" }); }
+      say(t(S.note));
+    });
+  }
+  function noteP() { return S.note ? '<p class="' + (S.note === "cr.l.got" ? "pr-hint" : "m-bad") + '" role="status" id="cr-linknote">' + esc(t(S.note)) + "</p>" : ""; }
+  /* the address link as a QR picture (built, and off behind qr.js's one constant: 137.10) */
+  function qrHTML(link) {
+    if (!window.DNQR || !DNQR.ON) return "";
+    var pic = DNQR.svg(link, t("cr.id.qralt"));
+    return pic ? '<figure class="fr-qrbox" id="cr-qr">' + pic + '<figcaption class="pr-hint">' + esc(t("fr.inv.qrh")) + "</figcaption></figure>" : "";
   }
 
   /* ---- the draft's life, counted by the page from the answer's life_s; at its end the fields come back (138.5) */
@@ -188,18 +228,19 @@
     if (why === "ledger") return { at: "both", key: "cr.f.net" };
     if (why === "not_home") return { at: "both", key: "cr.s.nothome" };
     if (why === "held" || why === "move") return { at: "both", key: "cr.s." + why };   /* 138.11: a held balance cannot send */
+    if (why === "replaced" || why === "moving") return { at: "both", key: "cr.s." + why };   /* 144.1 */
     if (why === "waiting") return { at: "both", key: "cr.f.eight" };
     if (why === "draft") return { at: "both", key: "cr.d.dead" };
     return { at: "both", key: "dv.fail" };
   }
   function canReview() {
     var b = S.bal;
-    return !S.busy && !!b && !b.stale && !held(b) && isFig(can(b)) && can(b) > 0 && !!S.typed.to.trim() && !!S.typed.amt.trim();
+    return !S.busy && !!b && !b.stale && !held(b) && !keyOff(b) && isFig(can(b)) && can(b) > 0 && !!S.typed.to.trim() && !!S.typed.amt.trim();
   }
   function review() {
     if (!canReview()) return;
     var to = idOf(S.typed.to), m = amount(S.typed.amt);
-    S.sent = false;
+    S.sent = false; S.note = null;   /* 142.3: a link's words leave at Review */
     if (m === null) { S.fail = { at: "amt", key: "cr.f.amt" }; draw({ f: "amt" }); return; }   /* refused here in the engine's own words; the engine is asked nothing */
     S.busy = true; S.fail = null; draw();
     DNE.call("credits.send", { to: to, credits: m }).then(function (r) {
@@ -232,7 +273,11 @@
   }
   function copyId() {
     var id = S.bal && S.bal.id;
-    if (id && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(id).then(function () { S.copied = true; say(t("hp.copied")); draw({ f: "copy" }); }, function () { /* the id stays on the screen to be read */ });
+    if (id && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(id).then(function () { S.copied = "id"; say(t("hp.copied")); draw({ f: "copy" }); }, function () { /* the id stays on the screen to be read */ });
+  }
+  function copyLink() {   /* 142.3 */
+    var l = S.bal && S.bal.link;
+    if (typeof l === "string" && l && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(l).then(function () { S.copied = "link"; say(t("hp.copied")); draw({ f: "copylink" }); }, function () { /* the link stays on the screen to be picked */ });
   }
 
   /* ---- the three cards */
@@ -240,7 +285,7 @@
   function balHTML(b) {
     var h = '<h3 class="dn-h3" id="cr-bal-t">' + esc(t("cr.b.t")) + "</h3>";
     if (!b || !isFig(b.confirmed)) return h + '<p class="cr-off" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.b.none")) + "</p>";
-    if (b.registered === false) return h + '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-off" id="cr-reg" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.b.reg")) + "</p>";   /* 138.11: the ledger has not listed this owner yet */
+    if (b.registered === false) return h + '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-off" id="cr-reg" role="status"><i class="dn-dot pr-warn"></i>' + esc(t(b.key === "replaced" ? "cr.s.replaced" : b.key === "moving" ? "cr.s.moving" : "cr.b.reg")) + "</p>";   /* 144.1: "not listed yet" told from a key a recovery replaced or is moving */   /* 138.11: the ledger has not listed this owner yet */
     h += '<div class="dn-figure cr-fig" id="cr-fig">' + figure(b.confirmed) + "<small>" + esc(t(ck("cr.unit", b.confirmed))) + "</small>" +
       (b.proven ? "" : '<span class="dn-tag" id="cr-unproven">' + esc(t("cr.b.unproven")) + "</span>") + "</div>";   /* P-I30: proven, or marked */
     h += '<p class="dn-lead">' + esc(t("cr.b.lead")) + '</p><p class="cr-never">' + esc(t("cr.b.never")) + "</p>";
@@ -269,7 +314,9 @@
         '<p class="cr-final">' + esc(t("cr.d.final")) + "</p>" +
         '<p class="dn-lead">' + fill("cr.d.time", { t: '<bdi dir="ltr" class="pr-time" data-crtime>' + esc(mmss(S.left)) + "</bdi>" }) + "</p>" +
         '<div class="dn-actions"><button type="button" class="dn-btn dn-second dn-small" data-c="cancel" data-f="cancel"' + (S.busy ? " disabled" : "") + ">" + esc(t("dv.cancel")) +
-        '</button><button type="button" class="dn-btn dn-main dn-small" data-c="send" data-f="send"' + (S.busy ? " disabled" : "") + ">" + esc(t("cr.d.go")) + "</button></div></div>";
+        '</button><button type="button" class="dn-btn dn-main dn-small" data-c="send" data-f="send"' + (S.busy ? " disabled" : "") + ">" + esc(t("cr.d.go")) + "</button></div></div>" + noteP();
+    } else if (b && b.home && keyOff(b)) {   /* 144.1: said in words before any draft, and no form */
+      h += '<p class="cr-off" id="cr-keyoff" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.s." + b.key)) + "</p>";
     } else if (b && b.home && held(b)) {   /* 138.11 (CRD-I15): said in words before any draft, and no form */
       h += '<p class="cr-off" id="cr-hold" role="status"><i class="dn-dot pr-warn"></i>' + esc(t("cr.s." + b.hold)) + "</p>";
     } else if (b && b.home) {
@@ -278,7 +325,7 @@
         '<form class="pr-field" data-form="review" novalidate>' +
         '<label class="dn-label" for="cr-to">' + esc(t("cr.s.to")) + "</label>" +
         '<input class="dn-field cr-idin" id="cr-to" data-f="to" dir="ltr" maxlength="80" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="cr-toh" value="' + esc(S.typed.to) + '">' +
-        '<p class="pr-hint" id="cr-toh">' + esc(t("cr.s.toh")) + "</p>" + failP("to", "cr-tof") +
+        '<p class="pr-hint" id="cr-toh">' + esc(t("cr.s.toh")) + "</p>" + failP("to", "cr-tof") + noteP() +
         '<label class="dn-label" for="cr-amt">' + esc(t("cr.s.amt")) + "</label>" +
         '<input class="dn-field cr-amtin" id="cr-amt" data-f="amt" inputmode="decimal" maxlength="24" spellcheck="false" autocomplete="off" aria-describedby="cr-amth" value="' + esc(S.typed.amt) + '">' +
         '<p class="pr-hint" id="cr-amth">' + (none ? esc(t(b.stale && !isFig(b.confirmed) ? "cr.b.none" : "cr.f.zero")) : fill("cr.s.amth", { n: bdi(exact(most)) })) + "</p>" + failP("amt", "cr-amtf") + failP("both", "cr-bothf") +
@@ -290,8 +337,13 @@
     if (b && typeof b.id === "string" && b.id) {
       h += '<div class="cr-mine"><span class="dn-label" id="cr-mine-t">' + esc(t("cr.id.t")) + "</span>" +
         '<div class="pr-codeline">' + idHTML(b.id, ' id="cr-myid" data-f="myid" tabindex="-1"') +
-        '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied ? "hp.copied" : "hp.copy")) + "</span></button></div>" +
-        '<p class="pr-hint">' + esc(t("cr.id.h")) + "</p></div>";
+        '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copy" data-f="copy"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "id" || S.copied === true ? "hp.copied" : "hp.copy")) + "</span></button></div>" +
+        '<p class="pr-hint">' + esc(t("cr.id.h")) + "</p>" +
+        (typeof b.link === "string" && b.link   /* 142.3: the same address as a link, on one line, picked as one piece */
+          ? '<div class="pr-codeline"><bdi dir="ltr" class="fr-link" id="cr-mylink" data-f="mylink" tabindex="-1">' + esc(b.link) + "</bdi>" +
+            '<button type="button" class="dn-btn dn-second dn-small dn-with-icon" data-c="copylink" data-f="copylink"><dn-icon name="copy"></dn-icon><span>' + esc(t(S.copied === "link" ? "hp.copied" : "cr.id.copylink")) + "</span></button></div>" +
+            '<p class="pr-hint" id="cr-linkh">' + esc(t("cr.id.linkh")) + "</p>" + qrHTML(b.link)
+          : "") + "</div>";
     }
     return h;
   }
@@ -344,7 +396,14 @@
     sendEl.addEventListener("click", function (e) {
       var b = e.target.closest("[data-c]"); if (!b || b.disabled) return;
       var a = b.getAttribute("data-c");
-      if (a === "cancel") cancel(); else if (a === "send") send(); else if (a === "copy") copyId();
+      if (a === "cancel") cancel(); else if (a === "send") send(); else if (a === "copy") copyId(); else if (a === "copylink") copyLink();
+    });
+    sendEl.addEventListener("paste", function (e) {   /* 142.3: a link pasted into "Their address"; an address itself is the field's own */
+      if (!e.target.getAttribute || e.target.getAttribute("data-f") !== "to") return;
+      var tx = (e.clipboardData && e.clipboardData.getData("text")) || "";
+      if (tx.indexOf("://") < 0) return;
+      e.preventDefault();
+      linkPasted(tx);
     });
     sendEl.addEventListener("submit", function (e) { e.preventDefault(); review(); });
     sendEl.addEventListener("input", function (e) {
@@ -354,6 +413,7 @@
       var gone = false;
       if (S.fail && (S.fail.at === f || S.fail.at === "both")) { S.fail = null; gone = true; }   /* a refusal leaves when its field changes */
       if (S.sent) { S.sent = false; gone = true; }
+      if (S.note && f === "to") { S.note = null; gone = true; }   /* 142.3: a link's words leave at the next key in the field */
       if (gone) { draw(); return; }
       var go = sendEl.querySelector("[data-f=review]"); if (go) go.disabled = !canReview();
     });
@@ -399,7 +459,13 @@
 
   window.DNCredits = {
     on: function () { return S.on; },
-    show: function () { S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.sent = false; S.going = false; S.copied = false; draw(); load(); },
+    show: function () { S.view = "fields"; S.typed = { to: "", amt: "" }; S.fail = null; S.draft = null; S.sent = false; S.going = false; S.copied = false; S.note = null; draw(); load(); },
+    /* 142.3: an address link the frame was handed ({to: forty characters | null}); a second one replaces the first */
+    link: function (l) {
+      S.link = { to: l && typeof l.to === "string" && /^[0-9a-f]{40}$/.test(l.to) ? l.to : null, at: Date.now() };
+      linkUse();
+    },
+    linkHeld: function () { return !!S.link && Date.now() - S.link.at <= LINK_HOLD_MS; },
     /* 138.11: the engine's state says whether a source exists now (the node comes up after the engine, or loses its path) */
     source: function (on) {
       if (on && !S.on) { if (window.DNE && DNE.state === "up") probe(); }

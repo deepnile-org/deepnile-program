@@ -38,6 +38,15 @@ struct FrRun {
 static FrRun g_fr;
 static std::future<string> g_inv_ask;    // 140.2: `dir friend invite-status`, asked at a node's start
 static bool g_inv_want = false;
+// 143.4 (P145, FRD-I12): a node that has not read its file yet answers "none", so the question is asked again: five
+// times at most after one start of the node, 2, 5, 10 and 20 seconds after the answer before
+static const int FRS_INV_ASKS = 5;
+static int g_inv_asks = 0;
+static uint64_t g_inv_next = 0;
+static double frs_inv_gap(int asked) { static const double G[] = {2, 5, 10, 20}; return asked >= 1 && asked < FRS_INV_ASKS ? G[asked - 1] : -1; }
+// 143.5 (P145, FRD-I13): every friend.invite.cancel counted; an op that let the lock go while the node answered and
+// finds another count when it comes back was cancelled meanwhile, and its run must not stand
+static uint64_t g_fr_cancels = 0;
 
 static bool frs_hex64(const string& k) {
     if (k.size() != 64) return false;
@@ -52,9 +61,18 @@ static string frs_why(const string& w) {
     if (w == "your own code" || w == "own" || w == "old owner") return "own";        // this owner's own key, or one a recovery of his replaced
     if (w == "clocks apart" || w == "clock") return "clock";
     if (w == "too many friends" || w == "full") return "full";
-    if (w == "wrong code" || w == "not found" || w == "code") return "code";         // the entering side: no computer showed that code, or its proof failed
+    if (w == "not found" || w == "not_found") return "not_found";                    // 143.7 (P145): no computer showed that code: a wrong one, the other computer off, or two homes with no direct path (140.8)
+    if (w == "wrong code" || w == "code") return "code";                             // the entering side: its proof failed
     if (w == "no answer" || w == "no_answer" || w == "bad offer" || w == "no link pairing") return "no_answer";
     return "other";   // "not approved", "no random source", "peers file", a session name in use, a word of a later node
+}
+// 144.2 (P145; directory-spec 3b.10 rule 5, FRC-I11, mt-node v9.8u): a refusal the OTHER side said (`"said":"other"` in
+// the event) is worded as the other person's: his list is full, not this owner's
+static string frs_said(const string& word, const string& node_word, const string& said) {
+    if (said != "other") return word;
+    if (node_word == "too many friends") return "full_other";
+    if (node_word == "old owner") return "old_other";
+    return word;   // "clocks apart" reads the same from either side
 }
 // the node's answer to `pake show|enter ... friend sign` when it is not the code or `ok`
 static const char* frs_refusal(const string& got) {
@@ -220,21 +238,24 @@ static J frs_obj() {
     }
     return r;
 }
-static string g_frs_last;   // the last object the pages were told, but for the code's time left
+static string g_frs_last;   // the hash of the last object the pages were told, but for the code's time left
 static void frs_notify(bool always = false) {
     J d = frs_obj();
     J cmp = d;
     if (const J* i = cmp.get("invite")) if (i->is_obj()) { J j = *i; j.set("life_s", J()); cmp.set("invite", j); }
-    string now = dn::dump(cmp);
-    if (!always && now == g_frs_last) { dnos::wipe(&now[0], now.size()); return; }
-    if (!g_frs_last.empty()) dnos::wipe(&g_frs_last[0], g_frs_last.size());
+    string text = dn::dump(cmp);
+    string now = dnos::sha256_hex(text);   // 143.9: the list may hold an invite's text: its hash is kept, not the list
+    if (!text.empty()) dnos::wipe(&text[0], text.size());
+    cmp.wipe();
+    if (!always && now == g_frs_last) { d.wipe(); return; }
     g_frs_last = now;
     std::vector<std::shared_ptr<Client>> cs = g_clients;
     for (auto& c : cs) {
         std::vector<double> subs;
         { std::lock_guard<std::mutex> g(c->mu); for (auto& s : c->subs) if (s.second == "friends") subs.push_back(s.first); }
-        for (double s : subs) c->event(s, "friend.list", d);
+        for (double s : subs) c->event(s, "friend.list", d, true);   // wiped in the writer's queue once written
     }
+    d.wipe();
 }
 static void frs_run_set(const string& state, const string& why = "") {
     if (state != "showing") { pair_wipe(g_fr.code); pair_wipe(g_fr.text); g_fr.recheck = false; g_fr.found = false; }   // LK-I12: the invite's text with the code
@@ -317,7 +338,7 @@ static void frs_event(const J& e) {
         // may come after the next run began (the node writes it before its answer), so it ends nothing here
         if (w == "cancelled") { LOG.line("FRIENDS", "the friend's code: the node says cancelled"); return; }
         if (g_fr.side == "home" && g_fr.keyed) { frs_end_made(); g_fr.keyed = false; }   // 140.1: the code's failure ends the link with it
-        frs_run_set("failed", frs_why(w));
+        frs_run_set("failed", frs_said(frs_why(w), w, e.str("said")));
     }
 }
 
@@ -349,7 +370,7 @@ static void frs_inv_event(const J& e) {
         string w = e.str("why");
         if (w == "cancelled") { LOG.line("FRIENDS", "the invite: the node says cancelled"); return; }   // the engine's own line (133.9's rule)
         if (made) frs_end_code();
-        frs_run_set("failed", frs_inv_why(w));
+        frs_run_set("failed", frs_said(frs_inv_why(w), w, e.str("said")));
     }
 }
 
@@ -381,15 +402,24 @@ static void frs_look() {
         frs_forget();
         return;
     }
-    if (n->proc.pid() != g_frs_pid) { g_frs_pid = n->proc.pid(); g_frs_want = true; g_frs_said_bad = false; g_frs_known = false; g_inv_want = owner_exists(); }
+    if (n->proc.pid() != g_frs_pid) { g_frs_pid = n->proc.pid(); g_frs_want = true; g_frs_said_bad = false; g_frs_known = false; g_inv_want = owner_exists(); g_inv_asks = 0; g_inv_next = 0; }
     // 140.2: what the node holds of an invite this home made, asked once a node's start: an invite that showed when
     // the node went is kept or ended by the answer; one this engine knows nothing of (the engine itself restarted) is
     // shown with no link and no name. The answer holds states and counts alone (3b.12)
     if (g_inv_ask.valid() && g_inv_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_inv_ask.get(), st; double left = 0;
         bool read = frs_inv_made(got, st, left), lives = read && (st == "waiting" || st == "signing") && left > 0;
+        // 143.4: "none", or no answer, may be a node that has not read its file yet: asked again while it could still
+        // matter (an invite that showed when the node went; or no run at all). A line of another form is an older
+        // node's: it has no invites and is not asked again
+        const bool older = !read && !got.empty();
+        const bool matters = (g_fr.recheck && g_fr.state == "showing") || (g_fr.state == "idle" && !g_fr.asking && owner_exists());
+        const bool again = !lives && !older && matters && g_inv_asks < FRS_INV_ASKS;
+        if (again) g_inv_next = now + scaled(frs_inv_gap(g_inv_asks));
+        else if (!lives && g_inv_asks > 1) LOG.line("FRIENDS", "the node holds no invite of this home (asked " + std::to_string(g_inv_asks) + " times)");
         if (g_fr.recheck && g_fr.state == "showing") {
-            if (lives) {
+            if (again) { /* the run waits for the next answer */ }
+            else if (lives) {
                 g_fr.recheck = false; g_fr.node_pid = n->proc.pid(); g_fr.life_s = left; g_fr.shown_at = now; g_fr.ends = unix_now() + left;
                 LOG.line("FRIENDS", "the invite: the node took it up again");
                 frs_notify(true);
@@ -402,8 +432,8 @@ static void frs_look() {
             frs_notify(true);
         }
     }
-    if (g_inv_want && !g_inv_ask.valid()) {
-        g_inv_want = false;
+    if ((g_inv_want || (g_inv_next && now >= g_inv_next)) && !g_inv_ask.valid()) {
+        g_inv_want = false; g_inv_next = 0; g_inv_asks++;
         string host = n->check_host, tok = n->ctl_token; int port = n->check_port;
         g_inv_ask = std::async(std::launch::async, [host, port, tok] { string got; dnos::tcp_talk(host, port, "auth " + tok + "\ndir friend invite-status\n", got, 2000); return got; });
     }
@@ -428,6 +458,24 @@ static void frs_look() {
     }
 }
 
+// 143.5 (P145): an op's run was cancelled while the node was asked. When the run is still that op's own (the cancel
+// has not cleared it yet, or has, and nothing began since) it is cleared and what the node made for it is ended. When
+// another run began meanwhile the node's one slot is that run's, and nothing is ended there. NAMED: between this
+// function's look and its line to the node a new run could begin and lose its slot to the line; the node's cancel
+// lines take no run's name, so the engine cannot close that alone.
+static void frs_cancelled_meanwhile(std::unique_lock<std::mutex>& g, const string& local, const char* line1, const char* line2) {
+    const bool ours = g_fr.local == local || (g_fr.state == "idle" && !g_fr.asking && g_fr.local.empty());
+    LOG.line("FRIENDS", string("a cancel came while the node was being asked: ") + (ours ? "the run is ended at the node" : "another run began since, nothing ended at the node"));
+    if (!ours) return;
+    pair_wipe(g_fr.code); pair_wipe(g_fr.text);
+    g_fr = FrRun();
+    if (pair_node_up()) {
+        if (line1) pair_talk(g, line1);
+        if (line2) pair_talk(g, line2);
+    }
+    frs_notify(true);
+}
+
 // the ops (133.2); true when op was one of them (answered)
 static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& op, const J& a, std::unique_lock<std::mutex>& g) {
     if (op.rfind("friend.", 0) != 0) return false;
@@ -437,11 +485,13 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
     if (op == "friend.list") {
         { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "friends"; }
         g_frs_want = true;
-        c->reply(id, frs_obj());
+        { J o = frs_obj(); c->reply_secret(id, o); o.wipe(); }   // 143.9: it may hold an invite's text
         return true;
     }
     if (!owner_exists()) { refuse("not_available", "err.not_available", "not_home"); return true; }   // FRD-I3
     if (op == "friend.invite.cancel") {
+        g_fr_cancels++;                      // 143.5: an op still waiting for the node sees it when its answer comes
+        const string cancelled = g_fr.local;
         if (frs_run_lives() && pair_node_up()) {
             // 140.4: whatever lives is ended: the code (a run that is not keyed, or a keyed one that still holds its
             // code), the invite this home made, the invite it is taking
@@ -455,8 +505,10 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
                 if (got != "ok" && got != "err no invite") LOG.line("FRIENDS", string("the node's answer to the invite's cancel: ") + frs_inv_refusal(got));   // (`err no invite`: it had ended by itself)
             }
         }
-        pair_wipe(g_fr.code); pair_wipe(g_fr.text);
-        g_fr = FrRun();
+        if (g_fr.local == cancelled) {       // (a run begun while the node was asked is not this cancel's)
+            pair_wipe(g_fr.code); pair_wipe(g_fr.text);
+            g_fr = FrRun();
+        }
         frs_notify(true);
         c->reply(id, J::obj());
         return true;
@@ -475,7 +527,8 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             pair_wipe(t);
         }
         pair_wipe(code); pair_wipe(inv);
-        c->reply(id, rr);
+        c->reply_secret(id, rr);             // 143.9: wiped in the writer's queue once written
+        rr.wipe();
         return true;
     }
     if (op == "friend.take") {   // 140.4: an invite's text taken, with the name the person gives; sent by the press on Accept alone (LK-I10)
@@ -503,13 +556,20 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         string line = "dir friend invite-take " + text + " " + g_fr.local;
         pair_wipe(text);
         const FrRun mine = g_fr;
+        const uint64_t cancels = g_fr_cancels;
         string got = frs_talk_wiped(g, line);
-        if (got.rfind("busy", 0) == 0) {   // `busy invite`: the node holds a take this engine has none of: ended, then the line once more (133.9's way)
+        if (got.rfind("busy", 0) == 0 && cancels == g_fr_cancels) {   // `busy invite`: the node holds a take this engine has none of: ended, then the line once more (133.9's way)
             string cg = pair_talk(g, "dir friend invite-cancel taken");
             LOG.line("FRIENDS", string("the node held an invite being taken of no run of ours: cancelled (") + (cg == "ok" ? "ok" : "not taken") + "), the line sent once more");
             got = frs_talk_wiped(g, line);
         }
         pair_wipe(line);
+        if (cancels != g_fr_cancels) {       // 143.5: cancelled while the node was asked
+            pair_wipe(got);
+            frs_cancelled_meanwhile(g, mine.local, "dir friend invite-cancel taken", nullptr);
+            refuse("not_available", "err.not_available", "cancelled");
+            return true;
+        }
         if (g_fr.local != mine.local) g_fr = mine;   // (an event of another run changed it while the node was asked)
         g_fr.asking = false;
         if (got == "ok") {
@@ -559,8 +619,9 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         string line = home ? "pake show " + g_fr.local + " friend sign" : "pake enter " + code + " - - " + g_fr.local + " friend sign";
         pair_wipe(code);
         const FrRun mine = g_fr;
+        const uint64_t cancels = g_fr_cancels;
         string got = pair_talk(g, line);
-        if (got.rfind("busy", 0) == 0) {   // P142, `busy friend`: the node's slot holds a run this engine has none of (a run whose end it missed): ended, then the line once more
+        if (got.rfind("busy", 0) == 0 && cancels == g_fr_cancels) {   // P142, `busy friend`: the node's slot holds a run this engine has none of (a run whose end it missed): ended, then the line once more
             string cg = pair_talk(g, "pake cancel friend");
             LOG.line("FRIENDS", string("the node held a friend's code of no run of ours: cancelled (") + (cg == "ok" ? "ok" : "not taken") + "), the line sent once more");
             got = pair_talk(g, line);
@@ -571,7 +632,7 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
         // 140.4: beside the code, the keyed invite of directory-spec 3b.12. An answer that is not an invite (an older
         // node's usage line, a refusal) leaves the code and its own link, as section 137 gave them
         string inv_text, inv_no; double inv_life = 0;
-        if (coded) {
+        if (coded && cancels == g_fr_cancels) {
             const string iline = "dir friend invite-new fi-" + mine.local.substr(3);
             string ig = pair_talk(g, iline);
             if (ig.rfind("busy", 0) == 0) {   // `busy invite`: the node holds an invite this engine has none of: ended, then the line once more
@@ -581,6 +642,14 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
             }
             if (!frs_inv_answer(ig, inv_text, inv_life)) inv_no = frs_inv_refusal(ig);
             pair_wipe(ig);   // (it may hold the text: never logged, masked or not)
+        }
+        if (cancels != g_fr_cancels) {       // 143.5: cancelled while the node was asked: what the node made for it is ended, and no run stands
+            pair_wipe(got); dnos::wipe(digits, sizeof digits);
+            const bool had_invite = !inv_text.empty();
+            pair_wipe(inv_text);
+            frs_cancelled_meanwhile(g, mine.local, "pake cancel friend", home && had_invite ? "dir friend invite-cancel made" : nullptr);
+            refuse("not_available", "err.not_available", "cancelled");
+            return true;
         }
         if (g_fr.local != mine.local) g_fr = mine;   // (an event of another run changed it while the node was asked)
         g_fr.asking = false;
@@ -597,7 +666,8 @@ static bool frs_op(const std::shared_ptr<Client>& c, const J& id, const string& 
                 string link = g_fr.keyed ? dnlink::invite_make(g_fr.text) : dnlink::friend_make(g_fr.code);   // 137.2, 140.4
                 J rr = J::obj(); rr.set("code", g_fr.code); rr.set("life_s", g_fr.life_s); rr.set("link", link); rr.set("keyed", g_fr.keyed); rr.set("ends", std::floor(g_fr.ends));
                 dnlink::wipe(link);
-                c->reply(id, rr);
+                c->reply_secret(id, rr);     // 143.9: the answer holds the code and the link: wiped once written
+                rr.wipe();
                 pair_wipe(got);
                 frs_notify(true);
                 return true;

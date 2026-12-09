@@ -12,6 +12,19 @@ struct Dev {
 static std::vector<Dev> g_devs;
 static bool g_devs_known = false;        // the node answered in this run of it
 static bool g_devs_removed = false;      // the node's `REVOKED`: this computer was removed
+// 144.3 (P145; directory-spec ODV-I12, FRC-I12, mt-node v9.8u): this computer holds a recovery that replaced its owner
+// key. The node then holds no record of any computer and no friend, and its two lists are truly empty until the new
+// home pairs this computer again. The engine knows it by the node's own words alone: `key=replaced` of the PAY line
+// (credits.inc) or a waiting change cancelled with why `recovery` (recnew.inc). NAMED: a node with no pay path and no
+// change waiting says neither, and its empty lists are then still not believed (P142's rule), the last lists staying.
+static bool g_devs_replaced = false;
+static void devs_replaced_set(bool on, const char* by) {
+    if (on == g_devs_replaced) return;
+    g_devs_replaced = on;
+    LOG.line("DEVICES", on ? string("the node says this owner key was replaced by a recovery (") + by + "): its empty lists are believed until this computer is paired again"
+                           : string("the node no longer says this owner key was replaced (") + by + ")");
+    g_devs_want = true; g_frs_want = true;
+}
 static unsigned long g_devs_pid = 0;     // the node the answer is of
 static std::future<string> g_devs_ask;
 static uint64_t g_devs_next = 0, g_devs_look_next = 0, g_devs_watch_since = 0;
@@ -129,7 +142,8 @@ static const char* devs_state(const Dev& d) {
 static J devs_obj() {
     J r = J::obj(), a = J::arr();
     r.set("known", g_devs_known); r.set("home", owner_exists()); r.set("removed", g_devs_known && g_devs_removed);
-    if (!g_devs_known) {     // this computer alone, from what the engine itself knows
+    r.set("replaced", g_devs_replaced);   // 144.3
+    if (!g_devs_known || (g_devs_replaced && g_devs.empty())) {     // this computer alone, from what the engine itself knows
         J o = J::obj();
         o.set("id", devs_self_key().substr(0, 16)); o.set("name", dnos::name_fit(dnos::computer_name(), 64, "")); o.set("system", dnos::name_fit(dnos::system_name(), 32, ""));
         o.set("state", "here"); o.set("home", owner_exists()); o.set("since", J()); o.set("parts", J());
@@ -215,6 +229,10 @@ static bool devs_take(const string& got) {
     // yet: the last one stays, the friends file keeps its keys (DV-I5), the node's next `devices` event asks again
     bool self_named = removed;
     for (auto& d : v) if (d.self) self_named = true;
+    if (!self_named && g_devs_replaced && v.empty() && !skipped) {   // 144.3: a true empty list
+        g_devs.clear(); g_devs_removed = false; g_devs_known = true;
+        return true;
+    }
     if (!self_named) return false;
     if (skipped) LOG.line("DEVICES", std::to_string(skipped) + " line(s) of the node's list skipped: a key of another form");
     g_devs = std::move(v); g_devs_removed = removed; g_devs_known = true;

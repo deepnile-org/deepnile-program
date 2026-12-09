@@ -12,12 +12,16 @@ static int g_links_opened = 0;
 // the message and the script that carries it are each built in one buffer that never grows, given to the view here
 // (not through to_page, whose copies are not wiped) and wiped. What is held is the reader's own output (digits, or
 // a-z and 2-7), so the message is plain ASCII with no byte to escape but its own quotes.
+// 142 (round P145): the address link of the Credits place goes the same way, as {"shell":"link","kind":"credits",
+// "to":"<40 characters>"}, or {"kind":"credits","bad":true} for one that is not whole. Its address is in no log line
+// (CRD-I7). What the frame cannot wipe of a keyed link's message: the copy WebKit makes of the script it is given,
+// and the page's own.
 static void link_tell() {
-    if (!g_link.on) return;
-    if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
+    if (!g_link.on || link_due()) return;
     string m; m.reserve(64 + dnlink::INVITE_CHARS);
-    m += "{\"shell\":\"link\",\"kind\":\"friend\",";
+    m += g_link.credits ? "{\"shell\":\"link\",\"kind\":\"credits\"," : "{\"shell\":\"link\",\"kind\":\"friend\",";
     if (g_link.bad) m += "\"bad\":true}";
+    else if (!g_link.to.empty()) { m += "\"to\":\""; m += g_link.to; m += "\"}"; }
     else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }
     else { m += "\"code\":\""; m += g_link.code; m += "\"}"; }
     if (g_view) {
@@ -30,10 +34,12 @@ static void link_tell() {
     }
     dnlink::wipe(m);
 }
-static void link_take(bool bad, const string& code, const string& invite, const string& token) {
-    if (!frame_mode()) { log_line("REFUSED", "a friend's link while this window is the installer's or the removal's: dropped"); return; }
-    link_hold(bad, code, invite);
-    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" :
+static void link_take(dnlink::Outside kind, const string& code, const string& invite, const string& to, const string& token) {
+    bool credits = kind == dnlink::CREDITS || kind == dnlink::CREDITS_BAD;
+    if (!frame_mode()) { log_line("REFUSED", string(credits ? "a credits link" : "a friend's link") + " while this window is the installer's or the removal's: dropped"); return; }
+    link_hold(kind, code, invite, to);
+    log_line("LINK", g_link.credits ? (g_link.bad ? "a credits link that is not whole: the page is told" : "a credits link: its address goes to the page") :
+                     g_link.bad ? "a friend's link that is not whole: the page is told" :
                      !g_link.invite.empty() ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field");
     show_window(token);
     link_tell();

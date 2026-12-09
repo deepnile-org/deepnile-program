@@ -196,7 +196,35 @@ def mw41():
     report("MW41", ok, "; ".join(notes))
 
 
-TESTS = {"MW39": mw39, "MW40": mw40, "MW41": mw41}
+def mw80():
+    """143.10 (round P145): why a waiting change ended, in words: stopped from another computer, this computer removed,
+    the recovery words used elsewhere; no why (an older node) and `owner`: the plain sentence. Written, not run"""
+    from test_pair import keyfile, owner_text
+    out = []
+    for word, key in (("stop", "rn.stopped.stop"), ("removed", "rn.stopped.removed"), ("recovery", "rn.stopped.recovery"), ("owner", "rn.stopped"), ("", "rn.stopped")):
+        def pre(e, word=word):
+            new_keys(e)
+            keyfile(e, "device.key.owner", owner_text().encode())
+            TD.script(e, lines=[dev(SELF, "Home", "Windows 11", home=1, up_=1, seen=0), dev(NEWK, "New", "Linux", self_=1, up_=1, seen=0)])
+            rscript(e, state="waiting", left=90000, mine=0, ownrec="ab" * 141, cancel_once=word)
+        w = Win("joined", pre=pre)
+        try:
+            p = w.p
+            shown = bool(waitj(p, "!document.getElementById('recnote').hidden && !document.getElementById('recnote-stop').hidden", 12000))
+            p.evaluate("document.getElementById('recnote-stop').click()")   # the node: none waits; it ended a moment before, by that cause
+            want = w.w(key)
+            said = bool(waitj(p, f"document.getElementById('recnote-t').textContent === {want!r}", 10000))
+            note = p.evaluate(NOTE)
+            p.evaluate("DNMain.look('ar', 'light')")
+            p.wait_for_timeout(300)
+            note_ar = p.evaluate(NOTE)
+            out.append((word or "no why", shown and said and not note["stop"] and note["live"] == want and note_ar["t"] == w.w(key, "ar"), f"\"{note['t']}\"; Arabic \"{note_ar['t']}\""))
+        finally:
+            w.close()
+    report("MW80", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (143.10)")
+
+
+TESTS = {"MW39": mw39, "MW40": mw40, "MW41": mw41, "MW80": mw80}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

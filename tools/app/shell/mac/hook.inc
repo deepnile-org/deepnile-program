@@ -251,8 +251,12 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
         hook_send(c, reply_ok(rid, "{\"asked\":true}"));
     }
     else if (what == "menus") hook_send(c, reply_ok(rid, dn::dump(menus_json())));
-    else if (what == "link") {                    // 137.4: an address given as LaunchServices gives one
-        link_from_outside(m.str("address"));
+    else if (what == "link") {                    // 137.4, 142: an address given as LaunchServices gives one
+        // this copy of the address is wiped (140.6); the request's own line and its parsed form are a test's, with a
+        // made-up invite, and are not (named: the hook is there with --test only)
+        string a = m.str("address");
+        link_from_outside(a);
+        dnlink::wipe(a);
         hook_send(c, reply_ok(rid, "{\"given\":true}"));
     }
     else if (what == "menu") {

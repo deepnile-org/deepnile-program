@@ -51,11 +51,13 @@ static int single_second() {
     if (g_background) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
     // 137.4: a start that holds a friend's link hands the first frame its nine digits, or the fact of a link that is
     // not whole: never the address (LK-I4). 140.5: a keyed link's 121 characters go as `linkk <text> [token]`; the line
-    // is one buffer that never grows, wiped below (140.6)
-    bool linked = g_link.on;
+    // is one buffer that never grows, wiped below (140.6). 142: the Credits place's address link goes as
+    // `linka <40 characters> [token]`, one that is not whole as `linkabad [token]`
+    bool linked = g_link.on, credits = g_link.credits;
     string line; line.reserve(8 + dnlink::INVITE_CHARS + 1 + 256 + 2);
     if (!linked) line += "show";
-    else if (g_link.bad) line += "linkbad";
+    else if (g_link.bad) line += credits ? "linkabad" : "linkbad";
+    else if (!g_link.to.empty()) { line += "linka "; line += g_link.to; }
     else if (!g_link.invite.empty()) { line += "linkk "; line += g_link.invite; }
     else { line += "link "; line += g_link.code; }
     link_wipe();
@@ -81,7 +83,11 @@ static int single_second() {
             }
             close(fd);
             dnlink::wipe(line);
-            if (got == "ok\n") { log_line("SECOND", linked ? "a second start handed a friend's link to the first window" : "a second start brought the first window forward"); return 0; }
+            if (got == "ok\n") {
+                log_line("SECOND", !linked ? "a second start brought the first window forward" :
+                                   credits ? "a second start handed a credits link to the first window" : "a second start handed a friend's link to the first window");
+                return 0;
+            }
             break;
         }
         close(fd);
@@ -124,13 +130,19 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
     // 137.4: "link NNNNNNNNN [token]" and "linkbad [token]" beside "show [token]": the word, then the token's rule
     // 140.5: "linkk <121 characters> [token]", a keyed link's invite, read again by the one reader before it is
     // believed (LK-I11); never logged, wiped below
-    int linked = 0;                              // 1 a friend's link, 2 one that is not whole, 3 a keyed one
-    string code, invite, rest;
+    // 142: "linka <40 hexadecimal characters> [token]", the Credits place's address link, its characters checked
+    // again by the one reader (address_text); "linkabad [token]", one that is not whole. An address is never logged
+    int linked = 0;                              // 1 a friend's link, 2 one that is not whole, 3 a keyed one, 4 an address link, 5 one that is not whole
+    string code, invite, to, rest;
     const size_t kend = 6 + dnlink::INVITE_CHARS;   // "linkk " and the text
+    const size_t aend = 6 + dnlink::ADDRESS_CHARS;  // "linka " and the address
     if (line.compare(0, 5, "link ") == 0 && line.size() >= 14 && (line.size() == 14 || line[14] == ' ')) { code = line.substr(5, 9); linked = dnlink::nine_digits(code) ? 1 : 0; rest = line.size() > 15 ? line.substr(15) : string(); if (line.size() == 15) linked = 0; }
     else if (line.compare(0, 6, "linkk ") == 0 && line.size() >= kend && (line.size() == kend || line[kend] == ' ')) { invite = line.substr(6, dnlink::INVITE_CHARS); linked = dnlink::invite_ok(invite) ? 3 : 0; rest = line.size() > kend + 1 ? line.substr(kend + 1) : string(); if (line.size() == kend + 1) linked = 0; }
     else if (line == "linkbad") linked = 2;
     else if (line.compare(0, 8, "linkbad ") == 0 && line.size() > 8) { linked = 2; rest = line.substr(8); }
+    else if (line.compare(0, 6, "linka ") == 0 && line.size() >= aend && (line.size() == aend || line[aend] == ' ')) { linked = dnlink::address_text(line.substr(6, dnlink::ADDRESS_CHARS), to) ? 4 : 0; rest = line.size() > aend + 1 ? line.substr(aend + 1) : string(); if (line.size() == aend + 1) linked = 0; }
+    else if (line == "linkabad") linked = 5;
+    else if (line.compare(0, 9, "linkabad ") == 0 && line.size() > 9) { linked = 5; rest = line.substr(9); }
     if (linked) {
         ok = rest.size() <= 256;
         for (char ch : rest) if (ch < 0x21 || ch > 0x7e) ok = false;
@@ -142,7 +154,7 @@ static gboolean one_read(gint, GIOCondition, gpointer p) {
         for (char ch : tok) if (ch < 0x21 || ch > 0x7e) ok = false;
     }
     if (ok && linked) {
-        link_take(linked == 2, code, invite, tok);
+        link_take(linked == 1 ? dnlink::FRIEND : linked == 2 ? dnlink::FRIEND_BAD : linked == 3 ? dnlink::INVITE : linked == 4 ? dnlink::CREDITS : dnlink::CREDITS_BAD, code, invite, to, tok);
         ssize_t put = send(c->fd, "ok\n", 3, MSG_NOSIGNAL | MSG_DONTWAIT);
         (void)put;
     } else if (ok) {

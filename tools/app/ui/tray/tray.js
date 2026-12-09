@@ -14,7 +14,7 @@
     "ty.p1": ["For an hour", "لمدة ساعة"], "ty.p2": ["Until tomorrow", "حتى الغد"], "ty.p3": ["Until I share again", "حتى أشارك من جديد"]
   };
   Object.keys(own).forEach(function (k) { if (!W[k]) W[k] = own[k]; });
-  var lang = "en", why = null, now = null, up = false, upd = null;
+  var lang = "en", why = null, now = null, up = false, upd = null, updWord = "";   /* updWord: 143.8, the frame's word for who can replace this copy */
   function t(k) { var v = W[k]; return v ? v[lang === "ar" ? 1 : 0] : k; }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -44,7 +44,10 @@
     var ready = !!(upd && upd.state === "STAGED" && upd.available);   /* 42.4c: an update that is ready, and its button */
     $("t-upd").hidden = !ready;
     if (ready) {
-      $("t-updline").innerHTML = esc(t("up.fly")).replace("{n}", "<bdi>" + esc(upd.available.version) + "</bdi>");
+      /* 143.8: the frame's word for who can replace this copy (124): `place` and `owner` have their own sentence and no button */
+      var cant = updWord === "place" || updWord === "owner";
+      $("t-updline").innerHTML = esc(t(cant ? "up." + updWord : "up.fly")).replace("{n}", "<bdi>" + esc(upd.available.version) + "</bdi>");
+      $("t-updgo").hidden = cant;
       $("t-updgo").textContent = t(upd.mode === "ask" ? "up.install" : "up.restart");
     }
     var c = $("t-chain"); if (working) c.setAttribute("running", ""); else c.removeAttribute("running");
@@ -93,7 +96,7 @@
   if (wv) wv.addEventListener("message", function (e) {
     var m = e.data;
     if (!m || typeof m !== "object") return;
-    if (m.shell === "fly_version") $("t-ver").textContent = m.version;
+    if (m.shell === "fly_version") { $("t-ver").textContent = m.version; var uw = m.update === "place" || m.update === "owner" || m.update === "self" ? m.update : ""; if (uw !== updWord) { updWord = uw; render(); } }
     if (m.shell === "fly_open") { $("t-pick").hidden = true; refresh(); }
   });
   DNE.onEngine(function (s) { var was = up; up = s === "up"; if (up && !was) start(); else render(); });

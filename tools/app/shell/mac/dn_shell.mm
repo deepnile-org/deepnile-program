@@ -8,7 +8,8 @@
 //            [--test-clip-ms N] [--test-pdf-dir DIR] [--test-save-dir DIR] [--test-cloud DIR] [--update-calm-s N]
 //            [--engine-args WORDS]] [--version] [--selftest]
 //   A friend's invite link (deepnile://friend/<nine digits>, section 137; or a keyed invite's 121 characters there,
-//   section 140) comes from LaunchServices, never the command line.
+//   section 140) and the Credits place's address link (deepnile://credits/<40 hexadecimal characters>, section 142)
+//   come from LaunchServices, never the command line.
 //   DeepNile --update-run ...   the update's runner, a copy in a temporary folder with no window (93.5; install.inc;
 //                               a test's --test-ls, 119.1)
 //
@@ -60,8 +61,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.11";
-static const char* ROUND = "P144";
+static const char* VERSION = "0.1.12";
+static const char* ROUND = "P145";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
 
@@ -270,42 +271,75 @@ static void window_do(const string& d) {          // the page's own three button
 // line, and every std::string this frame makes of them is wiped (the held one, the page's message, the script that
 // carries it; each built in one buffer that never grows). Not ours to wipe: the NSURL and the NSString the system
 // made of the address, the NSString the script is given to the web view as, and WebKit's own copy of it.
-struct LinkHeld { bool on = false, bad = false; string code, invite; int64_t at = 0; };
+// Section 142 (round P145): the address link of the Credits place is the fourth kind, deepnile://credits/<40
+// hexadecimal characters>: read by the same reader, held as a friend's link is, given to the page as
+// {"shell":"link","kind":"credits","to":"..."} (one that is not whole: {"kind":"credits","bad":true}). One link is
+// held, the newest of any kind. An address is in no log line (CRD-I7); it is no secret, so it is not wiped as an
+// invite's text is. Round P145 too: a held link no page took is dropped when its two minutes are over (until now
+// only when the next page asked), and the log says, by its kind alone, when the page took a link and when one was
+// dropped. The messages and the log's words are shell_pure.h's (dnmac::link_msg and its neighbours), so the cases
+// that need no window check them. Written with no Mac at hand: never compiled.
+struct LinkHeld { bool on = false, bad = false, credits = false; string code, invite, to; int64_t at = 0; };
 static LinkHeld g_link;
-static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link = LinkHeld(); }
-static void link_tell() {
+static int64_t g_link_hold_ms = dnmac::LINK_HOLD_MS;   // a test switch makes it shorter (DN_TEST_LINK_HOLD_MS, with --test only)
+static uint64_t g_link_serial = 0;            // counts every hold and every forgetting: a timer's block knows its own link by it
+static void link_wipe() { dnlink::wipe(g_link.code); dnlink::wipe(g_link.invite); g_link.to.clear(); g_link = LinkHeld(); g_link_serial++; }
+static const char* link_kind() { return dnmac::link_kind(g_link.credits, g_link.bad, !g_link.invite.empty()); }
+// the hold is over: the link is forgotten and the log says which kind it was. True when it was dropped here
+static bool link_due() {
+    if (!g_link.on || mono_ms() - g_link.at < g_link_hold_ms) return false;
+    string kind = link_kind();
+    link_wipe();
+    log_line("LINK", dnmac::link_dropped_words(g_link_hold_ms, kind.c_str()));
+    return true;
+}
+static void link_arm() {                          // on the main queue: the block for what is left of the hold
     if (!g_link.on) return;
-    if (mono_ms() - g_link.at > 120000) { link_wipe(); log_line("LINK", "a friend's link no page took was dropped after two minutes"); return; }
-    // what is held is the one reader's own output (nine digits, or a-z and 2-7): plain ASCII, nothing to escape but
-    // the message's own quotes
-    string m; m.reserve(64 + dnlink::INVITE_CHARS);
-    m += "{\"shell\":\"link\",\"kind\":\"friend\",";
-    if (g_link.bad) m += "\"bad\":true}";
-    else if (!g_link.invite.empty()) { m += "\"invite\":\""; m += g_link.invite; m += "\"}"; }
-    else { m += "\"code\":\""; m += g_link.code; m += "\"}"; }
-    if (g_view) {                                 // as to_page's script (dnmac::to_page_script), built here so that it can be wiped
-        string script; script.reserve(2 * m.size() + 48);
-        script += "window.__dnFrame&&window.__dnFrame(\"";
-        for (char ch : m) { if (ch == '"' || ch == '\\') script += '\\'; script += ch; }
-        script += "\")";
+    uint64_t serial = g_link_serial;
+    int64_t gone = mono_ms() - g_link.at;
+    int64_t wait = gone >= g_link_hold_ms ? 10 : g_link_hold_ms - gone + 20;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, wait * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (!g_link.on || g_link_serial != serial) return;   // taken, replaced or dropped since
+        if (!link_due()) link_arm();              // a block that came early (the two clocks differ over a sleep): again for the rest
+    });
+}
+static void link_tell() {
+    if (!g_link.on || link_due()) return;
+    string m;
+    dnmac::link_msg(m, g_link.credits, g_link.bad, g_link.code, g_link.invite, g_link.to);
+    if (g_view) {                                 // as to_page's script (dnmac::to_page_script), built in one buffer so that it can be wiped
+        string script;
+        dnmac::link_script(script, m);
+        // the NSString made of the script and WebKit's own copy of it are the system's: not ours to wipe
         [g_view evaluateJavaScript:ns_of(script) completionHandler:nil];
         dnlink::wipe(script);
     }
     dnlink::wipe(m);
 }
+// the page answered link_taken: the frame forgets what it held. Nothing held (a second answer, or one that came
+// after the drop): no line
+static void link_taken() {
+    if (!g_link.on) return;
+    string kind = link_kind();
+    link_wipe();
+    log_line("LINK", dnmac::link_taken_words(kind.c_str()));
+}
 static void link_from_outside(const string& address) {   // on the main thread
-    string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
-    if (address.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(address, code, invite, &why);
+    string code, invite, to; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+    if (address.size() <= dnlink::MAX_BYTES) kind = dnlink::outside(address, code, invite, to, &why);
+    // the dropped line keeps its words of section 137 for every address that is neither kind of link
     if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return; }
     link_wipe();
     g_link.on = true; g_link.at = mono_ms();
-    // held: the reader's own output and nothing else (digits, or an invite's text read once more)
+    g_link.credits = kind == dnlink::CREDITS || kind == dnlink::CREDITS_BAD;
+    // held: the reader's own output and nothing else (digits, an invite's text or an address, each read once more)
     if (kind == dnlink::FRIEND && dnlink::nine_digits(code)) g_link.code = code;
     else if (kind == dnlink::INVITE && dnlink::invite_text(invite, g_link.invite)) { }
-    else { dnlink::wipe(g_link.invite); g_link.bad = true; }
-    dnlink::wipe(code); dnlink::wipe(invite);
-    log_line("LINK", g_link.bad ? "a friend's link that is not whole: the page is told" :
-                     !g_link.invite.empty() ? "a friend's link (keyed): its invite goes to the page" : "a friend's link: its code goes to the page's field");
+    else if (kind == dnlink::CREDITS && dnlink::address_text(to, g_link.to)) { }
+    else { dnlink::wipe(g_link.invite); g_link.to.clear(); g_link.bad = true; }
+    dnlink::wipe(code); dnlink::wipe(invite); to.clear();
+    log_line("LINK", dnmac::link_came_words(g_link.credits, g_link.bad, !g_link.invite.empty()));
+    link_arm();
     show_window();
     link_tell();
 }
@@ -318,7 +352,7 @@ static void from_page(const string& text) {
         if (what == "start_engine") { if (g_es == ES_DOWN) start_engine("started by the page's request"); }
         else if (what == "theme") set_ground(m.flag("dark"));
         else if (what == "hello_state") { tell_state(); tell_window(); tell_platform(true); links_tell(); link_tell(); }   // 83: its system links (none); 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
         else if (what == "regions") regions_from_page(m);
         else if (what == "window") window_do(m.str("do"));
         else if (what == "size") {                // the first run's small window, or the main one (section 29), centred
@@ -470,7 +504,8 @@ static void finish() {
     g_quit = true;
     kept_write("the frame ended");                // 141.6: the window's place (43)
     wipe_secret("the frame ended", true);         // 141.2: the words' copy, while it is still the frame's own (31)
-    status_close();                               // 139.9: the item out of the bar, the flyout away
+    link_wipe();                                  // a link still held is not left in memory at the end (140.6)
+    status_close();                              // 139.9: the item out of the bar, the flyout away
     chan_shutdown();
     if (g_chan.joinable()) g_chan.join();
     hook_close();
@@ -532,14 +567,20 @@ static void look_changed() {                      // followed live: the ground f
 // 137.4: an address LaunchServices hands this program, running or just started (the window is made before the run
 // loop, so it is there). Four at once at most; each read as text, 139 bytes at most (LK-I13, 140.5: a longer one is
 // never turned into bytes and is dropped as `long`). The bytes made here are wiped (140.6); the system's own NSURL
-// and NSString are not ours to wipe
+// and NSString are not ours to wipe. Round P145: the bytes are taken straight into a buffer of this function's own
+// (getCString), not through an NSData the frame could not wipe (str_of's way). 142: the Credits place's address
+// link comes the same way
 - (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls {
     (void)app;
     NSUInteger n = 0;
     for (NSURL* u in urls) {
         if (n++ >= 4) { log_line("REFUSED", "more than four addresses handed over at once: the rest dropped"); break; }
         NSString* s = u.absoluteString;
-        string a = s.length <= dnlink::MAX_BYTES ? str_of(s) : string(dnlink::MAX_BYTES + 1, 'x');
+        char buf[4 * dnlink::MAX_BYTES + 1];      // 139 UTF-16 units are 417 bytes of UTF-8 at most
+        string a;
+        if (s.length <= dnlink::MAX_BYTES && [s getCString:buf maxLength:sizeof buf encoding:NSUTF8StringEncoding]) a = buf;
+        else a.assign(dnlink::MAX_BYTES + 1, 'x');   // too long, or not text: dropped as `long`, nothing of it read
+        { volatile char* vb = buf; for (size_t i = 0; i < sizeof buf; i++) vb[i] = 0; }
         link_from_outside(a);
         dnlink::wipe(a);
     }
@@ -736,6 +777,8 @@ int main(int argc, char** argv) {
         if (!cm.empty()) g_clip_ms = std::max(200, atoi(cm.c_str()));
         if (!ts.empty() && ts != "dark" && ts != "light") return 1;
         g_test_scheme = ts;
+        // a test switch, read with --test only: a held link's two minutes made shorter, so a test of its drop need not wait them
+        if (g_test) g_link_hold_ms = dnmac::link_hold_of(getenv("DN_TEST_LINK_HOLD_MS"));
         signal(SIGPIPE, SIG_IGN);                         // and SO_NOSIGPIPE on every socket
 
         g_data = arg_after(argc, argv, "--data");
@@ -764,6 +807,7 @@ int main(int argc, char** argv) {
         if (one == 1) return single_second();
         if (one != 0) return 1;
         log_line("START", string("dn-shell ") + VERSION + " (round " + ROUND + ", macos)" + (g_test ? ", test switches on" : ""));
+        if (g_link_hold_ms != dnmac::LINK_HOLD_MS) log_line("TEST", "a held link is dropped after " + std::to_string((long long)g_link_hold_ms) + " ms (a test: DN_TEST_LINK_HOLD_MS)");
         string mk = g_data + "/frame.running";
         {   // problems-spec 2: a marker while the frame runs; found at a start, the last run did not end cleanly
             if (access(mk.c_str(), F_OK) == 0) { log_line("NOTE", "the last run of the frame did not end cleanly"); J n = J::obj(); n.set("kind", "frame.unclean"); frame_note(n); }

@@ -221,7 +221,9 @@ def owner(line):
             st = "REC state=waiting left=%d mine=%d hash=%s" % (rs.get("left", 172800), rs.get("mine", 0), "ab" * 8) if rs.get("state") == "waiting" else "REC state=none"
             if rs.get("state") == "waiting" and not rs.get("old"):   # v9.8q: the two days passed and the others still heard (3b.11's return rule)
                 due = int(rs.get("due", 1 if rs.get("left", 172800) <= 0 else 0))
-                st += " due=%d hear=%d" % (due, rs.get("hear", 3600 if due else 0))
+                st += " due=%d hear=%d soon=%d" % (due, rs.get("hear", 3600 if due else 0), rs.get("soon", 0))   # soon=: v9.8u
+            if rs.get("stat_wait"):   # P145 (program-spec 143.6): the answer is what the node held when the line came, said that many seconds later
+                time.sleep(float(rs["stat_wait"]))
             rec = rs.get("ownrec", "")
             if not rec and rs.get("ownrec_file"):   # P142: the record the home's own file holds (written after the script, at the engine's start)
                 try:
@@ -252,6 +254,13 @@ def owner(line):
         if what == "recno":
             if rs.get("removed"):
                 return "err recno: this computer was removed\n"
+            if "cancel_once" in rs:   # P145 (143.10): the change ended a moment before this line, by the cause the script names ("": a node before v9.8u, no why)
+                why = rs.pop("cancel_once")
+                rs["state"] = "none"
+                rs.pop("pending", None)
+                keep()
+                say(dict({"ev": "recnew", "what": "cancelled"}, **({"why": why} if why else {})))
+                return "err recno: none waits\n"
             if rs.get("state") != "waiting":
                 return "err recno: none waits\n"
             if rs.get("recno", "ok") != "ok":
@@ -259,7 +268,7 @@ def owner(line):
             rs["state"] = "none"
             rs.pop("pending", None)
             keep()
-            say({"ev": "recnew", "what": "cancelled"})
+            say(dict({"ev": "recnew", "what": "cancelled"}, **({} if rs.get("old") else {"why": "stop-here"})))   # v9.8u: this computer's own stop
             return "ok\n"
     return "bad: dir owner ...\n"
 
@@ -309,7 +318,15 @@ def pay_time(sc, name):
 
 
 def pay(line):
-    """`dir pay status | ask | address | send | sends | history` (economy-protocol-spec 15.6; program-spec 138.11).
+    """one `dir pay` line: kept in MARKDIR/node-pay-<pid>.txt with the first line of its answer (`said`), then answered"""
+    out = pay_answer(line)
+    with open(os.path.join(mark, f"node-pay-{pid}.txt"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"line": line, "said": out.split("\n")[0], "mono": mono()}) + "\n")
+    return out
+
+
+def pay_answer(line):
+    """`dir pay status | ask | address | check | send | sends | history` (economy-protocol-spec 15.6; program-spec 138.11).
     MARKDIR/pay.json, read at each line; every figure is millionths of a credit:
     {"on": false -> `err pay: not on`; "build": false -> `err pay: not in this build`; "old": true -> a node before v9.8s
      (`bad:`); "owner": false -> `err pay: this computer has no owner`;
@@ -322,11 +339,26 @@ def pay(line):
      "send": a forced answer to a send of 1 or more; "fate": [[seconds after the one before, state, code], ...] played after
      a send is taken: each turns the transfer's state in the script and says the `pay` event; `applied` also writes the
      ledger's entry, lowers credits and sendable, moves the epoch and says `balance`;
-     "ask": a forced answer; "ask_silent": true: an ask brings no proof}
-    Each line taken is kept in MARKDIR/node-pay-<pid>.txt."""
-    with open(os.path.join(mark, f"node-pay-{pid}.txt"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"line": line, "mono": mono()}) + "\n")
+     "ask": a forced answer; "ask_silent": true: an ask brings no proof;
+     "key": ok | none | moving | replaced, the PAY line's last field (v9.8u; "": the field absent, as "check": "old" also makes it);
+     "check": "old" -> `dir pay check` is not known (the usage line of mt-node v9.8s and v9.8t); else it is answered as
+     v9.8u answers it (program-spec 143.1);
+     two keys played ONCE, at the next line of any kind, then taken out of the script (program-spec 143.2):
+     "say_once": "stale" | "balance" -> the `pay` event of that word (stale: an answer of the ledger refused, 15.6);
+     "forget_once": true -> the node's marks of the pages above are lost, as after its restart: a page below the newest
+     is then answered `err pay history: ask the page above it first`}"""
     sc = pay_script()
+    if sc is not None and (sc.get("say_once") or sc.get("forget_once")):
+        once = {}
+
+        def take(x):
+            once["say"], once["forget"] = x.pop("say_once", None), x.pop("forget_once", None)
+        pay_change(take)
+        if once.get("forget"):
+            PAYP["held"], PAYP["anchors"] = None, set()
+        if once.get("say") in ("stale", "balance"):
+            say({"ev": "pay", "what": once["say"]})
+        sc = pay_script()
     if sc is None or sc.get("on") is False:
         return "err pay: not on\n"
     if sc.get("build") is False:
@@ -344,10 +376,13 @@ def pay(line):
             return sc["status"]
         waiting = len([x for x in sends if x.get("state") in ("waiting", "registered")])
         return ("PAY home=%d registered=%d address=%s credits=%d confirming=%d held=%d debt=%d withheld=%d sendable=%d held-from-sending=%d hold=%s "
-                "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=%d\nok\n" % (
+                "epoch=%d proven-at=%d asked-at=%d path=%s sends-waiting=%d%s\nok\n" % (
                     sc.get("home", 1), sc.get("registered", 1), sc.get("address", "-"), sc.get("credits", 0), sc.get("confirming", 0), sc.get("held", 0),
                     sc.get("debt", 0), sc.get("withheld", 0), 0 if hold != "none" else sc.get("sendable", 0), 0 if hold == "none" else 1, hold,
-                    sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), waiting))
+                    sc.get("epoch", 1), pay_time(sc, "proven"), pay_time(sc, "asked"), sc.get("path", "forwarder"), waiting,
+                    # v9.8u (round 962): key=ok|none|moving|replaced at the line's end; "key" in the script, else ok when
+                    # registered and none when not; a node before it ("check": "old", or "key": "") sends no such field
+                    "" if sc.get("check") == "old" or sc.get("key") == "" else " key=" + sc.get("key", "ok" if sc.get("registered", 1) else "none")))
     if what == "ask" and len(w) == 3:
         if "ask" in sc:
             return sc["ask"] + "\n"
@@ -368,6 +403,14 @@ def pay(line):
         return "ok asked\n"
     if what == "address" and len(w) == 3:
         return "ok " + sc["address"] + "\n" if sc.get("address", "-") != "-" else "err pay address: not known yet\n"
+    if what == "check" and sc.get("check") != "old":   # mt-node v9.8u: the address judged as `send` judges it, nothing signed or sent
+        if len(w) != 4:
+            return "err pay check: dir pay check ADDRESS\n"
+        if not pay_addr_ok(w[3]):
+            return "err pay check: the address does not check\n"
+        if w[3] == sc.get("address"):
+            return "err pay check: your own address\n"
+        return "ok\n"
     if what == "sends" and len(w) == 3:
         return "".join("SEND id=%s to=%s amount=%d time=%d state=%s code=%d\n" % (x["id"], x["to"], x["amount"], x["time"], x.get("state", "waiting"), x.get("code", 0)) for x in sends) + "ok\n"
     if what == "send":   # the real node's order (mt-node v9.8s): the form, the home, the address, the amount, one's own, a hold, eight waiting
@@ -451,7 +494,7 @@ def pay(line):
             say({"ev": "pay", "what": "history"})
         threading.Thread(target=page, daemon=True).start()
         return "ok asked\n"
-    return "err pay: dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n"
+    return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n"   # the real node's usage line, word for word (P145: it began `err pay:` here, which no node says)
 
 
 def owner_refusal(sc, what, w):
@@ -514,7 +557,7 @@ def friend(line):
         return "ok\n"
     if what == "status":
         st = [x.split(" ")[2] for x in sc.get("lines", []) if x.startswith("FRIEND ") and len(x.split(" ")) > 2]
-        return "FRC home=%s mutual=%d unconfirmed=%d ended=%d mydev=1 met=0 sum_out=0 sum_in=0 msg_out=0 msg_in=0 bad=0 over=0\n" % (
+        return "FRC home=%s mutual=%d unconfirmed=%d ended=%d mydev=1 met=0 sum_out=0 sum_in=0 msg_out=0 msg_in=0 bad=0 over=0 meet_over=0\n" % (
             "no" if sc.get("home") is False else "yes", st.count("state=mutual"), st.count("state=unconfirmed"), st.count("state=ended"))
     if what in ("name", "end") and len(w) >= 4:
         ans = sc.get(what) or friend_refusal(sc, w) or "ok"
@@ -569,7 +612,10 @@ def frinvite(sc, w):
     3b.12, mt-node v9.8r; program-spec 140, P143), answered in the real node's forms as friends.json's "invite" scripts
     them: {"new"|"take": {"answer", "events": [[seconds, an invite event's fields], ...]}, "orphan": "made"|"taken" (that
     slot holds a run from the start, one whose end the engine never saw, until a cancel), "kept": seconds (a made invite
-    that waits from the start with that long left: the node took it up from its file)}. No "invite" in the script:
+    that waits from the start with that long left: the node took it up from its file), "status_none": N (the first N
+    `invite-status` lines of this node answer none on both sides, as a node that has not read its file yet; P145),
+    a step's "wait": seconds before its answer (P145: a cancel can come meanwhile)}. An event's fields are said as the
+    script gives them: `"said": "other"` (v9.8u, a refusal the other side said) is one of them. No "invite" in the script:
     the usage line of a node before v9.8r. Its events are `{"ev": "invite", "side": "made"|"taken", ...}`; an event's
     "_lines" are added to the script's lines first (the new friend), as frpake's. A slot holds one run: a second
     `invite-new` or `invite-take` is `busy invite`; a run lives from an answer `invite ...` or `ok` until its `done` or
@@ -585,6 +631,9 @@ def frinvite(sc, w):
     if isc.get("kept") and not INV["made"].get("kept_done"):
         INV["made"].update(kept_done=True, live=True, state="waiting", until=mono() + float(isc["kept"]))
     if what == "invite-status" and len(w) == 3:
+        INV["asks"] = INV.get("asks", 0) + 1
+        if INV["asks"] <= int(isc.get("status_none", 0)):   # P145 (143.4): a node that has not read its file yet
+            return "INVITE side=made state=none\nINVITE side=taken state=none"
         if "status" in isc:
             return isc["status"].rstrip("\n")
         out = []
@@ -623,6 +672,8 @@ def frinvite(sc, w):
         return "err the invite's text does not check"
     step = isc.get("new" if new else "take") or INV_DEFAULT["new" if new else "take"]
     ans = step.get("answer", INV_DEFAULT["new" if new else "take"]["answer"])
+    if step.get("wait"):
+        time.sleep(float(step["wait"]))
     s["gen"] += 1
     gen = s["gen"]
     s["live"] = ans == "ok" or ans.startswith("invite ")
@@ -691,6 +742,8 @@ def frpake(line):
     step = sc.get("pake", {}).get(key, FRPAKE_DEFAULT.get(key, {"answer": "ok", "events": []}))
     side = FRPAKE["side"]
     ans = step.get("answer", "ok")
+    if step.get("wait"):   # P145: seconds before the answer (a cancel can come meanwhile)
+        time.sleep(float(step["wait"]))
     FRPAKE["gen"] += 1
     gen = FRPAKE["gen"]
     if key in ("show", "enter"):

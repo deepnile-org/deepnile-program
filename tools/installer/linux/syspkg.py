@@ -110,7 +110,43 @@ def read_stage(stage, version):
             stop("the stage lacks program/icons/deepnile-%d.png" % n, 2)
     if "installed-by" in files or "pkgcheck.sh" in files:
         stop("the stage holds installed-by or pkgcheck.sh: they are the package's own", 2)
+    if "licenses/LICENSES.txt" not in files:
+        stop("the stage lacks program/licenses/LICENSES.txt (build.sh stages the licence texts: stage_licenses.py)", 2)
     return prog, files
+
+
+def licence_rows(prog):
+    """the stage's own list of its licence texts (stage_licenses.py wrote it): [(file, component, licence, its bytes)],
+    in the list's order; a line that names no file of the folder, or a file of the folder no line names, stops the tool"""
+    folder = os.path.join(prog, "licenses")
+    with open(os.path.join(folder, "LICENSES.txt"), encoding="utf-8") as f:
+        lines = [ln for ln in f.read().splitlines() if ln.strip() and not ln.startswith("#")]
+    rows = []
+    for ln in lines:
+        w = [x.strip() for x in ln.split(" | ")]
+        if len(w) != 3 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(?:txt|md)", w[0]) or not os.path.isfile(os.path.join(folder, w[0])):
+            stop("the stage's licenses/LICENSES.txt has a line that is not 'FILE | COMPONENT | LICENCE' of a file beside it: %r" % ln[:80], 2)
+        with open(os.path.join(folder, w[0]), "rb") as f:
+            rows.append((w[0], w[1], w[2], f.read()))
+    named = {r[0] for r in rows} | {"LICENSES.txt"}
+    if not rows or set(os.listdir(folder)) != named or len(named) != len(rows) + 1:
+        stop("the stage's licenses folder and its LICENSES.txt do not name the same files", 2)
+    return rows
+
+
+def copyright_text(rows):
+    """Debian's /usr/share/doc/deepnile/copyright (Debian Policy 12.5: the copyright and the distribution licence,
+    verbatim): who made the package, then every licence text of the package as it is, under a line that names its part.
+    Plain text, not the machine-readable form: the texts are the parts' own files and are not reflowed to fit one."""
+    out = ("DeepNile, packaged by its makers: https://deepnile.com\n\n"
+           "Copyright 2026 MT THEMES LTD. DeepNile is licensed under the Apache License 2.0. The parts it carries keep\n"
+           "their own licences. Every text below is also a file in /opt/deepnile/licenses, under the name given.\n")
+    for name, comp, lic, data in rows:
+        text = data.decode("utf-8", "replace").replace("\r\n", "\n")
+        out += "\n" + "-" * 72 + "\n%s\n%s (/opt/deepnile/licenses/%s)\n" % (comp, lic, name) + "-" * 72 + "\n\n" + text
+        if not text.endswith("\n"):
+            out += "\n"
+    return out
 
 
 def put(path, data, mode):
@@ -133,6 +169,14 @@ def payload(root, prog, files, kind, key_asc):
         put(os.path.join(opt, "pkgcheck.sh"), f.read(), 0o755)
     put(os.path.join(root, "usr", "share", "applications", APP_ID + ".desktop"), ENTRY, 0o644)
     put(os.path.join(root, "usr", "share", "applications", APP_ID + ".link.desktop"), LINK_ENTRY, 0o644)   # 137.4
+    # the licences where each family looks for them (round P145, E.14 (m)), beside the texts /opt/deepnile/licenses holds
+    # on every system: Debian's one copyright file; Fedora's licence folder, each text a file of its own (%license)
+    rows = licence_rows(prog)
+    if kind == "deb":
+        put(os.path.join(root, "usr", "share", "doc", "deepnile", "copyright"), copyright_text(rows), 0o644)
+    else:
+        for name, _, _, data in rows:
+            put(os.path.join(root, "usr", "share", "licenses", "deepnile", name), data, 0o644)
     for n in ICONS:
         with open(os.path.join(prog, "icons", "deepnile-%d.png" % n), "rb") as f:
             put(os.path.join(root, "usr", "share", "icons", "hicolor", "%dx%d" % (n, n), "apps", APP_ID + ".png"), f.read(), 0o644)
@@ -305,6 +349,8 @@ rm -f %(mark)s
 /usr/share/applications/%(app)s.desktop
 /usr/share/applications/%(app)s.link.desktop
 %(icons)s
+%%dir /usr/share/licenses/deepnile
+%(licenses)s
 %%config(noreplace) /etc/yum.repos.d/deepnile.repo
 /etc/pki/rpm-gpg/RPM-GPG-KEY-deepnile
 /etc/dnf/libdnf5-plugins/actions.d/deepnile.actions
@@ -322,8 +368,9 @@ def build_rpm(stage, version, out, key_asc, home, fpr):
         payload(root, prog, files, "rpm", key_asc)
         spec = os.path.join(t, "deepnile.spec")
         icons = "\n".join("/usr/share/icons/hicolor/%dx%d/apps/%s.png" % (n, n, APP_ID) for n in ICONS)
+        licenses = "\n".join("%%license /usr/share/licenses/deepnile/%s" % r[0] for r in licence_rows(prog))
         put(spec, RPM_SPEC % {"version": version, "summary": SUMMARY, "description": DESCRIPTION, "payload": root,
-                              "mark": MARK, "app": APP_ID, "icons": icons, "pkquit": PKQUIT, "keepout": KEEPOUT}, 0o644)
+                              "mark": MARK, "app": APP_ID, "icons": icons, "licenses": licenses, "pkquit": PKQUIT, "keepout": KEEPOUT}, 0o644)
         top = os.path.join(t, "top")
         run(["rpmbuild", "-bb", "--quiet", "--define", "_topdir " + top, "--define", "_rpmdir " + os.path.join(t, "rpms"), spec])
         name = "deepnile-%s-1.x86_64.rpm" % version

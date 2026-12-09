@@ -49,6 +49,10 @@ for f in bridge.js frame.js frame.css sheet.js sheet.css; do cp "$UI/shell/$f" "
 for f in kit.css kit.js tokens.css brand.js; do cp "$UI/kit/$f" "$P/ui/kit/$f" || exit 2; done
 cp -r "$UI/kit/fonts" "$P/ui/kit/fonts" && cp -r "$UI/vendor" "$P/ui/vendor" || exit 2
 for n in 16 22 24 32 48 64 128 256; do cp "$ROOT/tools/app/shell/linux/icons/deepnile-$n.png" "$P/icons/" || exit 2; done
+# the licence texts of what this package carries (round P145, E.14 (m)): program/licenses, from tools/installer/licenses,
+# each text checked against its list first; with --set the texts of what the network's programs are built on go in too
+python3 "$ROOT/tools/installer/stage_licenses.py" --system linux ${SET:+--with-set} --out "$P/licenses" \
+  || { echo "the licence texts: not staged (stage_licenses.py stopped)"; exit 3; }
 if [ -n "$SET" ]; then   # 98.4: the set and the metadata, checked, into program/ (pack.py's 0755 list names mt-node and mt-block)
   python3 "$ROOT/tools/installer/stage_net.py" --form linux-x86_64 --version "$VERSION" --set "$SET" --set-files "$SETFILES" \
     ${META:+--metadata "$META"} --out "$P" || { echo "the network's files: not staged (stage_net.py stopped)"; exit 3; }

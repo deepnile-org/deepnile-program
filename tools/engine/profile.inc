@@ -471,7 +471,7 @@ static void net_event(Child& c, const string& line) {
     if (ev == "pake") { if (e.str("kind") == "friend") frs_event(e); else pair_event(e); return; }   // section 92 (P83): link-pake-spec 12.3; the friend's run apart (133.1, FRD-I6)
     if (ev == "invite") { frs_inv_event(e); return; }    // section 140 (P143): directory-spec 3b.12's event, to the keyed run alone
     if (ev == "friend") { g_frs_want = true; return; }   // section 133.1 (P135): directory-spec 3b.10's event
-    if (ev == "recnew") { rc_wanted(); return; }     // section 135 (P137): directory-spec 3b.11's event
+    if (ev == "recnew") { rc_event(e); return; }     // section 135 (P137): directory-spec 3b.11's event
     if (ev == "pay") { crn_event(e); return; }       // 138.11 (P144): economy-protocol-spec 15.6's event: what changed, never a figure
     if (ev == "partner") {
         J ps = g_net.get("partners") ? *g_net.get("partners") : J::obj();
@@ -486,6 +486,7 @@ static void net_event(Child& c, const string& line) {
         g_net.set("meter", m);
     } else if (ev == "owner") {
         g_net.set("owner", e.str("what"));
+        if (e.str("what") == "paired") devs_replaced_set(false, "paired again");   // 144.3
         g_devs_want = true;   // section 132.1 (P134): its list asked again
     } else if (ev == "fallback") {
         string st = e.str("state");

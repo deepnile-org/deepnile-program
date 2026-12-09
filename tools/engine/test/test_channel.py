@@ -239,7 +239,51 @@ def cc9():
         e.close()
 
 
-TESTS = {"CC1": cc1, "CC2": cc2, "CC3": cc3, "CC4": cc4, "CC5": cc5, "CC6": cc6, "CC7": cc7, "CC9": cc9}
+# 143.3 (P145): the ops a page of this version calls and that no other case of this file names; the list `hello`
+# gives must hold each. Written here by hand, so that an op taken out of the engine's list by mistake is seen.
+CC31_OPS = ["state.get", "state.watch", "unwatch", "prefs.get", "prefs.set", "legal.get", "legal.agree", "engine.quit", "log.tail", "diag.make",
+            "device.pair.new", "device.pair.enter", "device.pair.approve", "device.pair.cancel", "device.pair.get", "device.list", "device.rename", "device.remove",
+            "friend.list", "friend.invite", "friend.invite.cancel", "friend.accept", "friend.rename", "friend.remove", "friend.link", "friend.take",
+            "id.get", "id.owner.new", "id.recovery.show", "id.recovery.check", "id.recovery.skip", "id.recovery.renew", "id.recovery.cancel", "id.recovery.stop",
+            "advice.get", "advice.decline"]
+CC31_CREDITS = ["credits.get", "credits.history", "credits.send", "credits.watch", "credits.link"]
+
+
+def cc31():
+    """the hello's list of ops: no op twice, the fixed list in it, each listed op known, the credits' five with a source alone"""
+    out = []
+    import test_credits as TC
+    for name, env in (("no source of credits", False), ("a test's file as the source", True)):
+        e = Engine()
+        if env:
+            TC.script(e)                                     # the stand-in ledger's file (138.3)
+            e.extra = list(e.extra) + ["--credits-source", TC.source(e)]
+        e.start()
+        try:
+            c = e.chan(hello=False)
+            ops = (c.hello(e.token).get("r") or {}).get("ops") or []
+            twice = sorted({o for o in ops if ops.count(o) > 1})
+            missing = [o for o in CC31_OPS if o not in ops]
+            cr = [o for o in CC31_CREDITS if o in ops]
+            unknown = []
+            for o in ops:
+                if o == "engine.quit":
+                    continue
+                r = c.call(o)
+                if (r.get("err") or {}).get("code") == "unknown_op":
+                    unknown.append(o)
+            not_listed = c.call("no.such.op")
+            want_cr = CC31_CREDITS if env else []
+            out.append((name, not twice and not missing and not unknown and cr == want_cr and (not_listed.get("err") or {}).get("code") == "unknown_op",
+                        f"{len(ops)} ops; twice {twice or 'none'}; of the fixed list missing {missing or 'none'}; listed and not known {unknown or 'none'}; the credits' ops listed {len(cr)} of 5 "
+                        f"(wanted {len(want_cr)}); an op not listed is {(not_listed.get('err') or {}).get('code')}"))
+            c.close()
+        finally:
+            e.close()
+    report("CC31", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (143.3)")
+
+
+TESTS = {"CC1": cc1, "CC2": cc2, "CC3": cc3, "CC4": cc4, "CC5": cc5, "CC6": cc6, "CC7": cc7, "CC9": cc9, "CC31": cc31}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

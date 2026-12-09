@@ -181,6 +181,11 @@
       note.innerHTML = '<div class="dn-warn" id="dv-gone"><p><b>' + esc(t("dv.gone.t")) + "</b></p><p>" + esc(t("dv.gone.s")) + "</p></div>";
       return;
     }
+    if (L && L.replaced) {   /* 144.3: a recovery on another computer replaced this owner key: that alone, until this computer is added again */
+      top.hidden = rowsEl.hidden = true; note.hidden = false;
+      note.innerHTML = '<div class="dn-warn" id="dv-repl"><p><b>' + esc(t("dv.repl.t")) + "</b></p><p>" + esc(t("dv.repl.s")) + "</p></div>";
+      return;
+    }
     if (!L) {   /* no owner yet (not_ready): section 95's card alone, where this computer joins; or the engine's refusal */
       top.hidden = rowsEl.hidden = true; note.hidden = true; note.innerHTML = "";
     } else {

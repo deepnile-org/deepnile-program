@@ -419,6 +419,57 @@ def rn13():
         e.close()
 
 
+def rn16():
+    """143.6 (RW-I8): an answer of the node asked before this computer's own stop is not believed after it"""
+    e, c, w, nw, rec0 = waiting()
+    try:
+        c.call("state.watch")
+        stats = lambda: len([x for x in taken(e) if x == "dir owner recstat"])   # noqa: E731
+        had = wait_for(lambda: change(c), 10)
+        rscript(e, **dict(rread(e), stat_wait=2.0))         # the node's answers to recstat now come 2 s after what they say was read
+        n0 = stats()
+        slow = wait_for(lambda: stats() > n0, 70 * e.scale + 10, 0.05)   # the engine's own next look: a line the node has taken and not yet answered
+        st = c.call("id.recovery.stop")
+        gone_at_once = change(c) is None
+        back = wait_for(lambda: change(c) is not None, 5, 0.1)   # the slow answer (waiting, read before the stop) comes within these seconds
+        asked_again = wait_for(lambda: stats() > n0 + 1, 10)
+        ok = bool(had) and bool(slow) and st.get("ok") is True and gone_at_once and not back and bool(asked_again) and rec_hex(e) == rec0
+        report("RN16", ok, f"a change waited {bool(had)}; the stop came while a look was out {bool(slow)} and was taken {st.get('ok')}; no change shown after it {gone_at_once}, and the older answer did not "
+               f"bring it back {not back}; the node was asked again {bool(asked_again)}; the file's record unchanged {rec_hex(e) == rec0} (RW-I8)")
+        c.close()
+    finally:
+        e.close()
+
+
+def rn17():
+    """143.10: why a waiting change ended, as the node's event says it: each word, an own stop, and none"""
+    out = []
+    for word, want in (("stop", "stop"), ("removed", "removed"), ("recovery", "recovery"), ("owner", "owner"), ("a word of a later node", None), ("", None)):
+        e, c, ok_up = joined_with(state="waiting", left=90000, mine=0, ownrec="ab" * 141, cancel_once=word)
+        try:
+            wait_for(lambda: change(c), 10)
+            c.call("state.watch")
+            st = err(c.call("id.recovery.stop"))            # the node: none waits (it ended a moment before, by that cause)
+            ev = c.wait_event(lambda m: m.get("ev") == "state.changed" and ((m.get("d") or {}).get("recovery") or {}).get("ended"), 8)
+            rec = ((ev or {}).get("d") or {}).get("recovery") or {}
+            out.append((word or "no why (an older node)", ok_up and st == ("not_available", "none") and rec.get("ended") == "stopped" and rec.get("why") == want, f"ended {rec.get('ended')!r}, why {rec.get('why')!r}"))
+            c.close()
+        finally:
+            e.close()
+    e, c, w, nw, rec0 = waiting()
+    try:
+        c.call("state.watch")
+        wait_for(lambda: change(c), 10)
+        st = c.call("id.recovery.stop")                     # this computer's own stop: the node says `stop-here`, told to no page
+        wait_for(lambda: False, 1.5)
+        told = [m for m in c.events if m.get("ev") == "state.changed" and ((m.get("d") or {}).get("recovery") or {}).get("why")]
+        out.append(("this computer's own stop", st.get("ok") is True and not told and change(c) is None, f"the stop {st.get('ok')}; a why told to the pages {bool(told)}"))
+        c.close()
+    finally:
+        e.close()
+    report("RN17", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (143.10)")
+
+
 def rn9():
     """the log, the state file and the diagnostics hold no word, seed or signature (RW-I2)"""
     e, c, w, ok_up = home(True, "ok applied")
@@ -444,7 +495,7 @@ def rn9():
         e.close()
 
 
-TESTS = {"RN1": rn1, "RN2": rn2, "RN3": rn3, "RN4": rn4, "RN5": rn5, "RN6": rn6, "RN7": rn7, "RN8": rn8, "RN9": rn9, "RN10": rn10, "RN11": rn11, "RN12": rn12, "RN13": rn13}
+TESTS = {"RN1": rn1, "RN2": rn2, "RN3": rn3, "RN4": rn4, "RN5": rn5, "RN6": rn6, "RN7": rn7, "RN8": rn8, "RN9": rn9, "RN10": rn10, "RN11": rn11, "RN12": rn12, "RN13": rn13, "RN16": rn16, "RN17": rn17}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

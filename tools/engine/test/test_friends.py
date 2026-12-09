@@ -803,7 +803,7 @@ def fd23():
                 os.kill(p, signal.SIGTERM)
             except OSError:
                 pass
-        failed = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 45)
+        failed = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 45 + 40 * e.scale)   # P145 (143.4): after the five asks, 37 s on the test's clock
         i3 = invite(c) or {}
         out.append(("the node came back with no invite", ok_up and bool(failed) and i3.get("why") == "node_gone" and "link" not in i3, f"{i3.get('state')} {i3.get('why')}, no link left {'link' not in i3}"))
         c.close()
@@ -837,6 +837,9 @@ def fd24():
         runs = [n for n, v in (("the made invite's text", INV), ("the taken invite's text", live)) for k in range(0, 121 - 20, 7) if v[k:k + 20] in text]
         leaks = sorted(set(runs)) + [n for n, v in (("a link", LINK), ("an owner key", FC), ("a device key", C1), ("a name", C_NAME), ("the typed name", "Typed name"), ("the second name", "Second name"),
                                                     ("the code", CODE)) if v in text]
+        # P145 (143.9): the answers that carried a text were sent and their copies wiped; a list asked after holds none of the ended invite
+        after = json.dumps(c.call("friend.list"), ensure_ascii=False)
+        leaks += [n for n, v in (("the made invite's text in a later list", INV), ("the taken invite's text in a later list", live)) if v in after]
         ok = ok_up and not leaks and "the invite: showing, with its code" in log and "the node refused the invite's take (invite)" in log
         report("FD24", ok, f"the log and the diagnostics file after an invite made and used, links read, an invite taken and told used, and a refused take: {leaks or 'no text, no link, no key, no name and no code'} "
                f"(LK-I12, FRD-I4); the log's own lines there {'the invite: showing, with its code' in log}/{'the node refused the invite' in log}")
@@ -845,8 +848,120 @@ def fd24():
         e.close()
 
 
+def fd25():
+    """143.4: `invite-status` asked again: an invite found at the node's third answer; five asks, then none"""
+    out = []
+    asks = lambda e: len([x for x in taken(e) if x == "dir friend invite-status"])   # noqa: E731
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={"kept": 5000, "status_none": 2})
+    try:
+        known(c, 0)
+        found = wait_for(lambda: (invite(c) or {}).get("found") is True, 10 * e.scale + 10)
+        i = invite(c) or {}
+        n = asks(e)
+        wait_for(lambda: False, 3)
+        out.append(("found at the third answer", ok_up and bool(found) and i.get("state") == "showing" and i.get("keyed") is True and n == 3 and asks(e) == 3,
+                    f"found {bool(found)}, shown {i.get('state')}; asked {n} times, and no more after {asks(e) == n}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([], pake={"show": SHOW}, invite={"status_none": 99})
+    try:
+        known(c, 0)
+        five = wait_for(lambda: asks(e) >= 5, 40 * e.scale + 10)
+        wait_for(lambda: False, 25 * e.scale + 2)
+        said = "the node holds no invite of this home (asked 5 times)" in e.log()
+        out.append(("five asks, then none", ok_up and bool(five) and asks(e) == 5 and invite(c) is None and said, f"asked {asks(e)} times; no invite shown {invite(c) is None}; the log says so {said}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = home([], pake={"show": SHOW})   # a node before v9.8r: its usage line is another form, asked once
+    try:
+        known(c, 0)
+        wait_for(lambda: asks(e) >= 1, 10)
+        wait_for(lambda: False, 8 * e.scale + 2)
+        out.append(("an older node is asked once", ok_up and asks(e) == 1, f"asked {asks(e)} time(s)"))
+        c.close()
+    finally:
+        e.close()
+    report("FD25", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (143.4, FRD-I12)")
+
+
+def fd26():
+    """143.5: a cancel while friend.invite, friend.accept or friend.take waits for the node: no run after it, the node's run ended"""
+    import threading
+    out = []
+    why = lambda r: ((r.get("err") or {}).get("d") or {}).get("why")   # noqa: E731
+    code = lambda r: (r.get("err") or {}).get("code")   # noqa: E731
+    slow_new = {"answer": f"invite {INV} life 86400", "wait": 1.5, "events": [[0.1, {"state": "waiting"}]]}
+    slow_show = dict(SHOW, wait=1.5)
+    slow_enter = {"answer": "ok", "wait": 1.5, "events": [[0.1, {"state": "looking", "dropped": 0}]]}
+    slow_take = {"answer": "ok", "wait": 1.5, "events": [[0.1, {"state": "looking"}]]}
+    cases = (("friend.invite, the keyed line", {"name": A_NAME}, "friend.invite", dict(pake={"show": SHOW}, invite={"new": slow_new}), "dir friend invite-new", ("friend", "dir friend invite-cancel made")),
+             ("friend.invite, the code's line", {"name": A_NAME}, "friend.invite", dict(pake={"show": slow_show}), "pake show", ("frpake", "pake cancel friend")),
+             ("friend.accept", {"code": CODE, "name": A_NAME}, "friend.accept", dict(pake={"enter": slow_enter}), "pake enter", ("frpake", "pake cancel friend")),
+             ("friend.take", {"invite": inv_live(), "name": A_NAME}, "friend.take", dict(pake={"show": SHOW}, invite={"take": slow_take}), "dir friend invite-take", ("friend", "dir friend invite-cancel taken")))
+    for name, args, op, sc, line, (where, end_line) in cases:
+        e, c, ok_up = home([], **sc)
+        try:
+            known(c, 0)
+            c2 = e.chan()
+            got = {}
+            th = threading.Thread(target=lambda: got.update(r=c2.call(op, args)), daemon=True)
+            th.start()
+            asked = wait_for(lambda: any(x.startswith(line) for x in taken(e, "friend") + taken(e, "frpake")), 5, 0.05)
+            cn = c.call("friend.invite.cancel")
+            th.join(10)
+            r = got.get("r") or {}
+            ended = wait_for(lambda: end_line in taken(e, where), 5)
+            wait_for(lambda: False, 0.8)   # the run's own events, had it lived
+            i = invite(c)
+            again = c.call("friend.invite.cancel")
+            out.append((name, ok_up and bool(asked) and cn.get("ok") is True and code(r) == "not_available" and why(r) == "cancelled" and bool(ended) and i is None and again.get("ok") is True,
+                        f"the node was being asked {bool(asked)}; the cancel {cn.get('ok')}; the op answered {code(r)} {why(r)!r}; the node's run ended ({end_line!r}) {bool(ended)}; no run after it {i is None}"))
+            c2.close()
+            c.close()
+        finally:
+            e.close()
+    report("FD26", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (143.5, FRD-I13)")
+
+
+def fd27():
+    """143.7 and 144.2: `not found` has its own word; a refusal the other side said is worded as the other side's"""
+    out = []
+    for word, said, want in (("not found", None, "not_found"), ("too many friends", "other", "full_other"), ("old owner", "other", "old_other"), ("clocks apart", "other", "clock"),
+                             ("too many friends", None, "full"), ("old owner", None, "own")):
+        ev = dict({"state": "failed", "why": word}, **({"said": said} if said else {}))
+        enter = {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}], [0.3, ev]]}
+        e, c, ok_up = home([], pake={"enter": enter})
+        try:
+            known(c, 0)
+            r = c.call("friend.accept", {"code": CODE, "name": A_NAME})
+            end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+            i = invite(c) or {}
+            out.append((f"a code: {word}" + (" (said by the other side)" if said else ""), ok_up and r.get("ok") and bool(end) and i.get("why") == want and word not in json.dumps(i), f"{i.get('why')}"))
+            c.close()
+        finally:
+            e.close()
+    for word, said, want in (("too many friends", "other", "full_other"), ("old owner", "other", "old_other"), ("too many friends", None, "full")):
+        ev = dict({"state": "failed", "why": word}, **({"said": said} if said else {}))
+        take = {"answer": "ok", "events": [[0.1, {"state": "looking"}], [0.3, {"state": "signing"}], [0.3, ev]]}
+        e, c, ok_up = home([], invite={"take": take})
+        try:
+            known(c, 0)
+            r = c.call("friend.take", {"invite": inv_live(), "name": A_NAME})
+            end = wait_for(lambda: (invite(c) or {}).get("state") == "failed", 6)
+            i = invite(c) or {}
+            out.append((f"an invite taken: {word}" + (" (said by the other side)" if said else ""), ok_up and r.get("ok") and bool(end) and i.get("why") == want and word not in json.dumps(i), f"{i.get('why')}"))
+            c.close()
+        finally:
+            e.close()
+    bad = [f"{n}: {d}" for n, ok, d in out if not ok]
+    report("FD27", not bad, f"{len(out)} endings: no computer showed the code is `not_found`; the other side's full list and replaced owner key are `full_other` and `old_other`, this side's stay `full` and `own`: "
+           f"{bad or 'all as wanted'} (143.7, 144.2)")
+
+
 TESTS = {"FD1": fd1, "FD2": fd2, "FD3": fd3, "FD4": fd4, "FD5": fd5, "FD6": fd6, "FD7": fd7, "FD8": fd8, "FD9": fd9, "FD10": fd10, "FD11": fd11, "FD12": fd12, "FD13": fd13, "FD14": fd14, "FD15": fd15, "FD16": fd16,
-         "FD17": fd17, "FD18": fd18, "FD19": fd19, "FD20": fd20, "FD21": fd21, "FD22": fd22, "FD23": fd23, "FD24": fd24}
+         "FD17": fd17, "FD18": fd18, "FD19": fd19, "FD20": fd20, "FD21": fd21, "FD22": fd22, "FD23": fd23, "FD24": fd24, "FD25": fd25, "FD26": fd26, "FD27": fd27}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

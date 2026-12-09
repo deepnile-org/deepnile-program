@@ -1,7 +1,8 @@
-// The invite link of Friends (docs/program-spec.md 137 and 140), in its two forms:
+// The program's links from outside. The invite link of Friends (docs/program-spec.md 137 and 140), in its two forms:
 //   deepnile://friend/<nine digits>                       the code a person could read aloud (133.2), written as an address
 //   deepnile://friend/k<120 base32 characters>            the keyed invite (directory-spec 3b.12): 121 characters of text
-// The one reader of both, compiled as it is into the engine (friend.invite makes the link, friend.link reads one) and
+//   deepnile://credits/<40 hexadecimal characters>        an owner's address for the Credits place (142)
+// The one reader of them, compiled as it is into the engine (friend.invite makes the link, friend.link reads one) and
 // into the three frames (an address the system hands to the program). Plain C++: no system call, no allocation but
 // the strings'.
 //
@@ -104,16 +105,61 @@ inline std::string friend_make(const std::string& code) { return nine_digits(cod
 // The link of an invite's text; empty unless the text is one.
 inline std::string invite_make(const std::string& text) { std::string t; if (!invite_text(text, t)) return std::string(); std::string l = "deepnile://friend/" + t; wipe(t); return l; }
 
+// The link of an owner's address in the Credits place (program-spec 142): deepnile://credits/<40 hexadecimal characters>.
+// It carries the address and nothing else: no amount, no name, no query. The reader checks its form alone (40
+// characters of 0-9, a-f in either case, given in lower); whether the address checks is the node's to say, at Review,
+// as for a typed one (138.11). A link never drafts and never sends: it fills the address's field (AL-I1).
+static const size_t ADDRESS_CHARS = 40;
+inline bool address_text(const std::string& s, std::string& out) {
+    out.clear();
+    if (s.size() != ADDRESS_CHARS) return false;
+    for (char c : s) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+    out = s;
+    for (char& c : out) if (c >= 'A' && c <= 'F') c = (char)(c - 'A' + 'a');
+    return true;
+}
+// Reads an address link. nullptr: it is one and ADDRESS holds its 40 characters, lower case. Else one fixed word:
+// "long", "form", "scheme" as friend_parse's; "kind" (not deepnile://credits); "address" (a credits link whose part
+// after the slash is not exactly 40 hexadecimal characters and the end).
+inline const char* credits_parse(const std::string& s, std::string& address) {
+    address.clear();
+    if (s.size() > MAX_BYTES) return "long";
+    for (unsigned char c : s) if (c < 0x21 || c > 0x7e) return "form";
+    if (!starts_nocase(s, "deepnile:")) return "scheme";
+    if (!starts_nocase(s, "deepnile://credits")) return "kind";
+    const size_t host_end = 18;              // strlen("deepnile://credits")
+    if (s.size() > host_end && s[host_end] != '/' && s[host_end] != '?' && s[host_end] != '#') return "kind";
+    if (s.size() <= host_end || s[host_end] != '/') return "address";
+    return address_text(s.substr(host_end + 1), address) ? nullptr : "address";
+}
+// The link of an address; empty unless it is 40 hexadecimal characters.
+inline std::string credits_make(const std::string& address) { std::string a; return address_text(address, a) ? "deepnile://credits/" + a : std::string(); }
+
 // What a frame does with an address the system handed it (137.4, 140.5): FRIEND, the code goes to the page's field;
 // INVITE, the invite's text goes to the page, which asks for a name and a press (LK-I10); FRIEND_BAD, a friend's link
 // that is not whole, the page says so and nothing is kept; DROP, anything else, dropped and logged without its content
 // (the pages' own deepnile://app/ among them: LK-I3).
-enum Outside { FRIEND = 0, FRIEND_BAD = 1, DROP = 2, INVITE = 3 };
+enum Outside { FRIEND = 0, FRIEND_BAD = 1, DROP = 2, INVITE = 3, CREDITS = 4, CREDITS_BAD = 5 };
 inline Outside outside(const std::string& address, std::string& code, std::string& invite, const char** why = nullptr) {
     const char* w = friend_parse(address, code, invite);
     if (why) *why = w;
     if (!w) return code.empty() ? INVITE : FRIEND;
     return w[0] == 'c' ? FRIEND_BAD : DROP;   // "code" alone
+}
+// The same with the address link beside the friend's two (142.4): CREDITS, the 40 characters go to the page's address
+// field; CREDITS_BAD, a credits link that is not whole. The three kinds never read as each other: exactly one of CODE,
+// INVITE and TO is filled, or none.
+inline Outside outside(const std::string& address, std::string& code, std::string& invite, std::string& to, const char** why = nullptr) {
+    to.clear();
+    const char* w = nullptr;
+    Outside o = outside(address, code, invite, &w);
+    if (o == DROP && w && w[0] == 'k') {      // "kind": not a friend's link; an address link, or nothing of ours
+        const char* w2 = credits_parse(address, to);
+        if (!w2) { if (why) *why = nullptr; return CREDITS; }
+        if (w2[0] == 'a') { if (why) *why = w2; return CREDITS_BAD; }
+    }
+    if (why) *why = w;
+    return o;
 }
 
 // The cases, for each program's own selftest: nullptr when every one holds, else the first that does not.
@@ -164,6 +210,29 @@ inline const char* selftest_fail() {
     if (outside("deepnile://friend/" + T, k, kv, &w) != INVITE || kv != T || !k.empty() || w) return "from outside: a keyed link";
     if (outside("deepnile://friend/4289", k, kv, &w) != FRIEND_BAD || !k.empty() || !kv.empty()) return "from outside: a friend's link that is not whole";
     if (outside("deepnile://app/main/index.html", k, kv) != DROP || outside("deepnile://settings", k, kv) != DROP || outside("file:///etc/passwd", k, kv) != DROP || outside("--engine", k, kv) != DROP || !k.empty() || !kv.empty()) return "from outside: everything else dropped";
+    // 142: the address link.
+    {
+        const std::string A = "0123456789abcdef0123456789abcdef01234567";
+        std::string AU = A; for (char& ch : AU) if (ch >= 'a' && ch <= 'f') ch = (char)(ch - 'a' + 'A');
+        std::string a;
+        auto cw = [&](const std::string& s) { const char* x = credits_parse(s, a); return std::string(x ? x : ""); };
+        if (cw("deepnile://credits/" + A) != "" || a != A || cw("DeepNile://Credits/" + AU) != "" || a != A) return "an address link gives its 40 characters, lower case";
+        if (credits_make(A) != "deepnile://credits/" + A || credits_make(AU) != "deepnile://credits/" + A || !credits_make(A.substr(1)).empty() || !credits_make(A + "0").empty() || !credits_make(A.substr(0, 39) + "g").empty()) return "the link of an address, and none of a text that is not one";
+        if (cw("deepnile://credits/" + A.substr(1)) != "address" || cw("deepnile://credits/" + A + "0") != "address" || cw("deepnile://credits/" + A.substr(0, 39) + "g") != "address" || !a.empty()) return "39 characters, 41 and a letter past f are refused, and no address is given";
+        if (cw("deepnile://credits/" + A + "/") != "address" || cw("deepnile://credits/" + A + "?n=5") != "address" || cw("deepnile://credits/" + A + "#x") != "address" || cw("deepnile://credits/" + A + "/5000") != "address") return "anything after the address is refused: a link carries no amount";
+        if (cw("deepnile://credits") != "address" || cw("deepnile://credits/") != "address" || cw("deepnile://credits?" + A) != "address") return "a credits link with no address is refused as its address";
+        if (cw("deepnile://credit/" + A) != "kind" || cw("deepnile://creditsx/" + A) != "kind" || cw("deepnile://credits:1/" + A) != "kind" || cw("deepnile://x@credits/" + A) != "kind" || cw("deepnile://friend/428913705") != "kind" || cw("deepnile://app/") != "kind") return "another word, a port and a user part are not a credits link";
+        if (cw("https://credits/" + A) != "scheme" || cw("deepnile://credits/" + A.substr(0, 20) + " " + A.substr(20)) != "form" || cw("deepnile://credits/" + std::string(121, '0')) != "long") return "another scheme, a space and a long address are refused";
+        if (why("deepnile://credits/" + A) != "kind" || !c.empty() || !v.empty()) return "an address link is never read as a friend's link";
+        std::string k2, kv2, to; const char* w3 = nullptr;
+        if (outside("deepnile://credits/" + AU, k2, kv2, to, &w3) != CREDITS || to != A || !k2.empty() || !kv2.empty() || w3) return "from outside: an address link";
+        if (outside("deepnile://credits/" + A.substr(2), k2, kv2, to, &w3) != CREDITS_BAD || !to.empty() || !w3 || std::string(w3) != "address") return "from outside: an address link that is not whole";
+        if (outside("deepnile://friend/428913705", k2, kv2, to, &w3) != FRIEND || k2 != "428913705" || !to.empty()) return "from outside, with the address's reader beside: a friend's link still";
+        if (outside("deepnile://friend/" + T, k2, kv2, to, &w3) != INVITE || kv2 != T || !to.empty()) return "from outside, with the address's reader beside: a keyed link still";
+        if (outside("deepnile://friend/4289", k2, kv2, to, &w3) != FRIEND_BAD || outside("deepnile://app/main/index.html", k2, kv2, to, &w3) != DROP || outside("deepnile://credit/" + A, k2, kv2, to, &w3) != DROP || outside("file:///etc/passwd", k2, kv2, to, &w3) != DROP || !to.empty()) return "from outside, with the address's reader beside: the rest as before";
+        if (outside("deepnile://credits/" + A, k2, kv2) != DROP) return "the older reader drops an address link";
+        wipe(kv2);
+    }
     wipe(T); wipe(U); wipe(t); wipe(v); wipe(kv);
     return nullptr;
 }

@@ -138,7 +138,7 @@
     c.innerHTML = '<h3 class="dn-h3">' + esc(t("se.start")) + "</h3>" +
       row("se.s1", esc(t("se.s1s")), '<label class="dn-switch"><input type="checkbox" role="switch" id="as-on"' + (p.autostart ? " checked" : "") + '><span class="dn-track"></span></label>') +
       row("se.s2", esc(t("se.s2s")), '<label class="dn-switch"><input type="checkbox" role="switch" disabled><span class="dn-track"></span></label>', true) +
-      (S.tray === false ? '<p class="dn-lead" id="se-notray">' + esc(t("se.notray")) + "</p>" : "");   /* Linux: a desktop with no place for icons (program-spec 80.2); Windows never says it */
+      (S.tray === false ? '<p class="dn-lead" id="se-notray">' + esc(t(DNE.os && DNE.os() === "macos" ? "se.notray.mac" : "se.notray")) + "</p>" : "");   /* 143.8: the Mac's own words */   /* Linux: a desktop with no place for icons (program-spec 80.2); Windows never says it */
     $("as-on").setAttribute("aria-label", t("se.s1"));
     $("as-on").onchange = function () {
       var i = this, want = i.checked;

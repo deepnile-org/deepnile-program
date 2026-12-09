@@ -5,10 +5,12 @@ scripts, named by --credits-source). The network's ledger is not built (138.1): 
 the engine's ops, not about a ledger. Every key, id and figure is the suite's own.
 MW68-MW74 (138.11, round P144): the node as the source, fake_node.py's `dir pay` scripted by MARKDIR/pay.json; the
 addresses are the fake's own (test_credits.pay_addr), never the ledger's real check. Written, not run.
+MW75-MW79 (section 142, round P145): the owner's address as a link; MW81 (144.1): the node's word for an owner key a
+recovery replaced. Written, not run; they need dn-engine-p145.exe and dn-shell-p145.exe (DN_ENGINE, DN_SHELL).
 
     python tools/app/test/test_credits_ui.py [MW46 ...]
 
-DN_ENGINE (default dn-engine-p144.exe) and DN_SHELL (default dn-shell-p143.exe) choose the programs.
+DN_ENGINE (default dn-engine-p145.exe) and DN_SHELL (default dn-shell-p145.exe) choose the programs.
 """
 import os
 import re
@@ -17,8 +19,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p144.exe"))
-os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p143.exe"))
+os.environ.setdefault("DN_ENGINE", os.path.join(ROOT, "tools", "engine", "out", "dn-engine-p145.exe"))
+os.environ.setdefault("DN_SHELL", os.path.join(ROOT, "tools", "app", "shell", "win", "out", "dn-shell-p145.exe"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "engine", "test"))
 from engtest import report, run, wait_for  # noqa: E402
@@ -593,9 +595,225 @@ def mw74():
         w.close()
 
 
+# ---------------------------------------------------------------- section 142 (round P145): the address link
+ALINK = "deepnile://credits/"
+FOURS = " ".join(A_PEER[i:i + 4] for i in range(0, 40, 4))
+CLIP = ("() => { window.__copied = null; "
+        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: function (s) { window.__copied = s; return Promise.resolve(); } }, configurable: true }); }")
+LINKS = """() => { const g = id => document.getElementById(id), tx = id => g(id) ? g(id).textContent : null; return {
+  mylink: tx('cr-mylink'), linkdir: g('cr-mylink') ? g('cr-mylink').dir : null, linkh: tx('cr-linkh'), qr: !!g('cr-qr'),
+  copylink: (document.querySelector('#cr-send [data-c=copylink] span') || {}).textContent || null,
+  note: tx('cr-linknote'), to: g('cr-to') ? g('cr-to').value : null, amt: g('cr-amt') ? g('cr-amt').value : null, draft: !!g('cr-draft'),
+  nothome: tx('cr-nothome'), place: !g('place-credits').hidden }; }"""
+SENT = """() => { window.__sent = []; const wv = window.chrome.webview, post = wv.postMessage.bind(wv);
+  wv.postMessage = function (m) { try { window.__sent.push(m && m.shell ? m.shell : (m && m.op) || '?'); } catch (x) {} return post(m); }; }"""
+
+
+def frame_says(w, m):
+    """a message as the frame's own (142.4): given to the page's bridge the way WebView2 gives one"""
+    import json
+    w.p.evaluate(f"window.chrome.webview.dispatchEvent(new MessageEvent('message', {{ data: {json.dumps(m)} }}))")
+
+
+def alink_in(w, to=None, bad=False):
+    frame_says(w, {"shell": "link", "kind": "credits", "bad": True} if bad else {"shell": "link", "kind": "credits", "to": to})
+
+
+def paste(w, text):
+    """a paste into "Their address" as the page hears one; true when the page stopped it"""
+    return w.p.evaluate("(t) => { const e = document.getElementById('cr-to'); e.focus(); const d = new DataTransfer(); d.setData('text', t); "
+                        "const ev = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }); e.dispatchEvent(ev); return ev.defaultPrevented; }", text)
+
+
+def mw75():
+    """the link under "Your address": one line, left to right, its own Copy; the picture off"""
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        p.evaluate(CLIP)
+        a = p.evaluate(LINKS)
+        click(w, "#cr-send [data-c=copylink]")
+        copied = waitj(p, "window.__copied !== null", 4000)
+        b = p.evaluate(LINKS)
+        what = p.evaluate("window.__copied")
+        p.evaluate("DNE.call('prefs.set', { language: 'ar' })")
+        waitj(p, "document.documentElement.lang === 'ar'", 6000)
+        p.evaluate("DNCredits.render()")
+        c = p.evaluate(LINKS)
+        on = p.evaluate("!!(window.DNQR && DNQR.ON)")
+        ok = (w.node_ok and got and a["mylink"] == ALINK + A_ME and len(a["mylink"]) == 59 and a["linkdir"] == "ltr" and a["linkh"] == w.w("cr.id.linkh") and a["copylink"] == w.w("cr.id.copylink")
+              and bool(copied) and what == ALINK + A_ME and b["copylink"] == w.w("hp.copied") and not a["qr"] and on is False and c["linkh"] == w.w("cr.id.linkh", "ar") and c["linkdir"] == "ltr")
+        report("MW75", ok, f"the link {a['mylink'] == ALINK + A_ME} ({len(a['mylink'] or '')} bytes, {a['linkdir']}); \"{a['linkh']}\"; \"{a['copylink']}\" copies the link {what == ALINK + A_ME} and says \"{b['copylink']}\"; "
+               f"a picture shown {a['qr']} (DNQR.ON {on}); Arabic: \"{c['linkh']}\", the link {c['linkdir']} (142.3, AL-I5)")
+    finally:
+        w.close()
+
+
+def mw76():
+    """a link received: Credits opens from another place, the field holds the address in fours, the focus on the amount, nothing sent"""
+    w = node_win()
+    try:
+        p = w.p
+        waitj(p, "DNMain.state().credits === true", 15000)
+        p.evaluate("DNMain.go('share')")
+        p.evaluate(SENT)
+        n0 = len(pay_lines(w.e, "check")) + len(pay_lines(w.e, "send"))
+        alink_in(w, A_PEER)
+        came = waitj(p, "!document.getElementById('place-credits').hidden && !!document.getElementById('cr-linknote')", 8000)
+        a = p.evaluate(LINKS)
+        focus = p.evaluate(FOCUS)
+        sent = p.evaluate("window.__sent")
+        typed(w, "#cr-to", FOURS + " ")
+        gone = p.evaluate(LINKS)["note"] is None
+        alink_in(w, A_ME)                                   # a second link replaces the first; one's own address is refused at Review, as typed
+        waitj(p, "!!document.getElementById('cr-linknote')", 4000)
+        b = p.evaluate(LINKS)
+        typed(w, "#cr-amt", "1")
+        click(w, "#cr-send [data-f=review]")
+        own = waitj(p, "!!document.getElementById('cr-tof')", 6000)
+        s = p.evaluate(SEND)
+        n1 = len(pay_lines(w.e, "send"))
+        ok = (w.node_ok and bool(came) and a["place"] and a["to"] == FOURS and a["amt"] == "" and a["note"] == w.w("cr.l.got") and focus == "amt" and "link_taken" in sent
+              and not [x for x in sent if x == "credits.send"] and len(pay_lines(w.e, "check")) + n1 == n0 and gone and b["to"] == " ".join(A_ME[i:i + 4] for i in range(0, 40, 4))
+              and bool(own) and s["tof"] == w.w("cr.f.own") and not s["draft"])
+        report("MW76", ok, f"Credits came forward {bool(came)}; the field \"{a['to']}\" (in fours {a['to'] == FOURS}), the amount empty {a['amt'] == ''}, the focus on {focus!r}; \"{a['note']}\"; answered "
+               f"link_taken {'link_taken' in sent}; nothing asked of the node because a link came {len(pay_lines(w.e, 'check')) + n1 == n0}; the words left at the next key {gone}; a second link replaced the first "
+               f"{b['to'] is not None and b['to'] != FOURS}; one's own address at Review: \"{s['tof']}\", no draft {not s['draft']} (142.3, AL-I1)")
+    finally:
+        w.close()
+
+
+def mw77():
+    """a link's refusals: not whole; a draft open (the draft untouched); a joined computer; a hold"""
+    out = []
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        alink_in(w, bad=True)
+        waitj(p, "!!document.getElementById('cr-linknote')", 4000)
+        a = p.evaluate(LINKS)
+        out.append(("not whole", w.node_ok and got and a["note"] == w.w("cr.l.bad") and a["to"] == "", f"\"{a['note']}\", the field empty {a['to'] == ''}"))
+        drafted = review(w, A_PEER, "12.5")
+        s0 = p.evaluate(SEND)
+        alink_in(w, A_ME)
+        waitj(p, "!!document.getElementById('cr-linknote')", 4000)
+        b = p.evaluate(LINKS)
+        s1 = p.evaluate(SEND)
+        out.append(("a draft is open", drafted and b["draft"] and b["note"] == w.w("cr.l.draft") and s1["say"] == s0["say"] and s1["big"] == s0["big"],
+                    f"\"{b['note']}\"; the draft as it was {s1['say'] == s0['say'] and s1['big'] == s0['big']}"))
+    finally:
+        w.close()
+    w = node_win("joined")
+    try:
+        p = w.p
+        waitj(p, "DNMain.state().credits === true", 15000)
+        alink_in(w, A_PEER)
+        came = waitj(p, "!document.getElementById('place-credits').hidden && !!document.getElementById('cr-nothome')", 8000)
+        a = p.evaluate(LINKS)
+        out.append(("a joined computer", bool(came) and a["nothome"] == w.w("cr.s.nothome") and a["to"] is None and a["note"] is None, f"the place opens {bool(came)}; \"{a['nothome']}\"; no field, no words of the link"))
+    finally:
+        w.close()
+    w = node_win(hold="held", withheld=1000000)
+    try:
+        p = w.p
+        waitj(p, "DNMain.state().credits === true", 15000)
+        alink_in(w, A_PEER)
+        came = waitj(p, "!document.getElementById('place-credits').hidden && !!document.getElementById('cr-hold')", 8000)
+        a = p.evaluate(LINKS)
+        out.append(("a hold: no form", bool(came) and a["to"] is None and a["note"] is None, f"the place opens {bool(came)} with the hold's own words; the link dropped"))
+    finally:
+        w.close()
+    report("MW77", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (142.3's table)")
+
+
+def mw78():
+    """a pasted link fills the field through the engine's reader; one that does not read; a pasted address is the field's own"""
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        stopped = paste(w, "  DeepNile://Credits/" + A_PEER.upper() + "\n")
+        filled = waitj(p, "!!document.getElementById('cr-linknote')", 6000)
+        a = p.evaluate(LINKS)
+        focus = p.evaluate(FOCUS)
+        typed(w, "#cr-to", "")
+        stopped2 = paste(w, "deepnile://friend/428913705")
+        waitj(p, "!!document.getElementById('cr-linknote')", 6000)
+        b = p.evaluate(LINKS)
+        typed(w, "#cr-to", "")
+        stopped3 = paste(w, "https://example.org/" + "a" * 300)
+        waitj(p, "!!document.getElementById('cr-linknote')", 6000)
+        c = p.evaluate(LINKS)
+        typed(w, "#cr-to", "")
+        left = paste(w, A_PEER)                              # an address itself: not stopped, the field's own paste
+        d = p.evaluate(LINKS)
+        ok = (w.node_ok and got and stopped and bool(filled) and a["to"] == FOURS and a["note"] == w.w("cr.l.got") and focus == "amt" and stopped2 and b["to"] == "" and b["note"] == w.w("cr.l.not")
+              and stopped3 and c["note"] == w.w("cr.l.not") and left is False and d["note"] is None and not pay_lines(w.e, "send"))
+        report("MW78", ok, f"a link in capitals with spaces around it: stopped {stopped}, the field \"{a['to']}\", \"{a['note']}\", the focus on {focus!r}; a friend's link: \"{b['note']}\", the field as it was "
+               f"{b['to'] == ''}; 320 characters: \"{c['note']}\" (never sent to the engine); an address itself is left to the field {left is False} (142.3)")
+    finally:
+        w.close()
+
+
+def mw79():
+    """the bridge: a message whose `to` is not forty lower-case characters is taken as not whole; each is answered link_taken"""
+    w = node_win()
+    try:
+        p = w.p
+        got = place(w)
+        p.evaluate(SENT)
+        bad = [A_PEER[:39], A_PEER + "0", A_PEER.upper(), A_PEER[:39] + "g", "deepnile://credits/" + A_PEER, 5, None, {"x": 1}]
+        notes = []
+        for v in bad:
+            typed(w, "#cr-to", "")
+            frame_says(w, {"shell": "link", "kind": "credits", "to": v})
+            waitj(p, "!!document.getElementById('cr-linknote')", 3000)
+            x = p.evaluate(LINKS)
+            notes.append((x["note"], x["to"]))
+        typed(w, "#cr-to", "")
+        frame_says(w, {"shell": "link", "kind": "credits", "to": A_PEER, "bad": True})   # `bad` wins over an address beside it
+        waitj(p, "!!document.getElementById('cr-linknote')", 3000)
+        both = p.evaluate(LINKS)
+        frame_says(w, {"shell": "link", "kind": "another"})
+        sent = p.evaluate("window.__sent")
+        n = len(bad) + 2
+        ok = (w.node_ok and got and all(nt == w.w("cr.l.bad") and to == "" for nt, to in notes) and both["note"] == w.w("cr.l.bad") and both["to"] == "" and sent.count("link_taken") == n)
+        report("MW79", ok, f"{len(bad)} values that are not forty lower-case hexadecimal characters: each \"{w.w('cr.l.bad')}\" with the field empty {all(nt == w.w('cr.l.bad') and to == '' for nt, to in notes)}; "
+               f"`bad` beside an address the same {both['note'] == w.w('cr.l.bad')}; answered link_taken {sent.count('link_taken')} of {n}, a kind not known too (142.4, AL-I3)")
+    finally:
+        w.close()
+
+
+def mw81():
+    """144.1: an owner key a recovery replaced, or one still moving: the words before any draft, no form"""
+    out = []
+    for word in ("replaced", "moving"):
+        w = node_win(key=word)
+        try:
+            p = w.p
+            got = place(w)
+            said = p.evaluate("(document.getElementById('cr-keyoff') || {}).textContent || null")
+            s = p.evaluate(SEND)
+            out.append((word, w.node_ok and got and said == w.w("cr.s." + word) and not s["fields"] and s["myid"] == A_ME and not pay_lines(w.e, "send") and not pay_lines(w.e, "check"),
+                        f"\"{said}\"; a form {s['fields']}; the address still shown {s['myid'] == A_ME}; nothing asked of the node"))
+        finally:
+            w.close()
+    w = node_win(key="none", registered=0, credits=0, confirming=0, held=0, sendable=0, address="-")
+    try:
+        got = place(w)
+        reg = w.p.evaluate(NODEBAL)["reg"]
+        out.append(("none: not listed yet", w.node_ok and got and reg == w.w("cr.b.reg"), f"\"{reg}\""))
+    finally:
+        w.close()
+    report("MW81", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (144.1, CRD-I20)")
+
+
 TESTS = {"MW46": mw46, "MW47": mw47, "MW48": mw48, "MW49": mw49, "MW50": mw50, "MW51": mw51, "MW52": mw52, "MW53": mw53, "MW54": mw54, "MW55": mw55,
          "MW56": mw56, "MW57": mw57, "MW58": mw58,
-         "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74}
+         "MW68": mw68, "MW69": mw69, "MW70": mw70, "MW71": mw71, "MW72": mw72, "MW73": mw73, "MW74": mw74,
+         "MW75": mw75, "MW76": mw76, "MW77": mw77, "MW78": mw78, "MW79": mw79, "MW81": mw81}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -5,9 +5,10 @@
 struct PlanRoom { double card_free_mb = -1, ram_free_mb = 0, disk_free_mb = 0; bool unified = false; };   // card -1: no card
 
 static PlanRoom plan_room() {
-    PlanRoom r;   // os.h (51, step 5): the first hardware adapter, its budget less its use, else its own size
+    PlanRoom r;   // os.h (51, step 5): the planned card (143.12: the most memory of its own), its budget less its use, else its own size
     std::vector<dnos::Card> cs = dnos::cards();
-    if (!cs.empty()) { r.card_free_mb = cs[0].free_known ? (double)(cs[0].free_bytes >> 20) : (double)(cs[0].own_bytes >> 20); r.unified = cs[0].unified; }
+    const int pc = planned_card(cs);
+    if (pc >= 0) { const dnos::Card& k = cs[(size_t)pc]; r.card_free_mb = k.free_known ? (double)(k.free_bytes >> 20) : (double)(k.own_bytes >> 20); r.unified = k.unified; }
     r.ram_free_mb = (double)(dnos::memory().free >> 20);
     dnos::Disk d = dnos::disk(P.data);
     if (d.known) r.disk_free_mb = (double)(d.free >> 20);

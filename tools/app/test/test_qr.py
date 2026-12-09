@@ -476,7 +476,24 @@ def qr8():
                                 for nb, v, a, b, pm, mm, d in out))
 
 
-TESTS = {"QR1": qr1, "QR2": qr2, "QR3": qr3, "QR4": qr4, "QR5": qr5, "QR6": qr6, "QR7": qr7, "QR8": qr8}
+def qr9():
+    """section 142 (round P145): an owner's address link, 59 bytes, is version 4 at level M in both encoders, module for
+    module, and reads back; the picture stays off (DNQR.ON). Written, not run"""
+    text = "deepnile://credits/" + "0123456789abcdef" * 2 + "01234567"
+    got = page("JSON.parse(process.argv[2]).map(t => ({ m: q.matrix(t), on: q.ON }))", [text])
+    if got is None:
+        report("QR9", False, "node did not run qr.js (node missing, or the file failed)")
+        return
+    mine = symbol(text)
+    m = got[0]["m"]
+    same = m is not None and m["version"] == mine["version"] and m["mask"] == mine["mask"] and m["rows"] == mine["rows"]
+    back, fmt, vok, clean = read_back(mine)
+    ok = len(text) == 59 and mine["version"] == 4 and same and m["size"] == 33 and back == text and fmt and vok and clean and got[0]["on"] is False
+    report("QR9", ok, f"{len(text)} bytes: version {mine['version']} (33 by 33: {m is not None and m['size'] == 33}); the page's symbol is the second encoder's {same}; read back whole {back == text}; "
+           f"the picture's one constant is off {got[0]['on'] is False} (142.3)")
+
+
+TESTS = {"QR1": qr1, "QR2": qr2, "QR3": qr3, "QR4": qr4, "QR5": qr5, "QR6": qr6, "QR7": qr7, "QR8": qr8, "QR9": qr9}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

@@ -65,6 +65,11 @@
     if (m.shell === "platform") { if (["windows", "linux", "macos"].indexOf(m.os) >= 0) sysos = m.os; return; }   /* section 130 (frame.js keeps its own handler) */
     if (m.shell === "link") {                    /* section 137.4: nine digits or the fact of a link that is not whole, never an address (LK-I4); answered, so the frame forgets it */
       wv.postMessage({ shell: "link_taken" });
+      if (m.kind === "credits") {                /* section 142.4 (AL-I3): forty lower-case hexadecimal characters, checked again here, or the fact of one that is not whole */
+        var lc = { kind: "credits", to: m.bad !== true && typeof m.to === "string" && /^[0-9a-f]{40}$/.test(m.to) ? m.to : null };
+        if (linkfns.length) linkfns.forEach(function (f) { f(lc); }); else linkheld = lc;
+        return;
+      }
       if (m.kind !== "friend") return;
       var l = { kind: "friend", code: typeof m.code === "string" && /^[0-9]{9}$/.test(m.code) ? m.code : null };
       /* section 140.5 (LK-I11): or an invite's 121 characters, checked again here; kept in memory alone and never drawn (LK-I12) */
@@ -102,7 +107,8 @@
     /* section 130: the system the frame said, or "" (never guessed from the page) */
     os: function () { return sysos; },
     onWiped: function (f) { wipefns.push(f); },
-    /* section 137: f({kind: "friend", code: "NNNNNNNNN" | null}) at each friend's link the frame was handed; one that came before f is given at once */
+    /* section 137: f({kind: "friend", code: "NNNNNNNNN" | null}) at each friend's link the frame was handed; one that came before f is given at once.
+       section 142: or f({kind: "credits", to: "<40 characters>" | null}) for an owner's address link */
     onLink: function (f) { linkfns.push(f); if (linkheld) { var l = linkheld; linkheld = null; f(l); } },
     /* the recovery sheet (section 32): "sheet_print", "sheet_pdf", "sheet_pdf_anyway", "sheet_show"; the frame answers once */
     sheet: function (what, extra) {

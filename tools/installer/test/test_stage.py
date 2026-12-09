@@ -1,5 +1,6 @@
 """tools/installer/stage_net.py's suite (docs/program-spec.md 98.9; round P98): ST1-ST6. Its ELF and Mach-O files are
 written by the test itself (tiny, valid headers and links only), so it runs the same on Windows, Linux and the Mac.
+With it, tools/installer/stage_licenses.py's cases (round P145, open item E.14 (m)): LS1-LS4.
 
     python tools/installer/test/test_stage.py [--keep]
 """
@@ -226,6 +227,113 @@ def st7(root):
         print('ST7 NOT RUN: the real binaries are built on Linux x86-64 with gcc and on the Mac with clang (98.9)', flush=True)
 
 
+# ---------------------------------------------------------------- the licence texts (round P145, E.14 (m)): stage_licenses.py
+LSTAGE = os.path.join(HERE, '..', 'stage_licenses.py')
+LSRC = os.path.join(HERE, '..', 'licenses')
+REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+L_ALWAYS = ['DeepNile.txt', 'OFL-Cairo.txt', 'OFL-JetBrainsMono.txt', 'OFL-OpenSans.txt', 'katex.txt', 'monocypher.md']
+L_WINDOWS = ['webview2-notice.txt', 'webview2.txt']
+L_SET = ['blst.txt', 'llama.cpp.txt', 'llamafile-sgemm.txt', 'lz4.txt', 'zstd.txt']
+# where a text lies in the tree itself, when the tree holds it as a file of its own: the staged copy is that file's bytes
+L_FROM = {'DeepNile.txt': 'tools/publish/common/LICENSE', 'monocypher.md': 'tools/crypto/monocypher/LICENCE.md',
+          'katex.txt': 'tools/app/ui/vendor/katex/LICENSE', 'OFL-OpenSans.txt': 'tools/app/ui/kit/fonts/OFL-OpenSans.txt',
+          'OFL-Cairo.txt': 'tools/app/ui/kit/fonts/OFL-Cairo.txt', 'OFL-JetBrainsMono.txt': 'tools/app/ui/kit/fonts/OFL-JetBrainsMono.txt',
+          'blst.txt': 'tools/mt-block/blst/LICENSE', 'zstd.txt': 'tools/mt-link/zstd/LICENSE'}
+
+
+def lstage(*args):
+    r = subprocess.run([sys.executable, LSTAGE] + list(args), capture_output=True)
+    return r.returncode, (r.stdout + r.stderr).decode('utf-8', 'replace')
+
+
+def rb(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def ls_cases(root):
+    """LS1-LS4: the licences folder as each system's package takes it, its texts byte for byte, and the refusals"""
+    base = os.path.join(root, 'ls')
+    os.makedirs(base)
+    # LS1: each system, without and with the set: exactly its names, each text the source's bytes, the package's own list
+    rows = []
+    for system, with_set in (('windows', False), ('windows', True), ('linux', False), ('linux', True), ('macos', False), ('macos', True)):
+        out = os.path.join(base, '%s-%s' % (system, 'set' if with_set else 'plain'), 'licenses')
+        os.makedirs(os.path.dirname(out))
+        code, text = lstage('--system', system, '--out', out, *(['--with-set'] if with_set else []))
+        want = sorted(L_ALWAYS + (L_WINDOWS if system == 'windows' else []) + (L_SET if with_set else []))
+        have = sorted(os.listdir(out)) if os.path.isdir(out) else []
+        same = all(os.path.isfile(os.path.join(out, n)) and rb(os.path.join(out, n)) == rb(os.path.join(LSRC, n)) for n in want)
+        listed = []
+        if os.path.isfile(os.path.join(out, 'LICENSES.txt')):
+            for ln in rb(os.path.join(out, 'LICENSES.txt')).decode('utf-8').splitlines():
+                if ln.strip() and not ln.startswith('#'):
+                    w = ln.split(' | ')
+                    listed.append(w[0] if len(w) == 3 and w[1].strip() and w[2].strip() else '?')
+        modes = os.name == 'nt' or all(os.stat(os.path.join(out, n)).st_mode & 0o777 == 0o644 for n in have)
+        ok = code == 0 and have == sorted(want + ['LICENSES.txt']) and same and sorted(listed) == want and modes and not [n for n in have if n.endswith('.stage-tmp')]
+        rows.append(ok)
+        if not ok:
+            print('     LS1 %s%s: exit %d, holds %s, its list %s; %s' % (system, ' with the set' if with_set else '', code, have, listed, text.strip()[-200:]))
+    check('LS1 the licences folder of each system, without and with the set: its names, each text byte for byte, its own list', all(rows), '(%s)' % rows)
+
+    # LS2: the folder's texts are the tree's own files where the tree holds them (a public tree lacks none of these eight)
+    diff = [n for n, rel in sorted(L_FROM.items()) if not os.path.isfile(os.path.join(REPO, *rel.split('/'))) or rb(os.path.join(REPO, *rel.split('/'))) != rb(os.path.join(LSRC, n))]
+    check('LS2 eight texts are their files in the tree, byte for byte', not diff, '(differ or missing: %s)' % (diff or 'none'))
+
+    # LS3: the refusals, each with nothing written: a copy of the source folder, changed one way
+    def refused(name, expect, change=None, args=None, pre=None):
+        src = os.path.join(base, 'src-' + name)
+        shutil.copytree(LSRC, src)
+        out = os.path.join(base, 'out-' + name, 'licenses')
+        os.makedirs(os.path.dirname(out))
+        if change:
+            change(src)
+        if pre:
+            pre(out)
+        before = sorted(os.listdir(os.path.dirname(out)))
+        code, text = lstage(*(args(src, out) if args else ['--system', 'linux', '--with-set', '--out', out, '--source', src]))
+        ok = code == 2 and expect in text and sorted(os.listdir(os.path.dirname(out))) == before and (pre is not None or not os.path.lexists(out))
+        check('LS3 refused: %s' % name, ok, '(exit %d; %s)' % (code, text.strip().splitlines()[-1:] if text.strip() else ''))
+
+    def edit_list(fn):
+        def change(src):
+            p = os.path.join(src, 'LICENSES.txt')
+            t = rb(p).decode('utf-8')
+            with open(p, 'wb') as f:
+                f.write(fn(t).encode('utf-8'))
+        return change
+
+    def append(path, data):
+        with open(path, 'ab') as f:
+            f.write(data)
+    refused('a text changed by one byte', 'a licence text is never changed', change=lambda s: append(os.path.join(s, 'blst.txt'), b'\n'))
+    refused('a text of another system changed too', 'a licence text is never changed', change=lambda s: append(os.path.join(s, 'webview2.txt'), b' '))
+    refused('a text missing', 'lacks zstd.txt', change=lambda s: os.remove(os.path.join(s, 'zstd.txt')))
+    refused('a file the list does not name', 'holds notes.txt', change=lambda s: append(os.path.join(s, 'notes.txt'), b'x'))
+    refused('a folder in the source', 'not a plain file', change=lambda s: os.mkdir(os.path.join(s, 'more')))
+    refused('a line with a field missing', 'fields', change=edit_list(lambda t: t + 'x.txt | 1 | sha256:' + '0' * 64 + ' | all | always | X | MIT\n'))
+    refused('a name with a folder', 'a name with no folder', change=edit_list(lambda t: t + 'a/x.txt | 1 | sha256:' + '0' * 64 + ' | all | always | X | MIT | here\n'))
+    refused('a name that is no text file', 'a name with no folder', change=edit_list(lambda t: t + 'tool.exe | 1 | sha256:' + '0' * 64 + ' | all | always | X | MIT | here\n'))
+    refused('a name twice by another case', 'twice', change=edit_list(lambda t: t + 'Blst.txt | 1 | sha256:' + '0' * 64 + ' | all | set | X | MIT | here\n'))
+    refused('an unknown system in a line', 'systems', change=edit_list(lambda t: t.replace(' | windows | ', ' | windows,amiga | ', 1)))
+    refused('an unknown WHEN', 'not always or set', change=edit_list(lambda t: t.replace(' | all | set | ', ' | all | sometimes | ', 1)))
+    refused('a hash not of the form', 'sha256:HEX', change=edit_list(lambda t: t.replace('katex.txt | 1107 | sha256:', 'katex.txt | 1107 | sha1:', 1)))
+    refused('a size that is no number', 'sha256:HEX', change=edit_list(lambda t: t.replace('katex.txt | 1107 | ', 'katex.txt | 1,107 | ', 1)))
+    refused('no list', 'cannot be read', change=lambda s: os.remove(os.path.join(s, 'LICENSES.txt')))
+    refused('an unknown system asked', '--system', args=lambda s, o: ['--system', 'beos', '--out', o, '--source', s])
+    refused('no folder for the licences folder to lie in', "the package's stage is made first", args=lambda s, o: ['--system', 'linux', '--out', os.path.join(o, 'deeper', 'licenses'), '--source', s])
+    refused('the folder there already', 'there already', pre=lambda o: os.mkdir(o))
+
+    # LS4: the same stage twice makes the same bytes (the package's own list too)
+    a, b = os.path.join(base, 'twice-a', 'licenses'), os.path.join(base, 'twice-b', 'licenses')
+    for o in (a, b):
+        os.makedirs(os.path.dirname(o))
+        lstage('--system', 'windows', '--with-set', '--out', o)
+    check('LS4 the same stage twice: the same names and bytes', os.path.isdir(a) and sorted(os.listdir(a)) == sorted(os.listdir(b))
+          and all(rb(os.path.join(a, n)) == rb(os.path.join(b, n)) for n in os.listdir(a)))
+
+
 def main():
     keep = '--keep' in sys.argv
     root = tempfile.mkdtemp(prefix='test-stage-')
@@ -276,6 +384,7 @@ def main():
             bad('FILES.txt inside the set', 'linux-x86_64', {**L, 'FILES.txt': files_txt(L)}, 'holds FILES.txt', ftxt=files_txt(L)),
             bad('a name with a folder', 'linux-x86_64', L, 'a name with a folder', ftxt=files_txt(L) + b'lib/x.so 1 ' + b'0' * 64 + b' x\n'),
             bad("a program's own name", 'linux-x86_64', L, "program's own", ftxt=files_txt(L) + b'dn-engine 1 ' + b'0' * 64 + b' x\n'),
+            bad('the licences folder\'s name (P145)', 'linux-x86_64', L, "program's own", ftxt=files_txt(L) + b'licenses 1 ' + b'0' * 64 + b' x\n'),
             bad('mt-node in FILES.txt', 'linux-x86_64', L, "program's own", ftxt=files_txt(L, skip=('profile.json',))),
             bad('a metadata name', 'linux-x86_64', L, 'shipped metadata', ftxt=files_txt(L) + b'3.root.json 1 ' + b'0' * 64 + b' x\n'),
             bad('no mt-block line', 'linux-x86_64', L, 'names no mt-block', ftxt=files_txt(L, skip=('profile.json', 'mt-node', 'mt-block'))),
@@ -339,6 +448,7 @@ def main():
         c.run()
         check('ST6 a name already in OUT stops it, nothing copied', c.code == 2 and 'there already' in c.text and c.tree() == ['beacon.json']
               and open(os.path.join(c.out, 'beacon.json'), 'rb').read() == b'old', '(%s)' % c.text.splitlines()[-1:])
+        ls_cases(root)
         st7(root)
         k = sum(RES)
         print('== %d of %d checks pass' % (k, len(RES)))

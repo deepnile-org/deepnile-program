@@ -30,6 +30,7 @@ from test_pair import OWNER, err, home_keys, keyfile, new_keys, owner_text, up  
 from test_profile import engine  # noqa: E402
 
 OPS = ["credits.get", "credits.history", "credits.send", "credits.watch"]
+OPS5 = OPS + ["credits.link"]   # section 142 (P145): listed and answered with the four, absent with them (AL-I7)
 DAY = 86400
 D0 = 1765238400   # a day's start, UTC
 
@@ -541,6 +542,16 @@ def pay_lines(e, what=None):
     return [x for x in out if what is None or x.startswith("dir pay " + what)]
 
 
+def pay_said(e, what=None):
+    """the first line of each answer the node gave to a `dir pay` line, in order (fake_node.py's `said`)"""
+    import glob
+    out = []
+    for fn in sorted(glob.glob(os.path.join(e.marks, "node-pay-*.txt"))):
+        with open(fn, encoding="utf-8") as f:
+            out += [(json.loads(x)["line"], json.loads(x).get("said", "")) for x in f if x.strip()]
+    return [s for ln, s in out if what is None or ln.startswith("dir pay " + what)]
+
+
 def node_home(script_it=True, **change):
     def pre(e):
         home_keys(e)
@@ -611,7 +622,7 @@ def crd16():
         c2 = e.chan(hello=False)
         ops = (c2.hello(e.token).get("r") or {}).get("ops") or []
         c2.close()
-        out.append(("a PAY line", ok_up and on and st is True and all(o in ops for o in OPS), f"credits.get answers {on}; the state's credits {st}; told as a change {bool(said)}; hello lists the four {all(o in ops for o in OPS)}"))
+        out.append(("a PAY line", ok_up and on and st is True and all(o in ops for o in OPS5), f"credits.get answers {on}; the state's credits {st}; told as a change {bool(said)}; hello lists the five {all(o in ops for o in OPS5)}"))
         pay_script(e, owner=False)
         out.append(("this computer has no owner (the node's word): a source, no reading yet changes nothing", c.call("credits.get").get("ok") is True, "credits.get still answers"))
         c.close()
@@ -661,29 +672,36 @@ def crd18():
 
 
 def crd19():
-    """the draft: the node checks the address with an amount of 0 before any draft; nothing else reaches it"""
-    e, c, ok_up = node_home()
-    try:
-        there(c)
-        read(c, lambda x: x.get("can_send") == 47321)
-        bad = c.call("credits.send", {"to": A_BAD, "credits": 1000})
-        own = c.call("credits.send", {"to": A_ME, "credits": 1000})
-        form = c.call("credits.send", {"to": A_PEER[:39], "credits": 1000})
-        over = c.call("credits.send", {"to": A_PEER, "credits": 47322})
-        lines0 = pay_lines(e, "send")
-        d = c.call("credits.send", {"to": A_PEER, "credits": 12345}).get("r") or {}
-        lines1 = pay_lines(e, "send")
-        why = lambda r: ((r.get("err") or {}).get("d") or {}).get("why")   # noqa: E731
-        shape = sorted(d) == ["credits", "draft", "left", "life_s", "to"] and d.get("to") == A_PEER and d.get("credits") == 12345 and d.get("left") == 47321 - 12345
-        ok = (ok_up and code(bad) == "bad_request" and why(bad) == "id" and code(own) == "bad_request" and why(own) == "own" and why(form) == "id" and code(over) == "no_credits"
-              and ((over.get("err") or {}).get("d") or {}).get("confirmed") == 47321 and lines0 == [f"dir pay send {A_BAD} 0"] and shape and lines1 == lines0 + [f"dir pay send {A_PEER} 0"]
-              and not pay_now(e).get("sends"))
-        report("CRD19", ok, f"one character wrong: {code(bad)} {why(bad)!r} before any draft; one's own {why(own)!r} and 39 characters {why(form)!r} and more than can be sent {code(over)} without asking the node "
-               f"{lines0 == [f'dir pay send {A_BAD} 0']}; the draft's fields and left {shape}; the node was given the check with 0 alone {lines1 == lines0 + [f'dir pay send {A_PEER} 0']}; "
-               f"it holds no transfer {not pay_now(e).get('sends')} (CRD-I14)")
-        c.close()
-    finally:
-        e.close()
+    """the draft: the node checks the address by its own line before any draft (143.1, P145); an older node by the send
+    line with an amount of 0 (138.11's named shortcut); nothing else reaches the node"""
+    out = []
+    why = lambda r: ((r.get("err") or {}).get("d") or {}).get("why")   # noqa: E731
+    for name, kw in (("a node with `dir pay check`", {}), ("a node before it (its usage line)", {"check": "old"})):
+        old = bool(kw)
+        e, c, ok_up = node_home(**kw)
+        try:
+            there(c)
+            read(c, lambda x: x.get("can_send") == 47321)
+            bad = c.call("credits.send", {"to": A_BAD, "credits": 1000})
+            own = c.call("credits.send", {"to": A_ME, "credits": 1000})
+            form = c.call("credits.send", {"to": A_PEER[:39], "credits": 1000})
+            over = c.call("credits.send", {"to": A_PEER, "credits": 47322})
+            asked0 = pay_lines(e, "check") + pay_lines(e, "send")
+            d = c.call("credits.send", {"to": A_PEER, "credits": 12345}).get("r") or {}
+            checks, sends = pay_lines(e, "check"), pay_lines(e, "send")
+            shape = sorted(d) == ["credits", "draft", "left", "life_s", "to"] and d.get("to") == A_PEER and d.get("credits") == 12345 and d.get("left") == 47321 - 12345
+            want0 = [f"dir pay check {A_BAD}"] + ([f"dir pay send {A_BAD} 0"] if old else [])
+            want_checks = [f"dir pay check {A_BAD}", f"dir pay check {A_PEER}"]
+            want_sends = [f"dir pay send {A_BAD} 0", f"dir pay send {A_PEER} 0"] if old else []
+            ok = (ok_up and code(bad) == "bad_request" and why(bad) == "id" and code(own) == "bad_request" and why(own) == "own" and why(form) == "id" and code(over) == "no_credits"
+                  and ((over.get("err") or {}).get("d") or {}).get("confirmed") == 47321 and asked0 == want0 and shape and checks == want_checks and sends == want_sends and not pay_now(e).get("sends"))
+            out.append((name, ok, f"one character wrong: {code(bad)} {why(bad)!r} before any draft; one's own {why(own)!r}, 39 characters {why(form)!r} and more than can be sent {code(over)} without asking the node "
+                        f"{asked0 == want0}; the draft's fields and left {shape}; the node's check lines as expected {checks == want_checks}; its send lines {sends} (expected {want_sends}); "
+                        f"it holds no transfer {not pay_now(e).get('sends')}"))
+            c.close()
+        finally:
+            e.close()
+    report("CRD19", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (CRD-I14; 143.1)")
 
 
 def crd20():
@@ -701,7 +719,7 @@ def crd20():
         first = ((page(c).get("r") or {}).get("items") or [{}])[0]
         lines = pay_lines(e, "send")
         ok = (ok_up and s.get("sent") is True and s.get("state") == "waiting" and {k: item.get(k) for k in ("kind", "credits", "state", "peer")} == {"kind": "sent", "credits": 12345, "state": "waiting", "peer": A_PEER}
-              and lines == [f"dir pay send {A_PEER} 0", f"dir pay send {A_PEER} 12345000"] and code(again) == "not_found" and r.get("sending") == 12345 and r.get("can_send") == 47321 - 12345
+              and lines == [f"dir pay send {A_PEER} 12345000"] and pay_lines(e, "check") == [f"dir pay check {A_PEER}"] and code(again) == "not_found" and r.get("sending") == 12345 and r.get("can_send") == 47321 - 12345
               and r.get("confirmed") == 47321 and {k: first.get(k) for k in ("kind", "credits", "state", "peer")} == {"kind": "sent", "credits": 12345, "state": "waiting", "peer": A_PEER})
         report("CRD20", ok, f"sent {s.get('sent')}, state {s.get('state')!r}; the node's lines {lines}; the draft a second time {code(again)}; on their way {r.get('sending')}, can be sent {r.get('can_send')}, "
                f"the confirmed figure unmoved {r.get('confirmed')}; the history's first row {first} (CRD-I13, CRD-I16, CRD-I17)")
@@ -796,6 +814,31 @@ def crd22():
         c.close()
     finally:
         e.close()
+    # 143.2 (P145): the node loses its marks of the pages above (as after its restart) between the first page and the
+    # second: `ask the page above it first`, and the engine reads from the top again; every row still comes once
+    e, c, ok_up = node_home(history=many, page_delay=0.2)
+    try:
+        there(c)
+        c.call("credits.watch")
+        read(c, lambda x: x.get("confirmed") is not None)
+        r = page(c, limit=20).get("r") or {}
+        rows, more, nxt = list(r.get("items") or []), r.get("more"), r.get("next")
+        pay_script(e, forget_once=True)
+        for _ in range(20):
+            if not more:
+                break
+            r = page(c, 20, before=nxt, limit=20).get("r") or {}
+            rows += r.get("items") or []
+            more, nxt = r.get("more"), r.get("next")
+        amounts = [x.get("credits") for x in rows]
+        said = pay_said(e, "history")
+        above = [x for x in said if x == "err pay history: ask the page above it first"]
+        tops = [x for x in pay_lines(e, "history") if x == "dir pay history 0 50"]
+        out.append(("the node lost its marks: read from the top again", ok_up and amounts == want and bool(above) and len(tops) >= 2 and "forget_once" not in pay_now(e),
+                    f"the node said `ask the page above it first` {len(above)} time(s); the top page asked {len(tops)} times; {len(amounts)} rows, each once and in order {amounts == want}"))
+        c.close()
+    finally:
+        e.close()
     e, c, ok_up = node_home(history=many[:3], page_never=True)
     try:
         there(c)
@@ -806,7 +849,7 @@ def crd22():
         c.close()
     finally:
         e.close()
-    report("CRD22", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (15.5, CRD-I18). Not played: `ask the page above it first` (the fake keeps its marks for its whole run)")
+    report("CRD22", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (15.5, CRD-I18; `ask the page above it first` played since P145, 143.2)")
 
 
 def crd23():
@@ -842,12 +885,88 @@ def crd24():
     e, c, ok_up = node_home(proven_ago=30, asked_ago=40)
     try:
         there(c)
+        c.call("credits.watch")
         r = read(c, lambda x: x.get("confirmed") is not None)
         out.append(("fresh", r.get("stale") is False, f"stale {r.get('stale')}"))
+        # 143.2 (P145): the node's own word, the `pay` event `stale` (an answer of the ledger refused), said at the next
+        # line the node is given: here the check of a draft's address
+        pay_script(e, say_once="stale")
+        c.call("credits.send", {"to": A_PEER, "credits": 1000})
+        r1 = read(c, lambda x: x.get("stale") is True, 10)
+        d = c.call("credits.send", {"to": A_PEER, "credits": 1000})
+        n_checks = len(pay_lines(e, "check"))
+        out.append(("the node's `stale` event", r1.get("stale") is True and r1.get("can_send") == 0 and r1.get("confirmed") == 47321 and code(d) == "not_available" and len(pay_lines(e, "check")) == n_checks,
+                    f"stale {r1.get('stale')}, the figures kept {r1.get('confirmed')}, can_send {r1.get('can_send')}, a draft {code(d)} with the node not asked"))
+        # a proof after it: the figures are fresh again. The script's proof moves to now, and the node says `balance`
+        # at its next line (the status the engine reads every 30 s of the test's clock while a page watches)
+        e.pay.pop("proven_ago", None)
+        pay_script(e, proven_at=int(time.time()) + 1, say_once="balance")
+        r2 = read(c, lambda x: x.get("stale") is False, 40 * e.scale + 10)
+        out.append(("a proof after it", r2.get("stale") is False and r2.get("can_send") == 47321, f"stale {r2.get('stale')}, can_send {r2.get('can_send')}"))
         c.close()
     finally:
         e.close()
-    report("CRD24", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + ". Not played: the node's `stale` event and a stopped node (the fake says neither by a script; the rule is the selftest's and crn_stale's)")
+    report("CRD24", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + ". Not played: a stopped node (the engine starts the fake again within its own backoff, so the gap has no fixed length; the rule is crn_stale's first line)")
+
+
+def crd26():
+    """credits.get's link: the address written as deepnile://credits/<address>; none with no reading (142.2)"""
+    e, c, ok_up = node_home()
+    try:
+        there(c)
+        r = read(c, lambda x: x.get("confirmed") is not None)
+        pay_script(e, registered=0, credits=0, confirming=0, held=0, sendable=0, address="-")
+        c.call("credits.watch")
+        r2 = read(c, lambda x: x.get("registered") is False, 15)
+        ok = ok_up and r.get("link") == "deepnile://credits/" + A_ME and r2.get("id") is None and r2.get("link") is None and "link" in r2
+        report("CRD26", ok, f"the link is the address and nothing else {r.get('link') == 'deepnile://credits/' + A_ME} ({len(r.get('link') or '')} bytes); with no address known: link {r2.get('link')!r} (AL-I5)")
+        c.close()
+    finally:
+        e.close()
+
+
+def crd27():
+    """credits.link: a link held as text read by the one reader; the node asked nothing, no draft made (142.2, AL-I1)"""
+    out = []
+    why = lambda r: ((r.get("err") or {}).get("d") or {}).get("why")   # noqa: E731
+    e, c, ok_up = node_home()
+    try:
+        there(c)
+        read(c, lambda x: x.get("confirmed") is not None)
+        c2 = e.chan(hello=False)
+        ops = (c2.hello(e.token).get("r") or {}).get("ops") or []
+        c2.close()
+        n0 = len(pay_lines(e, "check")) + len(pay_lines(e, "send"))
+        whole = c.call("credits.link", {"link": "DeepNile://Credits/" + A_PEER.upper()})
+        notaddr = c.call("credits.link", {"link": "deepnile://credits/" + A_BAD})   # the form alone is read: the node judges it at Review
+        cases = [("39 characters", "deepnile://credits/" + A_PEER[:39], "address"), ("41", "deepnile://credits/" + A_PEER + "0", "address"), ("a letter past f", "deepnile://credits/" + A_PEER[:39] + "g", "address"),
+                 ("an amount after it", "deepnile://credits/" + A_PEER + "/5000", "address"), ("a query", "deepnile://credits/" + A_PEER + "?n=5", "address"), ("a fragment", "deepnile://credits/" + A_PEER + "#x", "address"),
+                 ("no address", "deepnile://credits/", "address"), ("a friend's link", "deepnile://friend/428913705", "kind"), ("another word", "deepnile://credit/" + A_PEER, "kind"),
+                 ("the pages' own address", "deepnile://app/main/index.html", "kind"), ("another scheme", "https://credits/" + A_PEER, "scheme"), ("a space", "deepnile://credits/" + A_PEER[:20] + " " + A_PEER[20:], "form"),
+                 ("140 bytes", "deepnile://credits/" + "0" * 121, "long"), ("not a string", 5, "form")]
+        got = [(n, code(r), why(r)) for n, r in ((n, c.call("credits.link", {"link": v})) for n, v, _ in cases)]
+        wrong = [(n, cd, w) for (n, cd, w), (_, _, want) in zip(got, cases) if cd != "bad_request" or w != want]
+        n1 = len(pay_lines(e, "check")) + len(pay_lines(e, "send"))
+        drafted = c.call("credits.send", {"draft": "0" * 16})
+        log = e.log()
+        leaks = [n for n, v in (("the address", A_PEER), ("its upper case", A_PEER.upper()), ("a mistyped one", A_BAD)) if v in log]
+        out.append(("with a source", ok_up and "credits.link" in ops and (whole.get("r") or {}) == {"to": A_PEER} and (notaddr.get("r") or {}) == {"to": A_BAD} and not wrong and n1 == n0
+                    and code(drafted) == "not_found" and not leaks,
+                    f"listed in hello {'credits.link' in ops}; a whole link in capitals gives the forty characters in lower {(whole.get('r') or {}) == {'to': A_PEER}}; forty characters that are no address are read all the same "
+                    f"{(notaddr.get('r') or {}) == {'to': A_BAD}}; {len(cases)} refusals each by its word (wrong: {wrong or 'none'}); the node asked nothing {n1 == n0}; no draft exists {code(drafted)}; the log holds {leaks or 'no address'}"))
+        c.close()
+    finally:
+        e.close()
+    e, c, ok_up = node_home(script_it=False)
+    try:
+        wait_for(lambda: pay_lines(e, "status"), 10)
+        wait_for(lambda: False, 0.5)
+        r = c.call("credits.link", {"link": "deepnile://credits/" + A_PEER})
+        out.append(("with no source", ok_up and code(r) == "unknown_op", f"{code(r)} (AL-I7)"))
+        c.close()
+    finally:
+        e.close()
+    report("CRD27", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (142.2)")
 
 
 def crd25():
@@ -858,12 +977,14 @@ def crd25():
         read(c, lambda x: x.get("confirmed") is not None)
         page(c)
         c.call("credits.send", {"to": A_BAD, "credits": 31337})
+        c.call("credits.link", {"link": "deepnile://credits/" + A_PEER2})   # P145 (142.2, AL-I4): a link read, and one refused
+        c.call("credits.link", {"link": "deepnile://credits/" + A_BAD[:39]})
         d = c.call("credits.send", {"to": A_PEER, "credits": 14142}).get("r") or {}
         c.call("credits.send", {"draft": d.get("draft")})
         wait_for(lambda: False, 0.5)
         log = e.log()
         text = log + json.dumps(c.call("diag.make"), ensure_ascii=False)
-        leaks = [n for n, v in (("this owner's address", A_ME), ("a receiver's address", A_PEER), ("a receiver's address", A_PEER2), ("a mistyped address", A_BAD), ("an address's first 16", A_PEER[:16]),
+        leaks = [n for n, v in (("this owner's address", A_ME), ("a receiver's address", A_PEER), ("a receiver's address", A_PEER2), ("a mistyped address", A_BAD), ("an address's first 16", A_PEER[:16]), ("a link's address cut short", A_BAD[:39]),
                                 ("a transfer's id", TID), ("a transfer's id's first 16", TID[:16]), ("a draft's name", d.get("draft") or "-"),
                                 ("an amount", "31337"), ("an amount", "14142"), ("an amount", "27182"), ("the confirmed figure", "47321"), ("the credits", "54321999")) if v in text]
         lines = [x for x in log.splitlines() if "CREDITS" in x]
@@ -874,9 +995,74 @@ def crd25():
         e.close()
 
 
+def crd28():
+    """144.1: the PAY line's key word: said in credits.get, no draft while replaced or moving; absent on an older node"""
+    out = []
+    why = lambda r: ((r.get("err") or {}).get("d") or {}).get("why")   # noqa: E731
+    for word, kw, draft in (("ok", {}, None), ("none", {"key": "none", "registered": 0, "address": "-"}, "any"), ("moving", {"key": "moving"}, "moving"), ("replaced", {"key": "replaced"}, "replaced"),
+                            (None, {"key": ""}, None), (None, {"key": "a-later-word"}, None)):
+        e, c, ok_up = node_home(**kw)
+        try:
+            there(c)
+            r = read(c, lambda x: x.get("confirmed") is not None or x.get("registered") is False)
+            d = c.call("credits.send", {"to": A_PEER, "credits": 1000})
+            asked = pay_lines(e, "check") + pay_lines(e, "send")
+            good = ok_up and r.get("key") == word and "key" in r
+            if draft is None:
+                good = good and bool((d.get("r") or {}).get("draft"))
+            elif draft != "any":
+                good = good and code(d) == "not_available" and why(d) == draft and not asked
+            else:
+                good = good and not d.get("ok")
+            out.append((f"key={kw.get('key', 'ok')!r}", good, f"credits.get's key {r.get('key')!r}; a draft: {'made' if (d.get('r') or {}).get('draft') else str(code(d)) + ' ' + repr(why(d))}; lines to the node {len(asked)}"))
+            c.close()
+        finally:
+            e.close()
+    report("CRD28", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (144.1, CRD-I20)")
+
+
+def crd29():
+    """144.3: after a recovery replaced this owner key the node's empty lists are believed; before the node says so, they are not"""
+    import test_friends as TF
+    out = []
+
+    def pre(e):
+        home_keys(e)
+        TD.script(e, lines=[dev(SELF, "This PC", "Windows 11", home=1, self_=1, up_=1, seen=0), dev(NEWK, "Laptop", "Linux", up_=1, seen=0)])
+        TF.frscript(e, lines=[TF.fr(TF.FA, made=1765300000, ndev=1, up_=1, seen=0), TF.fdev(TF.FA, TF.A1)])
+        pay_script(e)
+    e, c, ok_up = up(True, pre)
+    try:
+        there(c)
+        two = wait_for(lambda: len((c.call("device.list").get("r") or {}).get("devices", [])) == 2, 10)
+        one = wait_for(lambda: len((c.call("friend.list").get("r") or {}).get("friends", [])) == 1, 10)
+        TD.script(e, raw="ok 0\n")                          # the node's lists, empty, with no word of why
+        TF.frscript(e, lines=[])
+        c.call("device.rename", {"id": NEWK[:16], "name": "x"})   # (refused or not: the list is asked again)
+        wait_for(lambda: False, 2)
+        l0 = c.call("device.list").get("r") or {}
+        f0 = c.call("friend.list").get("r") or {}
+        out.append(("an empty list with no word of a recovery is not believed", ok_up and bool(two) and bool(one) and len(l0.get("devices", [])) == 2 and l0.get("replaced") is False,
+                    f"the computers still listed {len(l0.get('devices', []))}, the friends {len(f0.get('friends', []))}, replaced {l0.get('replaced')}"))
+        c.call("credits.watch")
+        pay_script(e, key="replaced")
+        gone = wait_for(lambda: (c.call("device.list").get("r") or {}).get("replaced") is True and len((c.call("device.list").get("r") or {}).get("devices", [])) == 1, 40 * e.scale + 10)
+        nofr = wait_for(lambda: len((c.call("friend.list").get("r") or {}).get("friends", [])) == 0, 15)
+        l1 = c.call("device.list").get("r") or {}
+        d = c.call("credits.send", {"to": A_PEER, "credits": 1000})
+        said = "this owner key was replaced by a recovery" in e.log()
+        out.append(("the node says key=replaced", bool(gone) and bool(nofr) and (l1.get("devices") or [{}])[0].get("state") == "here" and code(d) == "not_available" and said,
+                    f"replaced {l1.get('replaced')}, this computer alone listed {len(l1.get('devices', []))}, no friend {bool(nofr)}; a draft {code(d)}; the log says it {said}"))
+        c.close()
+    finally:
+        e.close()
+    report("CRD29", all(x[1] for x in out), "; ".join(f"{n}: {'ok' if ok else 'NOT'} ({d})" for n, ok, d in out) + " (144.3; named: a node with no pay path says no such word)")
+
+
 TESTS = {"CRD1": crd1, "CRD2": crd2, "CRD3": crd3, "CRD4": crd4, "CRD5": crd5, "CRD6": crd6, "CRD7": crd7, "CRD8": crd8, "CRD9": crd9, "CRD10": crd10,
          "CRD11": crd11, "CRD12": crd12, "CRD13": crd13, "CRD14": crd14, "CRD15": crd15,
-         "CRD16": crd16, "CRD17": crd17, "CRD18": crd18, "CRD19": crd19, "CRD20": crd20, "CRD21": crd21, "CRD22": crd22, "CRD23": crd23, "CRD24": crd24, "CRD25": crd25}
+         "CRD16": crd16, "CRD17": crd17, "CRD18": crd18, "CRD19": crd19, "CRD20": crd20, "CRD21": crd21, "CRD22": crd22, "CRD23": crd23, "CRD24": crd24, "CRD25": crd25,
+         "CRD26": crd26, "CRD27": crd27, "CRD28": crd28, "CRD29": crd29}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

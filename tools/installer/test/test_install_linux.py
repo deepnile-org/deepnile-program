@@ -4,7 +4,9 @@ as a user runs it, the frame as the installer and as the removal, in the cases o
 IL12-IL16), against test_update.py's test mirror (test keys outside the repository, the release tools' python-tuf on
 PYTHONPATH); a release's set and its metadata in the file (98.9, round P98: IL18, its programs built with gcc); step 2's libcurl
 and OpenSSL (100, round P99b: IL19); the icon theme's folder given the time now (90.3 as amended after P103c's RD1: IL20);
-the invite link's desktop entry, written and removed, and its cache step (137.4: IL28).
+the invite link's desktop entry, written and removed, and its cache step (137.4: IL28); the scheme learned with no tool,
+the one key in the user's own mimeapps.list, its refusals and the removal's three ends (137.4, round P145: IL29-IL34);
+the licence texts in the program folder (round P145: in IL1's check of every install, and IL18 with a set).
 Run by run_install_linux.sh, which builds
 the files (0.1.0, then the same stage packed as 0.1.1 and 0.0.9), starts an Xvfb of its own and the frame suite's
 window manager in it. Each case has a home of its own (a space and Arabic in its name, so every entry is quoted),
@@ -269,11 +271,38 @@ def page_text(pg):
     return pg.evaluate("() => (document.getElementById('stage') || document.body).innerText")
 
 
-def installed_ok(c, version):
-    """the program, its entries and icons, as 90.3 says; '' or what is wrong"""
+# round P145 (E.14 (m)): the licence texts a Linux package carries, from tools/installer/licenses through
+# stage_licenses.py: these always, and the second list only with the network's set (--set)
+LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
+LIC_LINUX = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md"]
+LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
+
+
+def licences_bad(folder, with_set):
+    """'' when folder is a Linux package's licenses folder: exactly its texts and their list (none of Windows' alone),
+    each a plain file 0644 with the source folder's bytes, the list naming each once; else what is wrong"""
+    want = sorted(LIC_LINUX + (LIC_SET if with_set else []))
+    if not os.path.isdir(folder) or os.path.islink(folder):
+        return "no licenses folder"
+    have = sorted(os.listdir(folder))
+    if have != sorted(want + ["LICENSES.txt"]):
+        return f"the licenses folder holds {have}"
+    diff = [n for n in want if read(os.path.join(folder, n), "rb") != read(os.path.join(LIC_SRC, n), "rb")]
+    modes = [n for n in have if os.path.islink(os.path.join(folder, n)) or stat.S_IMODE(os.stat(os.path.join(folder, n)).st_mode) != 0o644]
+    listed = sorted(ln.split(" | ")[0] for ln in (read(os.path.join(folder, "LICENSES.txt")) or "").split("\n") if ln.strip() and not ln.startswith("#"))
+    if diff or modes or listed != want:
+        return f"the licenses folder: not the source's bytes {diff}, not 0644 {modes}, its list names {listed}"
+    return ""
+
+
+def installed_ok(c, version, with_set=False):
+    """the program, its entries and icons, as 90.3 says, and its licence texts (P145); '' or what is wrong"""
     bad = []
     if not os.path.isdir(c.prog):
         return "no program folder"
+    lic = licences_bad(os.path.join(c.prog, "licenses"), with_set)
+    if lic:
+        bad.append(lic)
     for f, mode in (("dn-shell", 0o755), ("dn-engine", 0o755), ("release.txt", 0o644), ("install.json", 0o644), ("ui/install/install.js", 0o644),
                     ("ui/main/index.html", 0o644), ("icons/deepnile-256.png", 0o644)):
         p = os.path.join(c.prog, f)
@@ -1140,6 +1169,12 @@ def set_run(w):
     shutil.copytree(os.path.join(PKG, "stage"), stage)
     log = os.path.join(w, "stage.txt")
     with open(log, "w", encoding="utf-8") as o:
+        # P145: with a set the licences folder holds the texts of what the network's programs are built on too; the copied
+        # stage's folder is a package's without one, so it is made again here as build.sh --set makes it
+        shutil.rmtree(os.path.join(stage, "program", "licenses"))
+        lc = subprocess.run(["python3", os.path.join(ROOT, "tools", "installer", "stage_licenses.py"), "--system", "linux", "--with-set",
+                             "--out", os.path.join(stage, "program", "licenses")], stdout=o, stderr=subprocess.STDOUT)
+        assert lc.returncode == 0, "the licence texts were not staged: " + (read(log) or "")[-400:]
         a = subprocess.run(["python3", os.path.join(ROOT, "tools", "installer", "stage_net.py"), "--form", "linux-x86_64", "--version", "0.1.0",
                             "--set", S, "--set-files", files, "--metadata", MD, "--out", os.path.join(stage, "program")], stdout=o, stderr=subprocess.STDOUT)
         run_file = os.path.join(w, "DeepNile-Setup-0.1.0-x86_64.run")
@@ -1180,6 +1215,7 @@ def il18():
         out["files"] = not bad and not mode_bad and not os.path.exists(os.path.join(c.prog, "FILES.txt"))
         if bad or mode_bad:
             out["files_why"] = {"bad": bad, "modes": mode_bad}
+        out["licences"] = licences_bad(os.path.join(c.prog, "licenses"), True) or "eleven texts and their list"   # P145: with the set
         # the installed engine, started as the Mac's IM10 starts it (4 Dec, P98's owed IL18): the frame starts its engine
         # only at its page's request or at sign-in, never at the setup's handover, so nothing had started it and the
         # channel never answered. --profile: a test's engine reads no profile without it (52); the installed one, so its
@@ -1207,7 +1243,8 @@ def il18():
             out["engine"] = [x.split(" ", 1)[-1][:200] for x in elog.splitlines() if "PROFILE" in x or "mt-node" in x][:5]
         out["first trust shipped"] = read(os.path.join(e.data, "updates", "metadata", "root.json"), "rb") == read(os.path.join(MD, "root.json"), "rb")
         n = len(os.listdir(S))
-        ok = (out["build.sh"] and out["installed"] and out["files"] and out["check"] == {"state": "ok", "why": None, "files": []}
+        ok = (out["build.sh"] and out["installed"] and out["files"] and out["licences"] == "eleven texts and their list"
+              and out["check"] == {"state": "ok", "why": None, "files": []}
               and out.get("mt-node up") and out["hashed"] == (n, n) and out["profile signed"] and out["first trust shipped"])
         report("IL18", ok, str(out))
     except (AssertionError, RuntimeError, TimeoutError) as x:   # the installed engine not starting is a FAIL, named
@@ -1724,7 +1761,7 @@ def il28():
             cache_said = f"{os.path.basename(tool)} is here: mimeinfo.cache gives the scheme {named}, the log's line {DB_DONE in logs}"
         else:
             cache_ok = DB_NONE in logs
-            cache_said = f"update-desktop-database is not on this system: the desktop is not told (137.8, named), the log's line for it {cache_ok}; mimeinfo.cache {named}"
+            cache_said = f"update-desktop-database is not on this system: no cache is written (the scheme is learned from the user's mimeapps.list: IL29), the log's line for it {cache_ok}; mimeinfo.cache {named}"
         info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
         left = program_gone(c) + ([link] if os.path.lexists(link) else [])
         named_after = cache_names(c)
@@ -1739,9 +1776,265 @@ def il28():
         c.end()
 
 
+# ---------------------------------------------------------------- 137.4 (round P145): the scheme learned with no tool, the user's mimeapps.list
+
+LINK_ID = APP + ".link.desktop"
+OUR_LINE = SCHEME_TYPE + "=" + LINK_ID + ";"
+MIME_FRESH = ("[Default Applications]\n" + OUR_LINE + "\n").encode()
+MIME_NEW = "deepnile: addresses named in the user's mimeapps.list (a new file)"
+MIME_ADDED = "deepnile: addresses named in the user's mimeapps.list"
+MIME_ALREADY = "the user's mimeapps.list names DeepNile for deepnile: addresses already"
+MIME_OTHER = "the user's mimeapps.list names another program for deepnile: addresses: kept as it is"
+MIME_LEFT = "the user's mimeapps.list is left as it is ("
+MIME_OUT = "DeepNile taken out of the user's mimeapps.list; its other lines are as they were"
+MIME_GONE = "the user's mimeapps.list held DeepNile's line alone: the file the install made is removed"
+MIME_NOT = "the user's mimeapps.list does not name DeepNile for deepnile: addresses: left as it is"
+
+
+def mime_path(c, cfg=None):
+    return os.path.join(cfg or os.path.join(c.home, ".config"), "mimeapps.list")
+
+
+def mime_seed(c, data, mode=0o644):
+    """the user's own mimeapps.list, there before the install"""
+    p = mime_path(c)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+    os.chmod(p, mode)
+    return p
+
+
+def mime_names(folder):
+    """every name in the folder that is a mimeapps.list of any kind: the file, a temporary one left beside it, a
+    desktop's own (gnome-mimeapps.list)"""
+    return sorted(n for n in os.listdir(folder) if "mimeapps" in n) if os.path.isdir(folder) else []
+
+
+def gio_default(c):
+    """GLib's own answer for the scheme in the case's home, with no cache to read: the applications folder's
+    mimeinfo.cache (written where this system has update-desktop-database) is taken away first, so the answer is the
+    one a desktop without the tool gives. None when this system has no gio"""
+    g = shutil.which("gio")
+    if not g:
+        return None
+    cache = os.path.join(os.path.dirname(c.entry), "mimeinfo.cache")
+    if os.path.lexists(cache):
+        os.remove(cache)
+    r = subprocess.run([g, "mime", SCHEME_TYPE], capture_output=True, text=True, env=c.env(), timeout=30)
+    first = (r.stdout.strip().splitlines() or [""])[0]
+    return first.rsplit(":", 1)[-1].strip() if ":" in first else first
+
+
+def il29():
+    """137.4 (P145): a fresh home with no mimeapps.list. The install makes $HOME/.config/mimeapps.list with the one group
+    and the one key (`[Default Applications]`, `x-scheme-handler/deepnile=org.deepnile.DeepNile.link.desktop;`), 0644,
+    nothing else of its kind beside it; GLib, asked with no mimeinfo.cache in the applications folder (the desktop
+    without update-desktop-database), names the link's entry for the scheme. A second install (0.1.1 over it) finds the
+    key and does not write the file again (its bytes, its inode and its time as they were). The removal takes the file
+    it made (the first of the removal's three ends)"""
+    c = Case("IL29")
+    p = mime_path(c)
+    try:
+        if not c.install("0.1.0"):
+            report("IL29", False, "the install it starts from failed")
+            return
+        t1 = read(p, "rb")
+        mode = stat.S_IMODE(os.stat(p).st_mode) if os.path.isfile(p) and not os.path.islink(p) else None
+        st1 = os.stat(p) if mode is not None else None
+        new_said = MIME_NEW in case_logs(c)
+        names = mime_names(os.path.dirname(p))
+        gio = gio_default(c)
+        gio_ok = gio is None or gio == LINK_ID
+        since = c.log_size()
+        code = c.wait_setup(c.setup("0.1.1"))
+        shown = bool(c.shown(since=since))
+        st2 = os.stat(p) if os.path.isfile(p) else None
+        flog = read(os.path.join(c.logs, "setup-2-frame.log")) or ""
+        again = (code == 0 and shown and read(p, "rb") == t1 and st1 is not None and st2 is not None and st2.st_ino == st1.st_ino
+                 and st2.st_mtime_ns == st1.st_mtime_ns and MIME_ALREADY in flog and MIME_ADDED not in flog)
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        removed = not os.path.lexists(p) and MIME_GONE in rlog and not mime_names(os.path.dirname(p))
+        ok = t1 == MIME_FRESH and mode == 0o644 and new_said and names == ["mimeapps.list"] and gio_ok and again and info is True and stopped and gone and removed
+        report("IL29", ok, f"the file the install made is the one group and key {t1 == MIME_FRESH}, mode {oct(mode) if mode is not None else None}, said so {new_said}; "
+               f"beside it {names}; GLib with no cache names {gio if gio is not None else 'nothing asked: no gio on this system'}; a second install left it unwritten {again}; "
+               f"the removal took the file {removed}, its copy gone {gone}")
+    finally:
+        c.end()
+
+
+MIME_MINE = ("# اختياراتي\n[Default Applications]\ntext/html=firefox.desktop\n  # the mail\n"
+             "x-scheme-handler/mailto = thunderbird.desktop;\n\n[Added Associations]\nimage/png=gimp.desktop;org.gnome.eog.desktop;\n").encode("utf-8")
+
+
+def il30():
+    """137.4 (P145): the user's own mimeapps.list with other groups and keys (a comment in Arabic, a key written with
+    spaces, a second group), 0600. The install adds its one key after the last key of [Default Applications]; every
+    other byte is as it was, the mode is kept, no temporary file is left; GLib with no cache names the link's entry.
+    The removal gives the first file back byte for byte, its mode kept (the second of the removal's three ends)"""
+    c = Case("IL30")
+    try:
+        p = mime_seed(c, MIME_MINE, 0o600)
+        if not c.install("0.1.0"):
+            report("IL30", False, "the install it starts from failed")
+            return
+        want = MIME_MINE.replace(b"thunderbird.desktop;\n", b"thunderbird.desktop;\n" + OUR_LINE.encode() + b"\n", 1)
+        got = read(p, "rb")
+        mode = stat.S_IMODE(os.stat(p).st_mode)
+        logs = case_logs(c)
+        said = MIME_ADDED in logs and MIME_NEW not in logs
+        names = mime_names(os.path.dirname(p))
+        gio = gio_default(c)
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        back = read(p, "rb") == MIME_MINE and stat.S_IMODE(os.stat(p).st_mode) == 0o600 and MIME_OUT in rlog and mime_names(os.path.dirname(p)) == ["mimeapps.list"]
+        ok = got == want and mode == 0o600 and said and names == ["mimeapps.list"] and (gio is None or gio == LINK_ID) and info is True and stopped and gone and back
+        report("IL30", ok, f"our key after the group's last key, every other byte kept {got == want}; mode {oct(mode)}; said {said}; beside it {names}; "
+               f"GLib with no cache names {gio if gio is not None else 'nothing asked: no gio on this system'}; after the removal the first file byte for byte, 0600 {back}")
+    finally:
+        c.end()
+
+
+def il31():
+    """137.4 (P145): another program already set for the scheme is the user's choice. The install leaves the file as it
+    is (its bytes, its inode, its time), says so, and still writes the link's entry; the removal leaves it too"""
+    c = Case("IL31")
+    seed = ("[Default Applications]\n" + SCHEME_TYPE + "=other-app.desktop;\n").encode()
+    try:
+        p = mime_seed(c, seed)
+        st1 = os.stat(p)
+        if not c.install("0.1.0"):
+            report("IL31", False, "the install it starts from failed")
+            return
+        st2 = os.stat(p)
+        kept = read(p, "rb") == seed and st2.st_ino == st1.st_ino and st2.st_mtime_ns == st1.st_mtime_ns
+        said = MIME_OTHER in case_logs(c)
+        link = os.path.isfile(os.path.join(os.path.dirname(c.entry), LINK_ID))
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        st3 = os.stat(p) if os.path.isfile(p) else None
+        after = read(p, "rb") == seed and st3 is not None and st3.st_ino == st1.st_ino and st3.st_mtime_ns == st1.st_mtime_ns and MIME_NOT in rlog
+        ok = kept and said and link and info is True and stopped and gone and after
+        report("IL31", ok, f"another handler kept: the file unwritten {kept}, said {said}; the link's entry written all the same {link}; the removal left the file unwritten {after}")
+    finally:
+        c.end()
+
+
+def il32():
+    """137.4 (P145): the third of the removal's three ends. After the install the user names another program in the
+    same key, before DeepNile, and adds a key of their own; the removal takes DeepNile out of the key and leaves the
+    other program, the other key and the file"""
+    c = Case("IL32")
+    try:
+        if not c.install("0.1.0"):
+            report("IL32", False, "the install it starts from failed")
+            return
+        p = mime_path(c)
+        made = read(p, "rb") == MIME_FRESH
+        with open(p, "wb") as f:
+            f.write(("[Default Applications]\n" + SCHEME_TYPE + "=other-app.desktop;" + LINK_ID + ";\ntext/plain=org.gnome.gedit.desktop;\n").encode())
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        want = ("[Default Applications]\n" + SCHEME_TYPE + "=other-app.desktop;\ntext/plain=org.gnome.gedit.desktop;\n").encode()
+        got = read(p, "rb")
+        ok = made and got == want and MIME_OUT in rlog and info is True and stopped and gone and mime_names(os.path.dirname(p)) == ["mimeapps.list"]
+        report("IL32", ok, f"the install's own file first {made}; after the user's change and the removal: the other program and the other key stay, DeepNile gone {got == want}; said {MIME_OUT in rlog}")
+    finally:
+        c.end()
+
+
+def il33():
+    """137.4 (P145): the refusals. Each on a home of its own: something at mimeapps.list that the install must not
+    touch. The install goes on to its end all the same (exit 0, the window shown, the link's entry written), the thing is
+    as it was, and the log says why in one line with no part of the file in it. A link (to a file of the user's own, and
+    one leading nowhere) is not followed and not replaced; a folder and a pipe are not plain files; a file with a second
+    name (a hard link) is not parted from it; a file past 1 MiB, bytes that are not UTF-8 and a line that is no line of
+    such a file are left alone. For the link, the removal leaves it too. (A file of another owner needs a second user:
+    not made here; its check is the same code path as these.)"""
+    big = b"[Default Applications]\n# " + b"x" * (1 << 20) + b"\n"
+    rows, bad = [], []
+
+    def one(slug, name, plant, why, same, remove=False):
+        c = Case("IL33-" + slug)   # the folder's name plain: the case is about the file, not about a path's quoting
+        try:
+            cfg = os.path.join(c.home, ".config")
+            os.makedirs(cfg)
+            p = os.path.join(cfg, "mimeapps.list")
+            plant(c, p)
+            fine = c.install("0.1.0")
+            logs = case_logs(c)
+            line = [ln for ln in logs.split("\n") if MIME_LEFT in ln]
+            said = len(line) == 1 and (MIME_LEFT + why + ")") in line[0]
+            link = os.path.isfile(os.path.join(os.path.dirname(c.entry), LINK_ID))
+            kept = same(c, p) and mime_names(cfg) == ["mimeapps.list"]
+            after = True
+            if remove:
+                info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+                after = info is True and gone and same(c, p) and (MIME_LEFT + why + ")") in rlog
+            ok = fine and said and link and kept and after
+            rows.append(f"{name} {'left as it was' if ok else 'NOT AS WANTED'}")
+            if not ok:
+                bad.append(f"{name}: the install {fine}, its line {line[:1]}, the link's entry {link}, the thing as it was {kept}, after the removal {after}")
+        finally:
+            c.end()
+
+    def w(data):
+        def plant(c, p):
+            with open(p, "wb") as f:
+                f.write(data)
+        return plant
+
+    def is_bytes(data):
+        return lambda c, p: not os.path.islink(p) and read(p, "rb") == data
+
+    def plant_link(c, p):
+        os.makedirs(os.path.join(c.home, "dotfiles"))
+        with open(os.path.join(c.home, "dotfiles", "mimeapps.list"), "wb") as f:
+            f.write(MIME_MINE)
+        os.symlink(os.path.join(c.home, "dotfiles", "mimeapps.list"), p)
+
+    def plant_twin(c, p):
+        w(MIME_MINE)(c, p)
+        os.link(p, os.path.join(c.home, "mimeapps.twin"))
+
+    one("link", "a link to the user's own file", plant_link, "it is a link",
+        lambda c, p: os.path.islink(p) and os.readlink(p) == os.path.join(c.home, "dotfiles", "mimeapps.list") and read(os.readlink(p), "rb") == MIME_MINE, remove=True)
+    one("nowhere", "a link leading nowhere", lambda c, p: os.symlink(os.path.join(c.home, "nowhere"), p), "it is a link",
+        lambda c, p: os.path.islink(p) and not os.path.lexists(os.path.join(c.home, "nowhere")))
+    one("folder", "a folder", lambda c, p: os.mkdir(p), "it is not a plain file", lambda c, p: os.path.isdir(p) and not os.path.islink(p) and not os.listdir(p))
+    one("pipe", "a pipe", lambda c, p: os.mkfifo(p), "it is not a plain file", lambda c, p: stat.S_ISFIFO(os.lstat(p).st_mode))
+    one("twin", "a second name", plant_twin, "it has a second name",
+        lambda c, p: read(p, "rb") == MIME_MINE and os.stat(p).st_nlink == 2 and os.stat(p).st_ino == os.stat(os.path.join(c.home, "mimeapps.twin")).st_ino)
+    one("large", "past 1 MiB", w(big), "it is larger than 1 MiB", is_bytes(big))
+    one("bytes", "not UTF-8", w(b"[Default Applications]\ntext/html=\xff.desktop\n"), "it is not UTF-8 text", is_bytes(b"[Default Applications]\ntext/html=\xff.desktop\n"))
+    one("form", "no line of such a file", w(b"[Default Applications]\nthis is no line of it\n"), "its line 2 is not a line of such a file",
+        is_bytes(b"[Default Applications]\nthis is no line of it\n"))
+    report("IL33", not bad, "; ".join(rows) + ("; " + " | ".join(bad) if bad else ""))
+
+
+def il34():
+    """137.4 (P145): $XDG_CONFIG_HOME is honoured (a folder with a space and Arabic in its name): the file is made
+    there and not in ~/.config; and with XDG_CURRENT_DESKTOP naming a desktop, no file of that desktop's own
+    (gnome-mimeapps.list) is written anywhere in the home, nor the old place's file in the applications folder. The
+    removal takes the file from the same place"""
+    c = Case("IL34")
+    cfg = os.path.join(c.home, "cfg مكان")
+    c.extra_env = {"XDG_CONFIG_HOME": cfg, "XDG_CURRENT_DESKTOP": "GNOME"}
+    c.autostart = os.path.join(cfg, "autostart", "deepnile.desktop")
+    try:
+        if not c.install("0.1.0"):
+            report("IL34", False, "the install it starts from failed")
+            return
+        there = read(mime_path(c, cfg), "rb") == MIME_FRESH
+        elsewhere = sorted(os.path.relpath(os.path.join(d, n), c.home) for d, _, fs in os.walk(c.home) for n in fs if "mimeapps" in n)
+        info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
+        removed = not os.path.lexists(mime_path(c, cfg)) and MIME_GONE in rlog
+        ok = there and elsewhere == [os.path.join("cfg مكان", "mimeapps.list")] and info is True and stopped and gone and removed
+        report("IL34", ok, f"the file in $XDG_CONFIG_HOME {there}; every mimeapps file in the home: {elsewhere}; the removal took it from there {removed}")
+    finally:
+        c.end()
+
+
 TESTS = {"IL1": il1, "IL2": il2, "IL3": il3, "IL4": il4, "IL5": il5, "IL6": il6, "IL7": il7, "IL8": il8, "IL9": il9, "IL10": il10, "IL11": il11,
          "IL12": il12, "IL13": il13, "IL14": il14, "IL15": il15, "IL16": il16, "IL17": il17, "IL18": il18,
-         "IL19": il19, "IL20": il20, "IL21": il21, "IL22": il22, "IL23": il23, "IL24": il24, "IL25": il25, "IL26": il26, "IL27": il27, "IL28": il28, "SB5": sb5}
+         "IL19": il19, "IL20": il20, "IL21": il21, "IL22": il22, "IL23": il23, "IL24": il24, "IL25": il25, "IL26": il26, "IL27": il27, "IL28": il28, "IL29": il29, "IL30": il30, "IL31": il31, "IL32": il32, "IL33": il33, "IL34": il34, "SB5": sb5}
 
 if __name__ == "__main__":
     sys.exit(run(TESTS, sys.argv))

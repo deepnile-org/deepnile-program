@@ -138,7 +138,7 @@
     DNE.call("prefs.get").then(function (m) { if (m.ok) { lang = m.r.language; theme = m.r.theme; applyLook(); } });
     DNE.call("state.get").then(function (m) {
       if (!m.ok) return;
-      if (m.r.first_run && !m.r.first_run.done) { location.href = "../firstrun/index.html" + (window.DNFriends && DNFriends.linkHeld() ? "#link" : ""); return; }   // section 29; 137.3: only the fact that a link came goes on to the setup, never its code
+      if (m.r.first_run && !m.r.first_run.done) { location.href = "../firstrun/index.html" + (window.DNFriends && DNFriends.linkHeld() ? "#link" : window.DNCredits && DNCredits.linkHeld() ? "#linkc" : ""); return; }   // section 29; 137.3: only the fact that a link came goes on to the setup, never its code
       st.agreed = m.r.first_run && m.r.first_run.step !== "legal"; if (st.agreed) loadShare();
       st.known = true;
       if (m.r.recovery) recTake(m.r.recovery.change);
@@ -149,7 +149,7 @@
     DNE.watch("state.watch", function (ev, d) {
       if (d.update && window.DNSettings) DNSettings.update(d.update);   /* 42.4c: the updates card follows the engine */
       if (typeof d.credits === "boolean" && window.DNCredits && DNCredits.source) DNCredits.source(d.credits);   /* 138.11: the place comes with the node's path to the ledger, and goes with it */
-      if (d.recovery) recTake(d.recovery.change, d.recovery.ended);   /* section 135: a change of recovery words that waits; P142: how one ended */
+      if (d.recovery) recTake(d.recovery.change, d.recovery.ended, d.recovery.why);   /* section 135: a change of recovery words that waits; P142: how one ended */
       if (d.check && window.DNTalk && DNTalk.check) DNTalk.check(d.check);   /* 97.4: the install check's change reaches the asking page */
       if (d.first_run) { var was = st.agreed; st.agreed = d.first_run.step !== "legal"; if (st.agreed && !was) loadShare(); render(); }
     });
@@ -166,12 +166,13 @@
     var d = new Date(rec.end), ar = lang === "ar";
     return new Intl.DateTimeFormat(ar ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(d);
   }
-  function recTake(c, ended) {
+  var REC_WHY = { stop: "rn.stopped.stop", removed: "rn.stopped.removed", recovery: "rn.stopped.recovery" };   /* 143.10: the node's why, in words; none, or `owner`: the plain sentence */
+  function recTake(c, ended, why) {
     var was = rec.change;
     rec.change = recLive(c);
     var end = rec.change ? Date.now() + rec.change.left_s * 1000 : 0;
     if (!rec.change && was && !rec.stopped && (ended === "applied" || ended === "stopped")) {   /* P142: it ended by another computer's word, or its time came */
-      rec.said = ended === "applied" ? "rn.applied" : "rn.stopped";
+      rec.said = ended === "applied" ? "rn.applied" : (typeof why === "string" && REC_WHY.hasOwnProperty(why) ? REC_WHY[why] : "rn.stopped");
       var sl = $("recnote-live"); if (sl) sl.textContent = t(rec.said);
       clearTimeout(rec.saidT); rec.saidT = setTimeout(function () { rec.said = null; recDraw(); }, 30000);
     }
@@ -381,6 +382,13 @@
   /* section 137: a friend's link the frame was handed: Friends opens and its card takes the code (LK-I1: nothing is accepted) */
   document.addEventListener("DOMContentLoaded", function () {   /* once friends.js is in: a link that came while the page loaded is given then */
     DNE.onLink(function (l) {
+      if (l && l.kind === "credits") {   /* section 142.3: an owner's address link: Credits takes it (and opens itself once the engine has answered) */
+        if (!window.DNCredits) return;
+        if (window.DNCommand) DNCommand.close();
+        closeMenus();
+        DNCredits.link(l);
+        return;
+      }
       if (!window.DNFriends) return;
       if (window.DNCommand) DNCommand.close();
       st.place = "friends"; closeMenus(); render(); $("main").scrollTop = 0;

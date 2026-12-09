@@ -5,7 +5,10 @@
 //
 //   dn-shell [--data DIR] [--ui DIR] [--engine PATH] [--page PATH] [--test --debug-port N]
 //   dn-shell --link ADDRESS   a friend's invite link handed over by Windows (sections 137 and 140: nine digits, or a
-//                             keyed invite's text; 139 bytes read at most): these two words and no other
+//                             keyed invite's text; 139 bytes read at most), or the Credits place's address link
+//                             (section 142: 40 hexadecimal characters): these two words and no other. A test names
+//                             the data folder, and the port its page is read through, by the environment alone
+//                             (DN_TEST_LINK_DATA, DN_TEST_LINK_PORT)
 //
 // Exit codes: 0 the window closed (or a first window was brought forward); 3 no WebView2 runtime; 1 anything else.
 #define WIN32_LEAN_AND_MEAN
@@ -31,7 +34,7 @@
 #include "WebView2.h"
 #include "WebView2EnvironmentOptions.h"
 #include "../../../engine/json.h"
-#include "../../../engine/link.h"          // the friend's invite link, its one reader (section 137)
+#include "../../../engine/link.h"          // the links from outside, their one reader (sections 137, 140, 142)
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "dwmapi.lib")
@@ -50,8 +53,8 @@ using dn::J;
 using std::string;
 using std::wstring;
 
-static const char* VERSION = "0.1.24";
-static const char* ROUND = "P143";
+static const char* VERSION = "0.1.25";
+static const char* ROUND = "P145";
 static const wchar_t* HOST = L"app.deepnile";
 static const UINT WM_APP_LINE = WM_APP + 1, WM_APP_STATE = WM_APP + 2, WM_APP_TRAY = WM_APP + 3;
 static UINT WM_DN_SHOW = 0, WM_DN_QUIT = 0, WM_TASKBAR = 0;   // registered: a second start, the removal, Explorer's restart
@@ -529,7 +532,7 @@ static void from_page(const string& text) {
             else if (d == "close") PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         }
         else if (what == "hello_state") { tell_state(); links_tell(); link_tell(); }   // section 83: its system links; 137.4: a link that waits for a page
-        else if (what == "link_taken") link_wipe();   // 137.4, 140.5: the page has the code or the invite; the frame forgets it (LK-I5, LK-I12)
+        else if (what == "link_taken") link_taken();   // 137.4, 140.5, 142: the page has the code, the invite or the address; the frame forgets it (LK-I5, LK-I12)
         else if (what == "copy_secret") {
             bool ok = copy_secret(m.str("text"));
             J r = J::obj(); r.set("shell", "copied"); r.set("ok", ok);
@@ -904,9 +907,10 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         case WM_APP_LINE: { std::unique_ptr<string> s((string*)lp); route_line(*s); return 0; }
         case WM_APP_STATE: tell_state(); return 0;
-        case WM_COPYDATA: return link_copydata((const COPYDATASTRUCT*)lp);   // 137.4, 140.5: a second start's link, nine digits or an invite's text
+        case WM_COPYDATA: return link_copydata((const COPYDATASTRUCT*)lp);   // 137.4, 140.5, 142: a second start's link: nine digits, an invite's text or an address
         case WM_TIMER:
             if (wp == TIMER_CLIP) { wipe_secret("a minute passed", false); return 0; }
+            if (wp == TIMER_LINK) { link_timer(); return 0; }          // 137.4: a held link's two minutes are over
             if (wp == 35) { KillTimer(h, 35); if (g_es == EngineState::DOWN) start_engine(); return 0; }   // sign-in: sharing starts
             if (wp == 36) { upd_tick(); pair_tick(); return 0; }       // 42.4b: an update at a calm moment, a rollback at once; 95.5
             break;
@@ -919,6 +923,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             break;
         case WM_ENDSESSION: if (wp) { kept_write("Windows is ending the session"); wipe_secret("Windows is ending the session", true); DeleteFileW((g_data + L"\\frame.running").c_str()); } return 0;
         case WM_DESTROY:
+            link_wipe();                           // a link still held is not left in memory at the end (140.6)
             kept_write("the frame ended");
             if (g_mode == Mode::REMOVE) remove_self_later();
             if (g_nid.cbSize) Shell_NotifyIconW(NIM_DELETE, &g_nid);
@@ -963,7 +968,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_data = arg_after(argc, argv, L"--data");
     if (link_start) {   // a test's link start: the folder whose frame gets the link, by the environment alone (an address cannot set it)
         wchar_t tb[MAX_PATH * 2]; DWORD tn = GetEnvironmentVariableW(L"DN_TEST_LINK_DATA", tb, MAX_PATH * 2);
-        if (tn > 0 && tn < MAX_PATH * 2) { g_data = tb; g_test = true; }
+        if (tn > 0 && tn < MAX_PATH * 2) {
+            g_data = tb; g_test = true;
+            // A test switch (137.10, round P145): the port a suite reads this start's page through. A link start takes
+            // no word of its command line (LK-I7), so --debug-port cannot name it; the environment can, and only
+            // beside DN_TEST_LINK_DATA, which is what turns --test on for this start. Until now a suite passed the
+            // port through WebView2's own variable and could not tell when it was not taken
+            wchar_t pb[16]; DWORD pn = GetEnvironmentVariableW(L"DN_TEST_LINK_PORT", pb, 16);
+            int port = pn > 0 && pn < 16 ? _wtoi(pb) : 0;
+            if (port >= 1024 && port <= 65535) g_debug_port = port;
+        }
+    }
+    if (g_test) {   // a test switch, read with --test only: a held link's two minutes made shorter, so a test of its drop need not wait them
+        wchar_t hb[16]; DWORD hn = GetEnvironmentVariableW(L"DN_TEST_LINK_HOLD_MS", hb, 16);
+        int ms = hn > 0 && hn < 16 ? _wtoi(hb) : 0;
+        if (ms >= 200 && ms <= 120000) g_link_hold_ms = (UINT)ms;
     }
     if (g_data.empty()) { PWSTR la = nullptr; if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la) != S_OK) return 1; g_data = wstring(la) + L"\\DeepNile"; CoTaskMemFree(la); }
     wchar_t full[MAX_PATH * 4]; GetFullPathNameW(g_data.c_str(), MAX_PATH * 4, full, nullptr); g_data = full;
@@ -1015,13 +1034,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     if (link_start) {   // 137.4: a friend's link, one that is not whole, or anything else (dropped, its content never logged: LK-I2)
         // 140.5: 139 bytes at most are read (LK-I13); a keyed link gives its invite's text, a secret (140.6): the
         // copies made here are wiped (the command line itself is Windows' and is not ours to wipe)
-        string code, invite; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
+        // 142: the address link of the Credits place is read by the same reader; its address is in no log line (CRD-I7).
+        // The dropped line keeps its words of section 137 for every address that is neither kind of link
+        string code, invite, to; const char* why = "long"; dnlink::Outside kind = dnlink::DROP;
         if (link_addr.empty()) { log_line("REFUSED", "a start that names a link among other words: nothing of it taken"); return 1; }
-        if (link_addr.size() <= dnlink::MAX_BYTES) { string a = U(link_addr); kind = dnlink::outside(a, code, invite, &why); dnlink::wipe(a); }
+        if (link_addr.size() <= dnlink::MAX_BYTES) { string a = U(link_addr); kind = dnlink::outside(a, code, invite, to, &why); dnlink::wipe(a); }
         SecureZeroMemory(&link_addr[0], link_addr.size() * sizeof(wchar_t)); link_addr.clear();
         if (kind == dnlink::DROP) { log_line("REFUSED", string("an address from outside that is not a friend's link (") + (why ? why : "") + "): dropped"); return 0; }
-        link_hold(kind == dnlink::FRIEND_BAD, code, invite);
-        dnlink::wipe(code); dnlink::wipe(invite);
+        link_hold(kind, code, invite, to);
+        dnlink::wipe(code); dnlink::wipe(invite); to.clear();
     }
     // one window a user and data folder: a second start brings the first forward (SH8)
     string tag = sha16(U(g_data));
@@ -1031,10 +1052,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         HWND first = FindWindowW(cls.c_str(), nullptr);
         if (g_link.on) {   // 137.4, 140.5: the digits or the invite's text handed to the first window (it may still be starting: looked for up to 5 s), then the end
             for (int i = 0; i < 50 && !first; i++) { Sleep(100); first = FindWindowW(cls.c_str(), nullptr); }
-            bool handed = false;
+            bool handed = false, credits = g_link.credits;
             if (first) { DWORD fp = 0; GetWindowThreadProcessId(first, &fp); AllowSetForegroundWindow(fp); handed = link_send(first); }
             link_wipe();
-            log_line("SECOND", handed ? "a second start handed a friend's link to the first window" : "a second start's friend's link was not taken by the first window");
+            if (credits) log_line("SECOND", handed ? "a second start handed a credits link to the first window" : "a second start's credits link was not taken by the first window");
+            else log_line("SECOND", handed ? "a second start handed a friend's link to the first window" : "a second start's friend's link was not taken by the first window");
             return handed ? 0 : 1;
         }
         if (has_arg(argc, argv, L"--background")) { log_line("SECOND", "a second start in the background: the first goes on"); return 0; }
@@ -1047,7 +1069,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
         return 0;
     }
     log_line("START", string("dn-shell ") + VERSION + " (round " + ROUND + ")" + (g_test ? ", test switches on" : ""));
-    if (g_link.on) log_line("LINK", "a friend's link started DeepNile: it waits for the page");
+    if (g_link.on) log_line("LINK", g_link.credits ? "a credits link started DeepNile: it waits for the page" : "a friend's link started DeepNile: it waits for the page");
+    if (link_start && g_debug_port) log_line("TEST", "this link start's page can be read by a suite (a test: DN_TEST_LINK_PORT)");
+    if (g_link_hold_ms != 120000) log_line("TEST", "a held link is dropped after " + std::to_string(g_link_hold_ms) + " ms (a test: DN_TEST_LINK_HOLD_MS)");
     if (g_mode == Mode::FRAME) sweep_old_copies();                 // P59: what a runner or a removal left before
     {   // problems-spec 2: a marker while the frame runs; found at a start, the last run did not end cleanly
         wstring mk = g_data + L"\\frame.running";
@@ -1073,6 +1097,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_wnd = g_test ? CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.c_str(), L"DeepNile", WS_OVERLAPPEDWINDOW, -24000, -24000, 1120, 760, nullptr, nullptr, inst, nullptr)
                    : CreateWindowExW(0, cls.c_str(), L"DeepNile", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1120, 760, nullptr, nullptr, inst, nullptr);
     if (!g_wnd) return 1;
+    link_arm();                                                   // 137.4: a link that started this frame is held two minutes from its reading
     WNDCLASSEXW sc{sizeof sc}; sc.lpfnWndProc = sink_proc; sc.hInstance = inst; sc.lpszClassName = L"DeepNileSink";
     sc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassExW(&sc);

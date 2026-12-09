@@ -15,6 +15,7 @@
 #include <sys/prctl.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
+#include "../../../installer/linux/mimeapps.h"   // 137.4: the user's mimeapps.list, its one key as text in and text out
 extern char** environ;
 
 enum class Mode { FRAME, SETUP, REMOVE, UPDATE };
@@ -222,11 +223,11 @@ static string link_entry_text(const string& dir) {
 }
 // GLib finds a scheme's program through the folder's mimeinfo.cache, which update-desktop-database writes: run on the
 // user's own applications folder after the entry comes or goes, when the tool is there (no shell, 10 s at most, its
-// words dropped). Without the tool the desktop does not learn the scheme from this install (137.8, named).
+// words dropped). Without the tool the desktop learns the scheme from the user's mimeapps.list alone (below).
 static void desktop_db_update() {
     const char* tool = nullptr;
     for (const char* t : {"/usr/bin/update-desktop-database", "/bin/update-desktop-database", "/usr/local/bin/update-desktop-database"}) if (access(t, X_OK) == 0) { tool = t; break; }
-    if (!tool) { log_line(inst_kind(), "no update-desktop-database here: the desktop is not told about deepnile: addresses"); return; }
+    if (!tool) { log_line(inst_kind(), "no update-desktop-database here: deepnile: addresses are learned from the user's mimeapps.list alone"); return; }
     string dir = data_home() + "/applications";
     std::vector<string> a = {tool, "-q", dir};
     std::vector<char*> av; for (auto& s : a) av.push_back(&s[0]); av.push_back(nullptr);
@@ -242,6 +243,121 @@ static void desktop_db_update() {
     for (int i = 0; i < 100 && !ended; i++) { if (waitpid(pid, &st, WNOHANG) == pid) ended = true; else usleep(100000); }
     if (!ended) { kill(pid, SIGKILL); waitpid(pid, &st, 0); }
     log_line(inst_kind(), ended && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? "the desktop's list of programs by address was written again" : "update-desktop-database did not finish well: the desktop may not know deepnile: addresses");
+}
+// ---------------------------------------------------------------- the user's mimeapps.list (137.4; round P145)
+// The way that needs no tool: $XDG_CONFIG_HOME/mimeapps.list (the XDG "MIME applications associations" file), which
+// GLib, KDE and xdg-open read with no cache. The install keeps one key there, x-scheme-handler/deepnile in [Default
+// Applications], naming the link entry; what it may change and what it keeps is mimeapps.h's (text in, text out). Here
+// are the file's own rules. It is the user's file, shared with every program, so anything unexpected leaves it as it
+// is, with one log line (no part of the file is ever logged), and the install or the removal goes on:
+//   - a link is never followed and never replaced (a rename would turn the user's link into a plain file, and writing
+//     through it writes where nobody told the install to: IL-I5); the same for anything that is not a plain file, a
+//     file of another owner, one with a second name (a hard link, which a rename would part) and one past 1 MiB;
+//   - the new text goes into a temporary file in the same folder, with the old file's mode, and is renamed over it;
+//     the old file is looked at again just before the rename, and one that another program wrote meanwhile is read
+//     again (three tries, then left as it is). Between that look and the rename a write can still slip in: named.
+// The desktop's own $desktop-mimeapps.list (gnome-mimeapps.list and its like) is not written: it is the desktop's and
+// the administrator's place, it would serve one desktop alone, and what a user put there wins over ours on purpose.
+static string mimeapps_path() { return config_home() + "/mimeapps.list"; }
+static bool mimeapps_same(const struct stat& a, const struct stat& b) {
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
+}
+// the file read whole: 0 read (its text and what it was), 1 not there, -1 not ours to touch (why)
+static int mimeapps_read(const string& p, string& text, struct stat& st, string& why) {
+    text.clear();
+    int fd = open(p.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);   // O_NONBLOCK: a pipe by that name never holds the install
+    if (fd < 0) {
+        if (errno == ENOENT) return 1;
+        why = errno == ELOOP ? string("it is a link") : string("it cannot be opened: ") + strerror(errno);
+        return -1;
+    }
+    if (fstat(fd, &st) != 0) why = string("it cannot be read: ") + strerror(errno);
+    else if (!S_ISREG(st.st_mode)) why = "it is not a plain file";
+    else if (st.st_uid != getuid()) why = "it is not this user's own";
+    else if (st.st_nlink > 1) why = "it has a second name";
+    else if ((uint64_t)st.st_size > dnmime::MAX_BYTES) why = "it is larger than 1 MiB";
+    if (!why.empty()) { close(fd); return -1; }
+    char b[1 << 14];
+    for (;;) {
+        ssize_t n = read(fd, b, sizeof b);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { why = string("it cannot be read: ") + strerror(errno); break; }
+        if (n == 0) break;
+        text.append(b, (size_t)n);
+        if (text.size() > dnmime::MAX_BYTES) { why = "it is larger than 1 MiB"; break; }
+    }
+    close(fd);
+    return why.empty() ? 0 : -1;
+}
+// the new text in the file's place: 0 written, 1 the file changed since it was read (nothing written), -1 failed (why)
+static int mimeapps_put(const string& p, const string& text, bool had, const struct stat& was, string& why) {
+    string tmp = p + ".tmp-" + std::to_string((int)getpid());
+    unlink(tmp.c_str());                                           // an earlier run's, by our own name (a link there goes as a link)
+    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) { why = strerror(errno); return -1; }
+    mode_t mode = had ? (was.st_mode & 0777) : 0644;
+    size_t off = 0;
+    while (off < text.size()) { ssize_t n = write(fd, text.data() + off, text.size() - off); if (n <= 0) { if (n < 0 && errno == EINTR) continue; break; } off += (size_t)n; }
+    bool ok = off == text.size() && fchmod(fd, mode) == 0 && fsync(fd) == 0;
+    int err = errno;
+    if (close(fd) != 0 && ok) { ok = false; err = errno; }
+    if (!ok) { why = strerror(err); unlink(tmp.c_str()); return -1; }
+    struct stat now;
+    bool there = lstat(p.c_str(), &now) == 0;
+    if (had ? !(there && S_ISREG(now.st_mode) && mimeapps_same(now, was)) : (there || errno != ENOENT)) { unlink(tmp.c_str()); return 1; }
+    if (rename(tmp.c_str(), p.c_str()) != 0) { why = strerror(errno); unlink(tmp.c_str()); return -1; }
+    return 0;
+}
+static string mimeapps_bad(int line) {
+    return line > 0 ? "its line " + std::to_string(line) + " is not a line of such a file" : string("it is not UTF-8 text");
+}
+// after the link entry is written: DeepNile named for deepnile: addresses, unless the user chose otherwise
+static void mimeapps_learn(const char* kind) {
+    const string p = mimeapps_path();
+    for (int round = 0; round < 3; round++) {
+        string text, out, why; struct stat st{}; int bad = 0;
+        int r = mimeapps_read(p, text, st, why);
+        if (r < 0) { log_line(kind, "the user's mimeapps.list is left as it is (" + why + "): it does not name DeepNile for deepnile: addresses"); return; }
+        switch (dnmime::add(text, out, bad)) {
+        case dnmime::Add::ALREADY: log_line(kind, "the user's mimeapps.list names DeepNile for deepnile: addresses already"); return;
+        case dnmime::Add::OTHER: log_line(kind, "the user's mimeapps.list names another program for deepnile: addresses: kept as it is"); return;
+        case dnmime::Add::REMOVED: log_line(kind, "the user's mimeapps.list takes DeepNile off deepnile: addresses: kept as it is"); return;
+        case dnmime::Add::BAD: log_line(kind, "the user's mimeapps.list is left as it is (" + mimeapps_bad(bad) + "): it does not name DeepNile for deepnile: addresses"); return;
+        case dnmime::Add::CHANGED: break;
+        }
+        if (r == 1 && !make_dirs(config_home(), 0700)) { log_line(kind, string("the user's mimeapps.list could not be made (its folder: ") + strerror(errno) + ")"); return; }
+        int w = mimeapps_put(p, out, r == 0, st, why);
+        if (w == 0) { log_line(kind, r == 1 ? "deepnile: addresses named in the user's mimeapps.list (a new file)" : "deepnile: addresses named in the user's mimeapps.list"); return; }
+        if (w < 0) { log_line(kind, "the user's mimeapps.list could not be written (" + why + "): it does not name DeepNile for deepnile: addresses"); return; }
+    }
+    log_line(kind, "the user's mimeapps.list is left as it is (it kept changing while it was read): it does not name DeepNile for deepnile: addresses");
+}
+// before the link entry goes: only what the install wrote is taken away. DeepNile leaves the key; a key left with no
+// program goes with its line; a file left with nothing but the header of the install's own fresh file was the
+// install's, and goes whole; any other file stays, its other lines byte for byte (a group's header too: it may be the
+// user's by now, and an empty group is a valid one)
+static void mimeapps_forget(const char* kind) {
+    const string p = mimeapps_path();
+    for (int round = 0; round < 3; round++) {
+        string text, out, why; struct stat st{}; int bad = 0;
+        int r = mimeapps_read(p, text, st, why);
+        if (r == 1) return;                                        // no file: nothing of ours
+        if (r < 0) { log_line(kind, "the user's mimeapps.list is left as it is (" + why + ")"); return; }
+        dnmime::Drop d = dnmime::drop(text, out, bad);
+        if (d == dnmime::Drop::NOT_THERE) { log_line(kind, "the user's mimeapps.list does not name DeepNile for deepnile: addresses: left as it is"); return; }
+        if (d == dnmime::Drop::BAD) { log_line(kind, "the user's mimeapps.list is left as it is (" + mimeapps_bad(bad) + ")"); return; }
+        if (d == dnmime::Drop::OURS_ALONE) {
+            struct stat now;
+            if (lstat(p.c_str(), &now) != 0 || !S_ISREG(now.st_mode) || !mimeapps_same(now, st)) continue;   // written meanwhile: read again
+            if (unlink(p.c_str()) == 0) log_line(kind, "the user's mimeapps.list held DeepNile's line alone: the file the install made is removed");
+            else log_line(kind, string("the user's mimeapps.list could not be removed (") + strerror(errno) + ")");
+            return;
+        }
+        int w = mimeapps_put(p, out, true, st, why);
+        if (w == 0) { log_line(kind, "DeepNile taken out of the user's mimeapps.list; its other lines are as they were"); return; }
+        if (w < 0) { log_line(kind, "the user's mimeapps.list could not be written (" + why + "): DeepNile's line stays in it"); return; }
+    }
+    log_line(kind, "the user's mimeapps.list is left as it is (it kept changing while it was read): DeepNile's line stays in it");
 }
 static string autostart_text(const string& dir, bool hidden) {
     return "[Desktop Entry]\nType=Application\nName=DeepNile\nExec=" + exec_arg(dir + "/dn-shell") + " --background\nIcon=" +
@@ -262,10 +378,14 @@ static bool write_entries(const string& dir, string& why) {
     }
     icons_touched();
     if (!make_dirs(data_home() + "/applications", 0755) || !write_file(entry_path(), entry_text(dir), 0644)) { why = "the desktop entry"; return false; }
-    if (write_file(link_entry_path(), link_entry_text(dir), 0644)) desktop_db_update();   // 137.4; its failure never fails the install: the code can be typed
+    const bool linked = write_file(link_entry_path(), link_entry_text(dir), 0644);
+    if (linked) desktop_db_update();   // 137.4; its failure never fails the install: the code can be typed
     else log_line(inst_kind(), "the entry for deepnile: addresses could not be written: an invite link will not open DeepNile");
     string old; bool hidden = read_small(autostart_path(), old) && ("\n" + old + "\n").find("\nHidden=true\n") != string::npos;   // the owner's switch kept
     if (!make_dirs(config_home() + "/autostart", 0755) || !write_file(autostart_path(), autostart_text(dir, hidden), 0644)) { why = "the start at sign-in"; return false; }
+    // 137.4 (P145): the way with no tool, last (the config folder is there by now, made as the line above makes it), and
+    // only when the entry it names was written; like the cache's, its failure never fails the install
+    if (linked) mimeapps_learn(inst_kind());
     return true;
 }
 // installed: this frame runs from the program folder and the desktop entry names its own path (42.4b's rule on Linux)
@@ -458,6 +578,7 @@ static void remove_work(bool identity, bool conversations) {
     }
     bool ok = remove_tree(dir);
     unlink(entry_path().c_str());                        // the entries before the icons they name (NM-I5)
+    mimeapps_forget("REMOVE");                           // 137.4 (P145): the key before the entry it names
     if (unlink(link_entry_path().c_str()) == 0) desktop_db_update();   // 137.4
     unlink(autostart_path().c_str());
     for (int n : ICON_SIZES) unlink(icon_path(n).c_str());
@@ -509,6 +630,7 @@ static void remove_user_copy() {
     if (!user_copy_here()) { log_line("REMOVE", "the copy for this user alone is already gone"); uc_answer(true, nullptr); return; }
     if (!running_from(dir).empty()) { log_line("REMOVE", "the copy for this user alone is running: not removed"); uc_answer(false, "busy"); return; }
     unlink(entry_path().c_str());                        // the system's own entry no longer hidden (on GNOME its search finds it after the next sign-in, 125)
+    mimeapps_forget("REMOVE");                           // 137.4 (P145): what this user's install wrote in mimeapps.list goes with it
     if (unlink(link_entry_path().c_str()) == 0) desktop_db_update();   // 137.4: the system's own link entry serves from here on
     bool named = false;
     string a;
