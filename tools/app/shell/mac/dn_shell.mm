@@ -15,7 +15,8 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <CoreServices/CoreServices.h>        // LaunchServices: the runner's LSRegisterURL (93.5 step 6)
+#import <QuartzCore/QuartzCore.h>            // the flyout's round corners: its box's layer (139.6)
+#import <CoreServices/CoreServices.h>       // LaunchServices: the runner's LSRegisterURL (93.5 step 6)
 #import <Security/Security.h>                // the runner's check of the new bundle's signature (UM-I6)
 
 #include <crt_externs.h>
@@ -56,8 +57,8 @@
 using dn::J;
 using std::string;
 
-static const char* VERSION = "0.1.8";
-static const char* ROUND = "P139";
+static const char* VERSION = "0.1.9";
+static const char* ROUND = "P141";
 static const string BASE = "deepnile://app/";
 static const NSInteger HOOK_MARK = 0x444E;   // the test hook's own events carry this number (--test only)
 
@@ -185,6 +186,23 @@ static bool pair_line(const string& line);
 static dnmac::PairWatch g_pair;                   // the frame's own watch of the pairing (95.5): from_page and pair_line
 static void menus_follow(bool ar);                // the menu bar in the page's language (137.8)
 static void link_from_outside(const string& address);   // 137.4: an address the system handed over; the hook's word too
+// 139 (round P141): the icon in the menu bar and its flyout (status.inc, included after the menu bar's own code)
+static std::atomic<bool> g_status_on{false};      // the item is in the bar: the channel's thread asks the share watch
+static dnmac::ShareWatch g_sharew;                // the frame's own watch of the share state (139.5); the main queue's
+static void to_fly(const string& json);
+static void fly_hello();
+static void fly_hide(const char* why);
+static void fly_ground();
+static void fly_rules_ready();
+static bool share_line(const string& line);
+static void share_down();
+static void share_said();
+static void route_line(const string& line);
+static void status_press(bool second, bool by_mouse);
+static int status_menu_send(const string& title);
+static J status_json();
+static DNWebView* fly_page();
+static void status_close();
 
 #include "engine.inc"                     // the channel to the engine and "Start it" (sections 4, 74; 77)
 #include "single.inc"                     // one window a user and data folder (77; SH8)
@@ -206,6 +224,8 @@ static void tell_state() {
     int s = g_es;
     m.set("state", s == ES_UP ? "up" : s == ES_UPDATE ? "update" : "down");
     to_page(dn::dump(m));
+    to_fly(dn::dump(m));                          // 139: the flyout's page too
+    if (s != ES_UP) share_down();                 // 139.5: the channel ended, the share state is not known
 }
 static bool g_last_zoomed = false;
 static void tell_window() {
@@ -352,7 +372,10 @@ static bool pair_line(const string& line) {
     if (!mine && g_pair.agree.empty()) return false;
     J m;
     if (!dn::parse(line, m) || !m.is_obj()) return false;
-    if (g_pair.agreed(m)) chan_write(dnmac::pair_get_line());   // the page agreed while the get stood refused: asked at once
+    if (g_pair.agreed(m)) {                       // the page agreed while the get stood refused: asked at once
+        chan_write(dnmac::pair_get_line());
+        if (g_status_on && g_sharew.agreed()) chan_write(dnmac::share_watch_line());   // 139.5: the share watch too
+    }
     if (!mine) return false;
     bool away = g_hidden || !g_win || !g_win.visible || g_win.miniaturized || NSApp.hidden;
     dnmac::PairTake t = g_pair.take(m, away, mono_ms());
@@ -368,7 +391,11 @@ static dispatch_source_t g_pair_timer = nil;
 static void pair_start() {                        // every second, on the main queue: a refused get's 30 s (95.5)
     g_pair_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(g_pair_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 10);
-    dispatch_source_set_event_handler(g_pair_timer, ^{ if (g_es == ES_UP && !g_quitting && g_pair.tick(mono_ms())) chan_write(dnmac::pair_get_line()); });
+    dispatch_source_set_event_handler(g_pair_timer, ^{
+        if (g_es != ES_UP || g_quitting) return;
+        if (g_pair.tick(mono_ms())) chan_write(dnmac::pair_get_line());
+        if (g_status_on && g_sharew.tick(mono_ms())) chan_write(dnmac::share_watch_line());   // 139.5: a refused share watch, every 30 s
+    });
     dispatch_resume(g_pair_timer);
 }
 static void quit_frame(const string& why) {
@@ -382,6 +409,7 @@ static void finish() {
     if (g_finished) return;
     g_finished = true;
     g_quit = true;
+    status_close();                               // 139.9: the item out of the bar, the flyout away
     chan_shutdown();
     if (g_chan.joinable()) g_chan.join();
     hook_close();
@@ -401,6 +429,7 @@ static void set_ground(bool dark) {               // the window's and the view's
     NSColor* c = ground_colour(dark);
     if (g_win) g_win.backgroundColor = c;
     if (g_view) g_view.underPageBackgroundColor = c;
+    fly_ground();                                 // 139.6: the flyout's ground with it
 }
 static bool appearance_dark(NSAppearance* a) {
     if (!a) return false;
@@ -559,6 +588,8 @@ static bool start_lang_ar() {
     return [l isKindOfClass:[NSString class]] && ([l isEqualToString:@"ar"] || [l hasPrefix:@"ar-"] || [l hasPrefix:@"ar_"]);
 }
 
+#include "status.inc"                     // the icon in the menu bar, its short menu and its flyout (139; P141)
+
 // ---------------------------------------------------------------- the start
 
 static DNApp* g_app = nil;
@@ -690,6 +721,7 @@ int main(int argc, char** argv) {
         regions_attach();
         log_line("PHASE", "the window " + std::to_string(mono_ms() - g_t0) + " ms after the start");
         filter_then_load();                               // the content rules first, then the page (P-I4)
+        if (g_background) status_start();                 // 139.1: the icon only where closing the window hides it (SI-I1)
         g_chan = std::thread([] { keep_bundle(); channel_loop(); });   // N kept before any update.apply can be asked (93.3)
         upd_start();                                      // the update's tick, every second (93.4)
         pair_start();                                     // a refused pairing watch asked again (95.5)

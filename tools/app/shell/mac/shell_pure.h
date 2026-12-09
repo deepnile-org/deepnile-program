@@ -466,6 +466,179 @@ struct PairWatch {
     }
 };
 
+// ---------------------------------------------------------------- the icon in the menu bar and its flyout (139; round P141)
+
+// 139.6: one channel for two pages (39; F-I2). A request of the flyout's page goes to the engine with its id moved by
+// FLY_ID, and its unwatch names its own watch the same way (LX-I9); refused as the main page's are, the frame's own ids
+// too (95.5). Not up: F01 always (the tray page has one "isn't running" box)
+const double FLY_ID = 1000000000.0;
+inline bool fly_request(const dn::J& m, int state, string& out, string& code, string& key) {
+    out.clear(); code.clear(); key.clear();
+    dn::J id = m.get("id") ? *m.get("id") : dn::J();
+    string op = m.str("op");
+    if (!id.is_num() || id.n < 1 || id.n >= OWN_IDS || op.empty() || op == "hello") { code = "bad_request"; key = "err.bad_request"; return false; }
+    if (state != ST_UP) { code = "not_ready"; key = "err.f01"; return false; }
+    dn::J q = dn::J::obj();
+    q.set("v", 1); q.set("id", id.n + FLY_ID); q.set("op", op);
+    if (const dn::J* a = m.get("a")) {
+        dn::J args = *a;
+        if (op == "unwatch" && args.is_obj()) {
+            const dn::J* sub = args.get("sub");
+            if (sub && sub->is_num() && sub->n >= 1 && sub->n < FLY_ID) { double moved = sub->n + FLY_ID; args.set("sub", moved); }
+        }
+        q.set("a", args);
+    }
+    out = dn::dump(q);
+    return true;
+}
+// an engine line: true when its re or its sub is the flyout's; out is the line with that id moved back (F-I2)
+inline bool fly_line(const dn::J& m, string& out) {
+    out.clear();
+    if (!m.is_obj()) return false;
+    for (const char* k : {"re", "sub"}) {
+        const dn::J* v = m.get(k);
+        if (v && v->is_num() && v->n >= FLY_ID) { double back = v->n - FLY_ID; dn::J c = m; c.set(k, back); out = dn::dump(c); return true; }
+    }
+    return false;
+}
+// the page's height for the flyout, held between 160 and 800 points (39); not a number: 320
+inline double fly_height(double h) { return h == h ? std::max(160.0, std::min(800.0, h)) : 320.0; }
+
+// 139.3: the primary press on the item. Shown: it closes. Closed within 300 ms because the focus left it: nothing (that
+// press is the one that took the focus). Else it opens
+enum FlyPress { FP_OPEN = 0, FP_CLOSE = 1, FP_NONE = 2 };
+inline FlyPress fly_press(bool shown, int64_t now, int64_t focus_closed) {
+    if (shown) return FP_CLOSE;
+    return now - focus_closed < 300 ? FP_NONE : FP_OPEN;
+}
+
+// 139.7: where the flyout opens, in AppKit's screen points (the origin at the main screen's lower left, y upward).
+// Scr: a screen's frame, its visible frame, and its menu bar's height. The anchor is the item's own rectangle, else the
+// press's point in a screen's menu bar, else the main screen's corner under its bar. The top 6 points under the bar; the
+// end edge on the anchor's end edge; the whole of it inside the screen's visible frame, 10 points to spare (SI-I7)
+struct Scr { Rect frame, visible; double bar; };
+enum { FLY_BY_ICON = 0, FLY_BY_POINT = 1, FLY_BY_CORNER = 2 };
+struct FlyAt { double x, y; int screen, by; };
+const double FLY_W = 340.0, FLY_GAP = 6.0, FLY_EDGE = 10.0;
+inline int screen_of(const std::vector<Scr>& ss, double x, double y) {   // the top edge counts: the pointer's highest row
+    for (size_t i = 0; i < ss.size(); i++) {
+        const Rect& f = ss[i].frame;
+        if (x >= f.x && x < f.x + f.w && y >= f.y && y <= f.y + f.h) return (int)i;
+    }
+    return -1;
+}
+inline FlyAt fly_place(const std::vector<Scr>& ss, bool icon_known, const Rect& icon, bool point_known, double px, double py,
+                       double w, double h, bool rtl) {
+    FlyAt at{0, 0, -1, FLY_BY_CORNER};
+    if (ss.empty()) return at;
+    int si = icon_known && icon.w > 0 && icon.h > 0 ? screen_of(ss, icon.x + icon.w / 2, icon.y + icon.h / 2) : -1;
+    int sp = point_known ? screen_of(ss, px, py) : -1;
+    bool in_bar = sp >= 0 && py >= ss[(size_t)sp].frame.y + ss[(size_t)sp].frame.h - ss[(size_t)sp].bar - 1;
+    Rect a{0, 0, 0, 0};
+    if (si >= 0 && (sp < 0 || sp == si || !in_bar)) { at.screen = si; at.by = FLY_BY_ICON; a = icon; }
+    else if (sp >= 0 && in_bar) {
+        const Rect& f = ss[(size_t)sp].frame;
+        double iw = icon.w > 0 && icon.w <= 64 ? icon.w : 24, bar = ss[(size_t)sp].bar;
+        at.screen = sp; at.by = FLY_BY_POINT;
+        a = Rect{px - iw / 2, f.y + f.h - bar, iw, bar};
+    }
+    else at.screen = 0;
+    const Scr& s = ss[(size_t)at.screen];
+    double bar_bottom = s.frame.y + s.frame.h - s.bar;
+    double left = s.visible.x + FLY_EDGE, right = s.visible.x + s.visible.w - FLY_EDGE;
+    double x, top;
+    if (at.by == FLY_BY_CORNER) { x = rtl ? left : right - w; top = bar_bottom - FLY_GAP; }
+    else { x = rtl ? a.x : a.x + a.w - w; top = std::min(a.y, bar_bottom) - FLY_GAP; }
+    x = std::max(left, std::min(x, right - w));
+    double y = std::max(top - h, s.visible.y + FLY_EDGE);
+    at.x = std::floor(x + 0.5); at.y = std::floor(y + 0.5);
+    return at;
+}
+
+// 139.5: the frame's own watch of the share state (122.1's rule, as a pure one). Its ids are the frame's (95.5's range):
+// SHARE_W its share.watch, SHARE_DO its pause and its resume; their lines reach no page (PM-I3). The state is
+// share.now's reason: "OWNER" is the owner's pause, first of the reasons while it holds (7.4)
+const double SHARE_W = 999999993.0, SHARE_DO = 999999992.0;
+inline string share_watch_line() { return "{\"v\":1,\"id\":999999993,\"op\":\"share.watch\"}"; }
+enum { SH_UNKNOWN = 0, SH_SHARING = 1, SH_PAUSED = 2 };
+struct ShareWatch {
+    int state = SH_UNKNOWN;
+    int64_t due = 0;                          // the refused watch is asked again at this moment (monotonic ms); 0: none
+    string said;                              // the refusal's code logged since the watch was last answered
+    std::vector<string> say;                  // the lines for the frame's log (kind SHARE), left by take() and down()
+    void set(int st) {
+        if (st == state) return;
+        state = st;
+        say.push_back(st == SH_SHARING ? "the menu says: pause for an hour" : st == SH_PAUSED ? "the menu says: share again"
+                                       : "the menu says nothing of sharing (the state is not known)");
+    }
+    static string code_of(const dn::J& m) {
+        const dn::J* er = m.get("err");
+        string code = er && er->is_obj() ? printable(er->str("code"), 60) : string();
+        return code.empty() ? string("?") : code;
+    }
+    // an engine line: true when it is the frame's own (the watch's answer, its event, the pause's answer)
+    bool take(const dn::J& m, bool up, int64_t now) {
+        say.clear();
+        const dn::J* re = m.get("re");
+        const dn::J* sub = m.get("sub");
+        if (re && re->is_num() && re->n == SHARE_W) {
+            if (!m.flag("ok")) {
+                due = now + PAIR_RETRY_MS;
+                set(SH_UNKNOWN);
+                string code = code_of(m);
+                if (code != said) {
+                    said = code;
+                    say.push_back("the frame's watch of the share state was refused (" + code + "); asked again every 30 s, and at once when the terms are agreed");
+                }
+                return true;
+            }
+            due = 0;
+            if (!said.empty()) { said.clear(); say.push_back("the frame's watch of the share state set, after a refusal"); }
+            return true;
+        }
+        if (sub && sub->is_num() && sub->n == SHARE_W) {
+            if (m.str("ev") != "share.now" || !up) return true;
+            const dn::J* d = m.get("d");
+            if (!d || !d->is_obj()) return true;
+            set(d->str("reason") == "OWNER" ? SH_PAUSED : SH_SHARING);
+            return true;
+        }
+        if (re && re->is_num() && re->n == SHARE_DO) {
+            if (!m.flag("ok")) say.push_back("the menu's request was refused (" + code_of(m) + ")");
+            return true;
+        }
+        return false;
+    }
+    void down() { say.clear(); due = 0; set(SH_UNKNOWN); }   // the channel ended: not known, and the next hello asks again
+    bool tick(int64_t now) { if (!due || now < due) return false; due = 0; return true; }
+    bool agreed() { if (!due) return false; due = 0; return true; }   // the terms agreed while the watch stood refused
+};
+// 139.4: the short menu (106's and 122's numbers): 1 Open DeepNile, 2 Sharing…, 3 the separator, 4 Quit DeepNile,
+// 5 Pause sharing for an hour (while sharing), 6 Share again (while paused). No pause line while the state is not known
+inline std::vector<int> status_menu(int share) {
+    if (share == SH_SHARING) return {1, 2, 5, 3, 4};
+    if (share == SH_PAUSED) return {1, 2, 6, 3, 4};
+    return {1, 2, 3, 4};
+}
+inline const char* status_word(int id, bool ar) {   // the flyout's own words (ty.open, ty.again, ty.quit) and 122's
+    if (id == 1) return ar ? "افتح DeepNile" : "Open DeepNile";
+    if (id == 2) return ar ? "المشاركة…" : "Sharing…";
+    if (id == 4) return ar ? "اخرج من DeepNile" : "Quit DeepNile";
+    if (id == 5) return ar ? "أوقف المشاركة لمدة ساعة" : "Pause sharing for an hour";
+    if (id == 6) return ar ? "شارك من جديد" : "Share again";
+    return nullptr;
+}
+// the menu's 5 or 6 clicked: the request to write, or nothing when the click no longer matches the state (PM-I2)
+inline string status_click(int id, int share, bool up) {
+    if (!up) return "";
+    if (id == 5 && share == SH_SHARING) return "{\"v\":1,\"id\":999999992,\"op\":\"share.pause\",\"a\":{\"for_s\":3600}}";
+    if (id == 6 && share == SH_PAUSED) return "{\"v\":1,\"id\":999999992,\"op\":\"share.resume\",\"a\":{}}";
+    return "";
+}
+// 139.2: the item's look: 1 the paused one, exactly while the owner has paused sharing; 0 the plain mark (SI-I3)
+inline int status_look(int share) { return share == SH_PAUSED ? 1 : 0; }
+
 // ---------------------------------------------------------------- the content rules (75's four; P-I4's second layer)
 
 static const char* const CONTENT_RULES =
@@ -776,6 +949,180 @@ inline int selftest(string& report) {
         c.is(all, "the page's ids 999999990 and above: refused bad_request by the frame, nothing for the engine");
         c.is(refusal(dn::J(999999994.0), "bad_request", "err.bad_request") == "{\"v\":1,\"re\":999999994,\"ok\":false,\"err\":{\"code\":\"bad_request\",\"key\":\"err.bad_request\",\"d\":{}}}",
              "the frame's refusal, in its own shape");
+    }
+    // 139 (round P141): the flyout's requests and the lines' way back
+    {
+        auto L = [](const string& s) { dn::J m; dn::parse(s, m); return m; };
+        string out, code, key;
+        dn::J q;
+        c.is(fly_request(L("{\"id\":7,\"op\":\"offer.why\",\"a\":{}}"), ST_UP, out, code, key) && dn::parse(out, q) && q.num("id", -1) == 1000000007.0
+             && q.str("op") == "offer.why" && q.num("v", -1) == 1 && q.get("a") && q.get("a")->is_obj(), "139: the flyout's request, its id moved by 1,000,000,000");
+        c.is(fly_request(L("{\"id\":9,\"op\":\"unwatch\",\"a\":{\"sub\":4}}"), ST_UP, out, code, key) && dn::parse(out, q) && q.num("id", -1) == 1000000009.0
+             && q.get("a") && q.get("a")->num("sub", -1) == 1000000004.0, "139: its unwatch names its own watch, moved the same way");
+        c.is(fly_request(L("{\"id\":9,\"op\":\"unwatch\",\"a\":{\"sub\":\"x\"}}"), ST_UP, out, code, key) && dn::parse(out, q) && q.get("a")->str("sub") == "x"
+             && fly_request(L("{\"id\":9,\"op\":\"share.resume\"}"), ST_UP, out, code, key) && dn::parse(out, q) && !q.get("a"), "139: a sub that is no number is left; no a, none sent");
+        bool all = true;
+        for (const char* r : {"{\"id\":0,\"op\":\"x\"}", "{\"id\":999999990,\"op\":\"x\"}", "{\"id\":999999993,\"op\":\"share.watch\"}", "{\"id\":1000000001,\"op\":\"x\"}",
+                              "{\"id\":\"7\",\"op\":\"x\"}", "{\"op\":\"x\"}", "{\"id\":7}", "{\"id\":7,\"op\":\"hello\",\"a\":{\"token\":\"t\"}}"})
+            all = all && !fly_request(L(r), ST_UP, out, code, key) && out.empty() && code == "bad_request" && key == "err.bad_request";
+        c.is(all, "139: the flyout's bad requests, the frame's own ids and hello: refused, nothing for the engine");
+        c.is(!fly_request(L("{\"id\":7,\"op\":\"offer.why\"}"), ST_DOWN, out, code, key) && code == "not_ready" && key == "err.f01"
+             && !fly_request(L("{\"id\":7,\"op\":\"offer.why\"}"), ST_UPDATE, out, code, key) && key == "err.f01" && out.empty(), "139: the engine not up: F01 to the flyout");
+        c.is(fly_line(L("{\"v\":1,\"re\":1000000007,\"ok\":true,\"r\":{\"reason\":\"OWNER\"}}"), out) && dn::parse(out, q) && q.num("re", -1) == 7 && q.flag("ok")
+             && q.get("r") && q.get("r")->str("reason") == "OWNER", "139: the flyout's answer goes back to it, its id moved back");
+        c.is(fly_line(L("{\"v\":1,\"ev\":\"share.now\",\"sub\":1000000003,\"seq\":4,\"d\":{\"working\":true}}"), out) && dn::parse(out, q) && q.num("sub", -1) == 3
+             && q.str("ev") == "share.now" && q.num("seq", -1) == 4, "139: its watch's event too");
+        all = true;
+        for (const char* r : {"{\"v\":1,\"re\":7,\"ok\":true}", "{\"v\":1,\"ev\":\"share.now\",\"sub\":3,\"d\":{}}", "{\"v\":1,\"re\":999999993,\"ok\":true}",
+                              "{\"v\":1,\"re\":999999999,\"ok\":true}", "{\"v\":1,\"ev\":\"lost\",\"sub\":null,\"seq\":0}", "[1000000007]", "{\"re\":\"1000000007\"}"})
+            all = all && !fly_line(L(r), out) && out.empty();
+        c.is(all, "139: the main page's lines, the frame's own and a line with no id are not the flyout's");
+        c.is(fly_height(320) == 320 && fly_height(10) == 160 && fly_height(5000) == 800 && fly_height(std::nan("")) == 320, "139: the flyout's height held between 160 and 800");
+        c.is(fly_press(true, 1000, 0) == FP_CLOSE && fly_press(true, 1000, 990) == FP_CLOSE, "139: a press while it is shown closes it");
+        c.is(fly_press(false, 1000, 701) == FP_NONE && fly_press(false, 1000, 700) == FP_OPEN && fly_press(false, 1000, -100000) == FP_OPEN,
+             "139: the press that took the focus opens nothing for 300 ms; any other opens");
+    }
+    // 139.7: where the flyout opens
+    {
+        auto inside = [](const FlyAt& a, const Scr& s, double w, double h) {
+            return a.x >= s.visible.x + FLY_EDGE && a.x + w <= s.visible.x + s.visible.w - FLY_EDGE && a.y >= s.visible.y + FLY_EDGE
+                   && a.y + h <= s.visible.y + s.visible.h;
+        };
+        const double W = FLY_W, H = 320;
+        // one screen of 1440 by 900, a bar of 24, a Dock of 70 at the bottom
+        std::vector<Scr> one = {Scr{Rect{0, 0, 1440, 900}, Rect{0, 70, 1440, 806}, 24}};
+        Rect icon{1200, 876, 24, 24};
+        FlyAt a = fly_place(one, true, icon, false, 0, 0, W, H, false);
+        c.is(a.by == FLY_BY_ICON && a.screen == 0 && a.x == 1224 - W && a.y == 876 - FLY_GAP - H && inside(a, one[0], W, H),
+             "139: under the item, 6 points below the bar, the right edges together");
+        a = fly_place(one, true, icon, true, 1212, 890, W, H, false);
+        c.is(a.by == FLY_BY_ICON && a.x == 1224 - W, "139: a press on the item's own screen: the item's rectangle, not the pointer's");
+        a = fly_place(one, true, Rect{1420, 876, 24, 24}, false, 0, 0, W, H, false);
+        c.is(a.x == 1440 - FLY_EDGE - W && inside(a, one[0], W, H), "139: an item at the screen's edge: held 10 points inside");
+        a = fly_place(one, true, Rect{60, 876, 24, 24}, false, 0, 0, W, H, false);
+        c.is(a.x == FLY_EDGE && inside(a, one[0], W, H), "139: an item near the left edge, left to right: held inside");
+        a = fly_place(one, true, Rect{200, 876, 24, 24}, false, 0, 0, W, H, true);
+        c.is(a.x == 200 && a.y == 876 - FLY_GAP - H && inside(a, one[0], W, H), "139: a right-to-left session: the left edges together");
+        a = fly_place(one, true, Rect{1300, 876, 24, 24}, false, 0, 0, W, H, true);
+        c.is(a.x == 1440 - FLY_EDGE - W && inside(a, one[0], W, H), "139: right to left with no room: held inside");
+        a = fly_place(one, false, icon, false, 0, 0, W, H, false);
+        FlyAt b = fly_place(one, false, icon, false, 0, 0, W, H, true);
+        c.is(a.by == FLY_BY_CORNER && a.screen == 0 && a.x == 1440 - FLY_EDGE - W && a.y == 876 - FLY_GAP - H && b.by == FLY_BY_CORNER && b.x == FLY_EDGE,
+             "139: no item and no press: the main screen's corner under the bar, at the end side");
+        a = fly_place(one, true, Rect{5000, 5000, 24, 24}, false, 0, 0, W, H, false);
+        b = fly_place(one, true, Rect{1200, 876, 0, 24}, false, 0, 0, W, H, false);
+        c.is(a.by == FLY_BY_CORNER && b.by == FLY_BY_CORNER, "139: a rectangle off every screen, or an empty one: the corner");
+        a = fly_place(one, false, icon, true, 700, 890, W, H, false);
+        c.is(a.by == FLY_BY_POINT && a.x == 712 - W && a.y == 876 - FLY_GAP - H, "139: no rectangle but a press in the bar: round the pointer, an item's width of 24");
+        a = fly_place(one, false, icon, true, 700, 400, W, H, false);
+        c.is(a.by == FLY_BY_CORNER, "139: a press that is not in a bar anchors nothing");
+        // a notch: the bar 37 points high, the item's window as high
+        std::vector<Scr> notch = {Scr{Rect{0, 0, 1512, 982}, Rect{0, 0, 1512, 945}, 37}};
+        a = fly_place(notch, true, Rect{1000, 945, 30, 37}, false, 0, 0, W, H, false);
+        c.is(a.y == 945 - FLY_GAP - H && a.x == 1030 - W && inside(a, notch[0], W, H), "139: a notch's taller bar: under it");
+        a = fly_place(notch, true, Rect{1000, 958, 30, 24}, false, 0, 0, W, H, false);
+        c.is(a.y == 945 - FLY_GAP - H, "139: an item's rectangle shorter than the bar: still under the bar");
+        // a hidden bar: the visible frame is the whole screen, the item slid in
+        std::vector<Scr> hid = {Scr{Rect{0, 0, 1440, 900}, Rect{0, 0, 1440, 900}, 24}};
+        a = fly_place(hid, true, icon, true, 1210, 899, W, H, false);
+        c.is(a.by == FLY_BY_ICON && a.y == 876 - FLY_GAP - H && inside(a, hid[0], W, H), "139: a hidden menu bar slid in: under the item as it is then");
+        // two displays side by side, each with a bar; the item's window on the first, pressed on the second
+        std::vector<Scr> two = {Scr{Rect{0, 0, 1440, 900}, Rect{0, 0, 1440, 876}, 24}, Scr{Rect{1440, 0, 1920, 1080}, Rect{1440, 0, 1920, 1056}, 24}};
+        a = fly_place(two, true, icon, true, 3000, 1070, W, H, false);
+        c.is(a.by == FLY_BY_POINT && a.screen == 1 && a.x == 3012 - W && a.y == 1056 - FLY_GAP - H && inside(a, two[1], W, H),
+             "139: two displays, the press in the second's bar: the flyout there, round the pointer");
+        a = fly_place(two, true, icon, true, 3000, 500, W, H, false);
+        c.is(a.by == FLY_BY_ICON && a.screen == 0, "139: the pointer on the other display but not in its bar (the menu's Sharing): the item's own");
+        a = fly_place(two, true, Rect{3200, 1056, 24, 24}, true, 3210, 1075, W, H, false);
+        c.is(a.by == FLY_BY_ICON && a.screen == 1 && a.x == 3224 - W, "139: the item's window on the second display: there");
+        // a display to the left of the main one (negative coordinates), higher than it
+        std::vector<Scr> left = {Scr{Rect{0, 0, 1440, 900}, Rect{0, 0, 1440, 876}, 24}, Scr{Rect{-1920, 100, 1920, 1080}, Rect{-1920, 100, 1920, 1056}, 24}};
+        a = fly_place(left, true, icon, true, -5, 1170, W, H, false);
+        c.is(a.by == FLY_BY_POINT && a.screen == 1 && a.x == -FLY_EDGE - W && a.y == 1156 - FLY_GAP - H && inside(a, left[1], W, H),
+             "139: a display at negative coordinates: held inside it");
+        // a flyout taller than the room under the bar: its bottom stays 10 points inside
+        std::vector<Scr> low = {Scr{Rect{0, 0, 1024, 600}, Rect{0, 0, 1024, 576}, 24}};
+        a = fly_place(low, true, Rect{900, 576, 24, 24}, false, 0, 0, W, 800, false);
+        c.is(a.y == FLY_EDGE, "139: a screen too short for the page: its bottom 10 points inside");
+        a = fly_place(std::vector<Scr>(), true, icon, true, 1, 1, W, H, false);
+        c.is(a.screen == -1 && a.by == FLY_BY_CORNER, "139: no screen at all: no place, said");
+        // SI-I7 over a sweep: every item's place along two bars, both directions, three heights
+        bool in = true;
+        for (int dir = 0; dir < 2; dir++)
+            for (double hh : {160.0, 320.0, 560.0})
+                for (double ix = 1440; ix < 3360 - 24; ix += 37) {
+                    FlyAt f = fly_place(two, true, Rect{ix, 1056, 24, 24}, false, 0, 0, W, hh, dir == 1);
+                    in = in && f.screen == 1 && inside(f, two[1], W, hh);
+                }
+        c.is(in, "139: SI-I7: wherever the item sits, the whole flyout is inside its screen's visible frame");
+    }
+    // 139.5 and 139.4: the frame's watch of the share state, the short menu
+    {
+        auto L = [](const string& s) { dn::J m; dn::parse(s, m); return m; };
+        auto now_ev = [](const string& d) { return "{\"v\":1,\"ev\":\"share.now\",\"sub\":999999993,\"seq\":1,\"d\":" + d + "}"; };
+        dn::J g;
+        c.is(dn::parse(share_watch_line(), g) && g.num("id", -1) == SHARE_W && g.str("op") == "share.watch" && g.num("v", -1) == 1, "139: the frame's own share.watch");
+        ShareWatch w;
+        c.is(w.state == SH_UNKNOWN && status_look(w.state) == 0, "139: not known at the start: the plain mark");
+        c.is(!w.take(L("{\"v\":1,\"re\":7,\"ok\":true,\"r\":{}}"), true, 0) && !w.take(L("{\"v\":1,\"ev\":\"share.now\",\"sub\":7,\"d\":{\"reason\":\"OWNER\"}}"), true, 0)
+             && !w.take(L("{\"v\":1,\"ev\":\"share.now\",\"sub\":1000000003,\"d\":{\"reason\":\"OWNER\"}}"), true, 0)
+             && !w.take(L("{\"v\":1,\"re\":999999994,\"ok\":true,\"r\":{}}"), true, 0) && w.state == SH_UNKNOWN,
+             "139: the pages' lines and the pairing's are not the share watch's");
+        c.is(w.take(L("{\"v\":1,\"re\":999999993,\"ok\":true,\"r\":{}}"), true, 0) && w.state == SH_UNKNOWN && w.say.empty(), "139: the watch answered: taken, the state waits for its event");
+        c.is(w.take(L(now_ev("{\"working\":false,\"reason\":\"IDLE\"}")), true, 0) && w.state == SH_SHARING && w.say.size() == 1 && w.say[0] == "the menu says: pause for an hour",
+             "139: a share.now with another reason: sharing, logged once");
+        c.is(w.take(L(now_ev("{\"working\":true}")), true, 0) && w.state == SH_SHARING && w.say.empty(), "139: no reason: sharing still, nothing logged again");
+        c.is(w.take(L(now_ev("{\"reason\":\"OWNER\",\"until\":\"2026-12-09T12:00:00Z\"}")), true, 0) && w.state == SH_PAUSED && status_look(w.state) == 1
+             && w.say.size() == 1 && w.say[0] == "the menu says: share again", "139: the reason OWNER: paused, the paused look (SI-I3)");
+        c.is(w.take(L(now_ev("{\"reason\":\"BATTERY\"}")), true, 0) && w.state == SH_SHARING && status_look(w.state) == 0, "139: another reason first: sharing again, the plain mark");
+        c.is(w.take(L(now_ev("\"OWNER\"")), true, 0) && w.state == SH_SHARING && w.take(L("{\"v\":1,\"ev\":\"state.changed\",\"sub\":999999993,\"d\":{\"reason\":\"OWNER\"}}"), true, 0)
+             && w.state == SH_SHARING, "139: a d that is no object, or another event on the watch: taken, nothing changes");
+        c.is(w.take(L(now_ev("{\"reason\":\"OWNER\"}")), false, 0) && w.state == SH_SHARING, "139: an event read after the channel went down changes nothing");
+        w.take(L(now_ev("{\"reason\":\"OWNER\"}")), true, 0);
+        w.down();
+        c.is(w.state == SH_UNKNOWN && w.due == 0 && w.say.size() == 1 && w.say[0] == "the menu says nothing of sharing (the state is not known)",
+             "139: the channel ended: not known, logged once");
+        w.down();
+        c.is(w.say.empty(), "139: ended again: nothing more logged");
+        ShareWatch r;
+        r.take(L(now_ev("{\"reason\":\"IDLE\"}")), true, 0);
+        c.is(r.take(L("{\"v\":1,\"re\":999999993,\"ok\":false,\"err\":{\"code\":\"not_ready\",\"key\":\"err.not_ready\"}}"), true, 1000) && r.state == SH_UNKNOWN && r.due == 31000
+             && r.say.size() == 2 && r.say[1] == "the frame's watch of the share state was refused (not_ready); asked again every 30 s, and at once when the terms are agreed",
+             "139: the watch refused: not known, logged by its code, asked again in 30 s");
+        c.is(!r.tick(30999) && r.tick(31000) && !r.tick(99999), "139: asked again at 30 s, once");
+        c.is(r.take(L("{\"v\":1,\"re\":999999993,\"ok\":false,\"err\":{\"code\":\"not_ready\"}}"), true, 31050) && r.say.empty() && r.due == 61050, "139: refused again: not logged again");
+        c.is(r.agreed() && r.due == 0 && !r.agreed(), "139: the terms agreed while it stood refused: asked at once, once");
+        c.is(r.take(L("{\"v\":1,\"re\":999999993,\"ok\":true,\"r\":{}}"), true, 40000) && r.say.size() == 1 && r.say[0] == "the frame's watch of the share state set, after a refusal"
+             && r.said.empty(), "139: answered after a refusal: said once");
+        ShareWatch q;
+        c.is(q.take(L("{\"v\":1,\"re\":999999993,\"ok\":false,\"err\":{\"code\":\"a\\nb\"}}"), true, 0) && q.say.size() == 1 && q.say[0].find('\n') == string::npos
+             && q.say[0].find("(a?b)") != string::npos, "139: a code with a line break: one line");
+        c.is(q.take(L("{\"v\":1,\"re\":999999992,\"ok\":true,\"r\":{}}"), true, 0) && q.say.empty()
+             && q.take(L("{\"v\":1,\"re\":999999992,\"ok\":false,\"err\":{\"code\":\"busy\"}}"), true, 0) && q.say.size() == 1 && q.say[0] == "the menu's request was refused (busy)",
+             "139: the pause's answer is the frame's: ok says nothing, a refusal is logged");
+        dn::J m; string out, code, key;
+        bool all = true;
+        for (const char* id : {"999999992", "999999993"})
+            all = all && dn::parse(string("{\"id\":") + id + ",\"op\":\"share.pause\",\"a\":{}}", m) && !page_request(m, ST_UP, out, code, key) && !fly_request(m, ST_UP, out, code, key);
+        c.is(all, "139: neither page may use the share watch's ids");
+        c.is(status_menu(SH_UNKNOWN) == std::vector<int>({1, 2, 3, 4}) && status_menu(SH_SHARING) == std::vector<int>({1, 2, 5, 3, 4})
+             && status_menu(SH_PAUSED) == std::vector<int>({1, 2, 6, 3, 4}) && status_menu(77) == std::vector<int>({1, 2, 3, 4}),
+             "139: the menu's three layouts: no pause line while the state is not known (TM-I1)");
+        all = true;
+        for (int id : {1, 2, 4, 5, 6}) {
+            const char* en = status_word(id, false);
+            const char* ar = status_word(id, true);
+            all = all && en && ar && *en && *ar && strcmp(en, ar) != 0 && utf8_valid(ar) && (unsigned char)ar[0] >= 0x80 && (unsigned char)en[0] < 0x80;
+        }
+        c.is(all && !status_word(3, false) && !status_word(0, true) && !status_word(7, false), "139: each item's words in both languages; the separator and an unknown number have none");
+        c.is(same(status_word(1, false), "Open DeepNile") && same(status_word(4, false), "Quit DeepNile") && same(status_word(5, false), "Pause sharing for an hour")
+             && same(status_word(6, false), "Share again") && string(status_word(4, true)).find("DeepNile") != string::npos
+             && string(status_word(1, true)).find("DeepNile") != string::npos, "139: the English words are the flyout's and 122's; the name stays DeepNile in Arabic");
+        c.is(dn::parse(status_click(5, SH_SHARING, true), g) && g.num("id", -1) == SHARE_DO && g.str("op") == "share.pause" && g.get("a") && g.get("a")->num("for_s", -1) == 3600
+             && dn::parse(status_click(6, SH_PAUSED, true), g) && g.num("id", -1) == SHARE_DO && g.str("op") == "share.resume", "139: the pause for an hour and the share again, on the frame's id");
+        c.is(status_click(5, SH_PAUSED, true).empty() && status_click(5, SH_UNKNOWN, true).empty() && status_click(6, SH_SHARING, true).empty()
+             && status_click(6, SH_UNKNOWN, true).empty() && status_click(5, SH_SHARING, false).empty() && status_click(6, SH_PAUSED, false).empty()
+             && status_click(1, SH_SHARING, true).empty(), "139: a click that no longer matches the state, or with the channel down: nothing sent (SI-I4)");
     }
     // the hello and the rules
     {

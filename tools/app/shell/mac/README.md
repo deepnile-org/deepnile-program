@@ -33,13 +33,16 @@ written from `tools/app/test/mac_notes.md`.
 | `view.inc` | the web view: the `deepnile://app` scheme, the refusals, the content rules |
 | `regions.inc` | the page's bar as the title bar (a local event monitor), the Mac's own three lights |
 | `hook.inc` | the test hook, with `--test` only |
+| `status.inc` | the icon in the menu bar (only with `--background`), its short menu and its flyout: the tray page in a second web view (program-spec 139) |
+| `status_icons.h` | the icon's two looks as PNG bytes, made by `make_status_icons.py` from the brand's mark (no browser, no download) |
 | `shell_pure.h` | the rules that need no window, as pure C++, and their `--selftest` cases |
 | `DeepNile.icns`, `make_icns.py` | the bundle's icon (the M2 round's; used by build-app.sh) |
 
 ## Not in this round
 
-M3b: the menu bar's status item and its flyout, the recovery words' copy, the sheet's print and PDF, save-as, Help's
+M3b: the recovery words' copy, the sheet's print and PDF, save-as, Help's
 links, the window's place. (The menus in both languages, following the page's language, and a friend's invite link
 through `application:openURLs:` and the bundle's `CFBundleURLTypes` were written in round P139, program-spec 137;
-frame 0.1.8, not yet built or run on a Mac.) M4: the signed bundle, the installer, the updates' hand-over, the start
+frame 0.1.8, not yet built or run on a Mac. The menu bar's icon, its short menu and its flyout were written in round
+P141, program-spec 139; frame 0.1.9, never compiled: 139.16 lists what its first build and run must check.) M4: the signed bundle, the installer, the updates' hand-over, the start
 at sign-in. Section 77 names each, and the page messages they need are answered "not done" meanwhile.

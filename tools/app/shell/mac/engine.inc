@@ -114,7 +114,11 @@ static bool channel_once(const string& path, string& token) {   // true when it 
                 J m;
                 if (dn::parse(line, m) && m.is_obj() && m.get("re") && m.get("re")->is_num() && m.num("re", -1) == 0) {
                     said_hello = true;
-                    if (m.flag("ok")) { set_state(ES_UP, "up"); notes_flush(); chan_write(dnmac::pair_get_line()); }   // 95.5: the frame's own watch of the pairing, on every new channel
+                    if (m.flag("ok")) {
+                        set_state(ES_UP, "up"); notes_flush();
+                        chan_write(dnmac::pair_get_line());   // 95.5: the frame's own watch of the pairing, on every new channel
+                        if (g_status_on) chan_write(dnmac::share_watch_line());   // 139.5: and of the share state, when the icon is there
+                    }
                     else {
                         const J* e = m.get("err"); string code = e ? e->str("code") : "?";
                         set_state(code == "needs_update" ? ES_UPDATE : ES_DOWN, nullptr);
@@ -123,7 +127,7 @@ static bool channel_once(const string& path, string& token) {   // true when it 
                     continue;
                 }
             }
-            dispatch_async(dispatch_get_main_queue(), ^{ if (!upd_line(line) && !pair_line(line)) to_page(line); });   // as it came, in order; the frame's own answers kept (93.4, 95.5)
+            dispatch_async(dispatch_get_main_queue(), ^{ if (!upd_line(line) && !pair_line(line) && !share_line(line)) route_line(line); });   // as it came, in order; the frame's own answers kept (93.4, 95.5, 139.5), the flyout's to it (139.6)
         }
         acc.erase(0, s);
         if (acc.size() > MAX_LINE) { log_line("ENGINE", "a line longer than 4 MiB: the connection closed"); ended = true; }

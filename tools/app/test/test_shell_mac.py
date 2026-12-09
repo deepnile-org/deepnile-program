@@ -18,13 +18,15 @@ DN_SHELL the frame (out/frame/DeepNile), DN_ENGINE the engine (out/engine/dn-eng
 the frames' output and the pictures, DN_CLICK_S how long a case waits for one click by hand when macOS refuses the
 activation (45 s), DN_NAP_S SH14's hidden minute (60 s).
 
-Not here: SH10 (M4's signed bundle), SH11-SH13 (Windows' snap layouts), SH17-SH19 and SH22-SH24 (M3b's status item and
-the window's place). By hand, each said by a "BY HAND" line: SH9's red light, SHM-bar's real drag and ⌘-drag, SHL4's
+Not here: SH10 (M4's signed bundle), SH11-SH13 (Windows' snap layouts), SH22-SH24 (M3b's window's place). SH17-SH19,
+SHM9 and SHM10 (the icon in the menu bar, its menu and its flyout; program-spec 139, round P141) were written on the
+PC with no Mac at hand and have not run; a frame they start shows its icon in the real menu bar while it runs. By hand, each said by a "BY HAND" line: SH9's red light, SHM-bar's real drag and ⌘-drag, SHL4's
 pinch, SHM4's look at the Dock, SHM6's look at night, and SHM8 (said at the end of a whole run, no PASS or FAIL). A case
 that needs the window to have the keys asks for one click in it when macOS refuses the activation (macpage.ensure_key).
 """
 import http.server
 import json
+import math
 import os
 import re
 import shutil
@@ -1950,6 +1952,396 @@ def shm6():
         e.close()
 
 
+# ---------------------------------------------------------------- the icon in the menu bar and its flyout (139; round P141)
+# Written on the PC with no Mac at hand, as the frame's own status.inc: not run. The item's press goes through the
+# hook (the frame's own rule for a press, with no pointer); the real presses, the menu on the screen and the looks on a
+# light and a dark bar are by hand (139.14's last item).
+
+def status(s):
+    """the item, its menu as it would open now, the flyout and the screens (hook.inc's status)"""
+    return s.hook.ask({"do": "status"})
+
+
+def fly_js(s, body, timeout=20):
+    """BODY as a function's body in the flyout's page; None while it has no page"""
+    try:
+        return s.hook.ask({"js": body, "view": "fly"}, timeout)
+    except RuntimeError:
+        return None
+
+
+def status_press(s, button="left"):
+    return s.hook.ask({"do": "status_press", "button": button})
+
+
+def status_menu(s, item):
+    return s.hook.ask({"do": "status_menu", "item": item})
+
+
+def menu_layout(st):
+    """the menu's items by their numbers, 3 the separator (139.4)"""
+    return [3 if i.get("separator") else i.get("n") for i in st["menu"]]
+
+
+def fly_shown(s):
+    return bool(status(s)["fly"]["shown"])
+
+
+def fly_open(s, state="up"):
+    """the item's press: the flyout shown, its page loaded and saying the engine's state"""
+    status_press(s)
+    shown = wait_for(lambda: fly_shown(s), 10)
+    wait_for(lambda: status(s)["fly"]["ready"], 10)
+    box = "!document.getElementById('t-box').hidden" if state == "up" else "!document.getElementById('t-down').hidden"
+    said = wait_for(lambda: fly_js(s, f"return window.DNE !== undefined && DNE.state === '{state}' && {box}"), 10)
+    return bool(shown) and bool(said)
+
+
+def fly_rule(st):
+    """139.7's rule again from the hook's own figures, for a press with no pointer: the item's rectangle, else the
+    main screen's corner; [x, y, w, h] and the screen it is on"""
+    w, gap, edge, h = st["w"], st["gap"], st["edge"], st["fly"]["h"]
+    icon, scr, rtl = st["item"]["rect"], st["screens"], st["rtl"]
+    si = -1
+    if icon and icon[2] > 0 and icon[3] > 0:
+        cx, cy = icon[0] + icon[2] / 2, icon[1] + icon[3] / 2
+        for k, one in enumerate(scr):
+            f = one["frame"]
+            if f[0] <= cx < f[0] + f[2] and f[1] <= cy <= f[1] + f[3]:
+                si = k
+                break
+    one = scr[si if si >= 0 else 0]
+    f, v = one["frame"], one["visible"]
+    bar_bottom = f[1] + f[3] - one["bar"]
+    left, right = v[0] + edge, v[0] + v[2] - edge
+    if si < 0:
+        x, top = (left if rtl else right - w), bar_bottom - gap
+    else:
+        x, top = (icon[0] if rtl else icon[0] + icon[2] - w), min(icon[1], bar_bottom) - gap
+    x = max(left, min(x, right - w))
+    y = max(top - h, v[1] + edge)
+    return [float(math.floor(x + 0.5)), float(math.floor(y + 0.5)), w, h], (si if si >= 0 else 0)
+
+
+def inside(r, v, edge):
+    return r[0] >= v[0] + edge - 1 and r[0] + r[2] <= v[0] + v[2] - edge + 1 and r[1] >= v[1] + edge - 1 and r[1] + r[3] <= v[1] + v[3] + 1
+
+
+def frame_version():
+    r = subprocess.run([FRAME, "--version"], capture_output=True, timeout=15)
+    m = re.match(r"dn-shell (\S+)", r.stdout.decode("utf-8", "replace"))
+    return m.group(1) if m else ""
+
+
+def until_s(text):
+    """how many seconds from now an until (the engine's UTC time) is; None when it is no time"""
+    import calendar
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)", text or "")
+    if not m:
+        return None
+    return calendar.timegm(tuple(int(x) for x in m.groups()) + (0, 0, 0)) - time.time()
+
+
+def sh17():
+    """139.1, 139.3, 139.7: the item is in the bar of a background frame (a template image of 18 and 36 pixels, the
+    tooltip), a frame started by hand has none (SI-I1); the press opens the flyout, its page says the engine's state and
+    the frame's version; its rectangle is the rule's, inside the screen (SI-I7); a second press closes it"""
+    e, c = agreed_engine()
+    c.close()
+    e2 = Engine().start()
+    s = s2 = None
+    out, ok = [], True
+    try:
+        s2 = Shell(e2.data).start()
+        st2 = status(s2)
+        none = not st2["item"]["made"] and not st2["fly"]["made"]
+        s2.close()
+        s2 = None
+        ok &= none
+        out.append(f"a frame started by hand has no item: {none}")
+        s = bg_frame(e)
+        up(s)
+        st = status(s)
+        it = st["item"]
+        px = sorted(int(p) for p in it["pixels"])
+        made = it["made"] and it["visible"] and it["template"] and px == [18, 36] and it["points"] == 18 and it["tip"] == "DeepNile" and it["look"] in (0, 1)
+        logged = " STATUS the icon is in the menu bar" in s.log()
+        ok &= bool(made) and logged
+        out.append(f"the background frame's item: made {it['made']}, visible {it['visible']} (on the screen {it['on_screen']}, at {it['rect']}), "
+                   f"a template {it['template']} of {px} pixels for {it['points']} points, the tooltip {it['tip']!r}, logged {logged}")
+        opened = fly_open(s)
+        st = status(s)
+        f = st["fly"]
+        ver = (fly_js(s, "return document.getElementById('t-ver').textContent") or "").strip()
+        want_ver = frame_version()
+        state = fly_js(s, "return DNE.state")
+        want, scr = fly_rule(st)
+        got = f["rect"] or []
+        same = len(got) == 4 and all(abs(a - b) <= 1 for a, b in zip(got, want)) and f["screen"] == scr
+        within = len(got) == 4 and inside(got, st["screens"][scr]["visible"], st["edge"])
+        ok &= opened and state == "up" and bool(ver) and ver == want_ver and same and within and f["radius"] > 0
+        out.append(f"the press opened the flyout {opened} (its page: the engine {state}, the version {ver!r}, the frame's {want_ver!r}); "
+                   f"at {got} by the {f['by']}, the rule's {want} on screen {scr}: the same {same}, inside its visible frame {within}; "
+                   f"it holds the keys {f['key']}, its corners {f['radius']}")
+        status_press(s)
+        closed = wait_for(lambda: not fly_shown(s), 3)
+        why = status(s)["fly"]["why"]
+        ok &= bool(closed) and why == "a press on the icon"
+        out.append(f"a second press closed it {bool(closed)} ({why})")
+        report("SH17", ok, "; ".join(out))
+    finally:
+        for x in (s, s2):
+            if x:
+                x.close()
+        e.close()
+        e2.close()
+
+
+def sh18():
+    """39, 139.6: the flyout's three pauses reach the engine (offer.why OWNER, with its until), Share again resumes each
+    time; no answer of the flyout's reaches the main page (SI-I5)"""
+    e, c = agreed_engine()
+    s = None
+    try:
+        s = bg_frame(e)
+        up(s)
+        time.sleep(1.0)
+        s.page.evaluate("""() => { window.__sent = new Set(); window.__leak = []; const wv = chrome.webview, post = wv.postMessage;
+            wv.postMessage = m => { if (m && m.id) window.__sent.add(m.id); return post.call(wv, m); };
+            wv.addEventListener('message', ev => { const m = ev.data; if (m && m.re !== undefined && !window.__sent.has(m.re)) window.__leak.push(m.re); });
+            return true; }""")
+        opened = fly_open(s)
+        r0 = status(s)["fly"]["routed"]
+
+        def why():
+            return c.call("offer.why")["r"]
+
+        def pause(which):
+            fly_js(s, "document.getElementById('t-pause').click(); return true")
+            wait_for(lambda: fly_js(s, "return !document.getElementById('t-pick').hidden"), 3)
+            fly_js(s, f"document.querySelector('[data-p={which}]').click(); return true")
+            got = wait_for(lambda: why().get("reason") == "OWNER", 3)
+            wait_for(lambda: fly_js(s, "return document.getElementById('t-pause').dataset.paused === '1'"), 3)
+            return bool(got), why()
+
+        def again():
+            fly_js(s, "document.getElementById('t-pause').click(); return true")
+            got = wait_for(lambda: why().get("reason") != "OWNER", 3)
+            wait_for(lambda: fly_js(s, "return document.getElementById('t-pause').dataset.paused !== '1'"), 3)
+            return bool(got)
+        h_ok, h = pause("hour")
+        look = wait_for(lambda: status(s)["item"]["look"] == 1, 3)      # the frame's own watch saw the flyout's pause (SI-I3)
+        r1 = again()
+        plain = wait_for(lambda: status(s)["item"]["look"] == 0, 3)
+        t_ok, t = pause("tomorrow")
+        r2 = again()
+        m_ok, mm = pause("resume")
+        r3 = again()
+        line = fly_js(s, "return document.getElementById('t-state').textContent")
+        time.sleep(0.5)
+        leak = s.page.evaluate("window.__leak")
+        routed = status(s)["fly"]["routed"] - r0
+        ok = (opened and h_ok and bool(h.get("until")) and t_ok and bool(t.get("until")) and m_ok and not mm.get("until") and r1 and r2 and r3
+              and not leak and routed > 6 and bool(look) and bool(plain))
+        report("SH18", ok, f"For an hour: OWNER {h_ok} until {h.get('until')} (the icon's paused look {bool(look)}, plain again {bool(plain)}); "
+               f"Until tomorrow: OWNER {t_ok} until {t.get('until')}; Until I share again: OWNER {m_ok} until {mm.get('until')}; "
+               f"Share again each time: {r1}, {r2}, {r3} (the flyout says '{line}'); the flyout's answers routed back to it: {routed}; "
+               f"answers the main page got for requests it never made: {leak or 'none'}")
+    finally:
+        if s:
+            s.close()
+        try:
+            c.close()
+        except Exception:
+            pass                                         # the engine may be gone
+        e.close()
+
+
+def sh19():
+    """39, 139.8, 139.9: Open DeepNile shows the window and closes the flyout; Settings opens the window on Settings; the
+    keys given to the main window close it; Escape (the page's own key) closes it; Quit DeepNile ends the frame (exit 0,
+    QUIT logged) and the engine"""
+    e, c = agreed_engine()
+    c.close()
+    s = None
+    out, ok = [], True
+    try:
+        s = bg_frame(e, page="main/index.html")
+        up(s)
+        fly_open(s)
+        fly_js(s, "document.getElementById('t-open').click(); return true")
+        a = wait_for(lambda: s.win()["visible"] and not fly_shown(s), 5)
+        ok &= bool(a)
+        out.append(f"Open DeepNile: the window shown and the flyout closed {bool(a)} ({status(s)['fly']['why']})")
+        fly_open(s)
+        fly_js(s, "document.getElementById('t-set').click(); return true")
+        b = wait_for(lambda: not fly_shown(s), 3)
+        b2 = js_ok(s.page, "!document.getElementById('place-settings').hidden", 5000)
+        ok &= bool(b) and b2
+        out.append(f"Settings: the flyout closed {bool(b)} ({status(s)['fly']['why']}), the main window on Settings {b2}")
+        time.sleep(0.4)
+        fly_open(s)
+        had = wait_for(lambda: status(s)["fly"]["key"], 3)
+        s.hook.focus()
+        c1 = wait_for(lambda: not fly_shown(s), 3)
+        why1 = status(s)["fly"]["why"]
+        ok &= bool(had) and bool(c1) and why1 == "the focus left it"
+        out.append(f"the keys given to the main window (the flyout had them {bool(had)}): closed {bool(c1)} ({why1})")
+        time.sleep(0.4)                                   # past the 300 ms in which a press on the icon does not open it again
+        fly_open(s)
+        fly_js(s, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return true")
+        d1 = wait_for(lambda: not fly_shown(s), 3)
+        why2 = status(s)["fly"]["why"]
+        ok &= bool(d1) and why2 == "Escape"
+        out.append(f"Escape, by the page's own key: closed {bool(d1)} ({why2})")
+        by_hand("SH19", "with the flyout open press the real Escape key, and press once on the desktop: each closes it")
+        time.sleep(0.4)
+        fly_open(s)
+        try:
+            s.hook.ask({"js": "document.getElementById('t-quit').click(); return true", "view": "fly"}, 5)
+        except Exception:
+            pass                                         # the frame may end before it answers
+        code = s.p.wait(10)
+        eng = e.p.wait(15)
+        log = s.log()
+        q = " QUIT DeepNile quit by its owner" in log
+        gone = " STATUS the icon taken away" in log
+        ok &= code == 0 and eng == 0 and q and gone
+        out.append(f"Quit DeepNile: the frame ended {code}, the engine {eng}, logged {q}, the item taken out of the bar {gone}")
+        report("SH19", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        e.close()
+
+
+def shm9():
+    """139.4, 139.5: the short menu in English and in Arabic (the page's language changed while the frame runs), its
+    layouts by the share state, the pause for an hour and Share again from the menu (the icon's look follows),
+    Sharing opens the flyout, Open DeepNile shows the hidden window, Quit DeepNile ends the frame and the engine"""
+    e, c = agreed_engine()
+    s = None
+    out, ok = [], True
+    EN = {1: "Open DeepNile", 2: "Sharing…", 4: "Quit DeepNile", 5: "Pause sharing for an hour", 6: "Share again"}
+    try:
+        s = bg_frame(e, page="main/index.html")
+        up(s)
+        sharing = wait_for(lambda: status(s)["share"] == "sharing", 10)
+        st = status(s)
+        lay = menu_layout(st)
+        words = {i["n"]: (i["title"], i["en"]) for i in st["menu"] if not i.get("separator")}
+        en_ok = all(words.get(n) == (EN[n], EN[n]) for n in (1, 2, 4, 5)) and not st["menu_ar"] and not st["menu_rtl"]
+        ok &= bool(sharing) and lay == [1, 2, 5, 3, 4] and en_ok and st["item"]["look"] == 0
+        out.append(f"sharing {bool(sharing)}: the menu {lay} in English {en_ok}, the plain mark {st['item']['look'] == 0}")
+        s.page.evaluate("() => { DNMain.look('ar', 'light'); return true; }")
+        ar = wait_for(lambda: status(s)["menu_ar"], 10)
+        st = status(s)
+        aw = {i["n"]: (i["title"], i["en"]) for i in st["menu"] if not i.get("separator")}
+        ar_ok = (menu_layout(st) == [1, 2, 5, 3, 4] and all(aw.get(n, ("", ""))[1] == EN[n] and aw[n][0] != EN[n] and ord(aw[n][0][0]) > 0x600 for n in (1, 2, 4, 5))
+                 and "DeepNile" in aw[1][0] and "DeepNile" in aw[4][0] and st["menu_rtl"])
+        ok &= bool(ar) and ar_ok
+        out.append(f"the page in Arabic: the menu follows {bool(ar)}, each item in Arabic with its English kept and right to left {ar_ok} "
+                   f"({'; '.join(aw[n][0] for n in sorted(aw))})")
+        by_arabic = status_menu(s, aw[5][0]) if 5 in aw else {"found": False, "sent": False}      # by its Arabic title
+        paused = wait_for(lambda: c.call("offer.why")["r"].get("reason") == "OWNER", 5)
+        left = until_s(c.call("offer.why")["r"].get("until"))
+        seen = wait_for(lambda: status(s)["share"] == "paused" and status(s)["item"]["look"] == 1, 5)
+        lay2 = menu_layout(status(s))
+        hour = left is not None and 3300 <= left <= 3700
+        ok &= by_arabic["sent"] and bool(paused) and hour and bool(seen) and lay2 == [1, 2, 6, 3, 4]
+        out.append(f"the menu's pause for an hour (sent {by_arabic['sent']}): the engine says OWNER {bool(paused)}, its until {None if left is None else round(left)} s on; "
+                   f"the paused look {bool(seen)}, the menu {lay2}")
+        s.page.evaluate("() => { DNMain.look('en', 'light'); return true; }")
+        wait_for(lambda: not status(s)["menu_ar"], 10)
+        gone = status_menu(s, EN[5])                      # the pause line is not in a paused menu
+        again = status_menu(s, EN[6])
+        resumed = wait_for(lambda: c.call("offer.why")["r"].get("reason") != "OWNER", 5)
+        plain = wait_for(lambda: status(s)["share"] == "sharing" and status(s)["item"]["look"] == 0, 5)
+        ok &= not gone["found"] and again["sent"] and bool(resumed) and bool(plain) and menu_layout(status(s)) == [1, 2, 5, 3, 4]
+        out.append(f"back in English: no pause line while paused {not gone['found']}; Share again (sent {again['sent']}): resumed {bool(resumed)}, "
+                   f"the plain mark {bool(plain)}")
+        n0 = status(s)["item"]["menus"]
+        status_press(s, "right")
+        st = status(s)
+        second_press = st["item"]["menus"] == n0 + 1 and not st["fly"]["shown"]
+        ok &= second_press
+        out.append(f"the secondary press builds the menu and opens no flyout: {second_press}")
+        by_hand("SHM9", "press the icon with the right button, and with Control held: the short menu opens under it, in the page's "
+                        "language (right to left in Arabic); the plain press never opens a menu (SI-I9)")
+        sh_ = status_menu(s, EN[2])
+        flown = wait_for(lambda: fly_shown(s), 10)
+        ok &= sh_["sent"] and bool(flown)
+        out.append(f"Sharing: the flyout opened {bool(flown)}")
+        hidden0 = not s.win()["visible"]
+        op = status_menu(s, EN[1])
+        shown = wait_for(lambda: s.win()["visible"] and not fly_shown(s), 5)
+        ok &= hidden0 and op["sent"] and bool(shown)
+        out.append(f"Open DeepNile: the window was hidden {hidden0}, shown {bool(shown)}, the flyout closed ({status(s)['fly']['why']})")
+        try:
+            status_menu(s, EN[4])
+        except Exception:
+            pass                                         # the frame may end before it answers
+        code = s.p.wait(10)
+        eng = e.p.wait(15)
+        q = " QUIT DeepNile quit by its owner" in s.log()
+        ok &= code == 0 and eng == 0 and q
+        out.append(f"the menu's Quit DeepNile: the frame ended {code}, the engine {eng}, logged {q}")
+        report("SHM9", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        try:
+            c.close()
+        except Exception:
+            pass                                         # the engine may be gone
+        e.close()
+
+
+def shm10():
+    """139.10, SI-I8: in the background the window's close leaves the item and the press still opens the flyout; with the
+    engine stopped the menu has no pause line, the look is plain and the flyout says DeepNile is not running"""
+    e, c = agreed_engine()
+    s = None
+    out, ok = [], True
+    try:
+        s = bg_frame(e)
+        up(s)
+        second(e.data)
+        wait_for(lambda: s.win()["visible"], 5)
+        s.page.click("#w-close")
+        hid = wait_for(lambda: not s.win()["visible"], 3)
+        st = status(s)
+        alive_ = s.p.poll() is None and e.p.poll() is None
+        opened = fly_open(s)
+        ok &= bool(hid) and st["item"]["made"] and st["item"]["visible"] and alive_ and opened
+        out.append(f"the window's close hid it {bool(hid)}: the item still in the bar {st['item']['made'] and st['item']['visible']}, the frame and "
+                   f"the engine go on {alive_}, the press opens the flyout {opened}")
+        wait_for(lambda: status(s)["share"] == "sharing", 10)
+        c.call("share.pause", {"for_s": 3600})
+        paused = wait_for(lambda: status(s)["item"]["look"] == 1, 5)
+        try:
+            c.call("engine.quit")
+        except Exception:
+            pass
+        eng = e.p.wait(15)
+        unknown = wait_for(lambda: status(s)["share"] == "unknown", 10)
+        st = status(s)
+        down = wait_for(lambda: fly_js(s, "return DNE.state !== 'up' && !document.getElementById('t-down').hidden && document.getElementById('t-box').hidden"), 10)
+        ok &= bool(paused) and eng == 0 and bool(unknown) and menu_layout(st) == [1, 2, 3, 4] and st["item"]["look"] == 0 and bool(down) and s.p.poll() is None
+        out.append(f"paused from another program: the paused look {bool(paused)}; the engine stopped ({eng}): the share state not known "
+                   f"{bool(unknown)}, the menu {menu_layout(st)}, the plain mark {st['item']['look'] == 0}, the flyout says it is not running "
+                   f"{bool(down)}, the frame goes on {s.p.poll() is None}")
+        report("SHM10", ok, "; ".join(out))
+    finally:
+        if s:
+            s.close()
+        try:
+            c.close()
+        except Exception:
+            pass                                         # the engine may be gone
+        e.close()
+
+
 def shm7():
     """the title bar's safety (77): window.routed across every frame this run started. 0 means AppKit gave every press in
     the title bar's strip to the page and the safety was never used; recorded in section 77's as-built note either way"""
@@ -2012,9 +2404,9 @@ def sh28():
 
 
 TESTS = {"SH1": sh1, "SH2": sh2, "SH3": sh3, "SH4": sh4, "SH5": sh5, "SH6": sh6, "SH7": sh7, "SH8": sh8, "SH9": sh9, "SH14": sh14,
-         "SH15": sh15, "SH16": sh16, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28, "SHL2": shl2, "SHL3": shl3, "SHL4": shl4,
+         "SH15": sh15, "SH16": sh16, "SH17": sh17, "SH18": sh18, "SH19": sh19, "SH20": sh20, "SH21": sh21, "SH26": sh26, "SH27": sh27, "SH28": sh28, "SHL2": shl2, "SHL3": shl3, "SHL4": shl4,
          "SHL5": shl5, "SHMBAR": shmbar, "SHM1": shm1, "SHM2": shm2, "SHM3": shm3, "SHM4": shm4, "SHM5": shm5, "SHM6": shm6,
-         "SHM7": shm7}
+         "SHM9": shm9, "SHM10": shm10, "SHM7": shm7}
 BY_HAND = {"SHM8": shm8}        # said at the end of a whole run, or when named; no PASS or FAIL
 ALIAS = {"SHM-BAR": "SHMBAR"}   # the notes' name; the Mac's control port passes letters and digits only (shmbar)
 

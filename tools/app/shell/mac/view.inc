@@ -5,6 +5,7 @@
 static int g_menus_refused = 0, g_perms_refused = 0, g_panels_refused = 0;
 static WKUserContentController* g_ucc = nil;
 static WKContentRuleListStore* g_fstore = nil;
+static WKContentRuleList* g_rules = nil;      // the compiled rules, kept: the flyout's view gets the same list (139.6; SI-I6)
 static bool g_filter_retry = false;
 static bool g_revealed = false, g_reveal_asked = false;   // the view shown once the first page has painted (MC-I5)
 
@@ -287,6 +288,8 @@ static void filter_save(const string& dir) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!list) { filter_failed(why); return; }
             [g_ucc addContentRuleList:list];
+            g_rules = list;
+            fly_rules_ready();                                 // a press on the icon that came before the rules
             log_line("PHASE", "the content filter " + std::to_string(mono_ms() - g_t0) + " ms after the start");
             load_page();                                       // no page is ever loaded without the rules
         });

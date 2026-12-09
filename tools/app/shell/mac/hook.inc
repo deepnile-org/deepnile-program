@@ -12,6 +12,13 @@
 //   {"id":N,"do":"focus"}                the window forward and given the keys (the system may refuse the activation)
 //   {"id":N,"do":"menus"}                the menu bar: each menu's items and keys
 //   {"id":N,"do":"menu","item":"Copy"}   one item's action sent, as its click would
+// and the icon's (139.11; round P141):
+//   {"id":N,"js":"BODY","view":"fly"}    BODY run in the flyout's page instead
+//   {"id":N,"do":"snapshot","path":P,"view":"fly"}   the flyout's view's snapshot
+//   {"id":N,"do":"status"}             the item, its menu as it would open now, the flyout and the screens
+//   {"id":N,"do":"status_press","button":"left"|"right"}   the item's press, through the frame's own rule (the
+//                                        menu is built and counted, never opened on the screen)
+//   {"id":N,"do":"status_menu","item":"Quit DeepNile"}   one item of the icon's menu sent, by either title
 // The page's CSP is not touched: this is the frame's own code, an embedder's, which a page's policy does not govern.
 
 struct HookConn { int fd = -1; dispatch_queue_t q = nil; std::atomic<bool> dead{false}; };
@@ -171,10 +178,11 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
     if (!dn::parse(line, m) || !m.is_obj() || !m.get("id") || !m.get("id")->is_num()) { hook_send(c, reply_err(-1, "bad request")); return; }
     double rid = m.num("id");
     std::shared_ptr<HookConn> cc = c;
+    DNWebView* hv = m.str("view") == "fly" ? fly_page() : g_view;   // 139.11: the flyout's page when asked
     if (const J* js = m.get("js")) {
-        if (!js->is_str() || !g_view) { hook_send(c, reply_err(rid, "no page")); return; }
+        if (!js->is_str() || !hv) { hook_send(c, reply_err(rid, "no page")); return; }
         string body = "const __r = await (async () => {\n" + js->s + "\n})();\nreturn __r === undefined ? \"null\" : JSON.stringify(__r);";
-        [g_view callAsyncJavaScript:ns_of(body) arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError* e) {
+        [hv callAsyncJavaScript:ns_of(body) arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id r, NSError* e) {
             if (e) {
                 id why = e.userInfo[@"WKJavaScriptExceptionMessage"];
                 hook_send(cc, reply_err(rid, [why isKindOfClass:[NSString class]] ? str_of((NSString*)why) : str_of(e.localizedDescription)));
@@ -190,8 +198,8 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
     if (what == "window") hook_send(c, reply_ok(rid, dn::dump(window_state())));
     else if (what == "snapshot") {
         string p = m.str("path");
-        if (p.empty() || p[0] != '/' || !g_view) { hook_send(c, reply_err(rid, "no path")); return; }
-        [g_view takeSnapshotWithConfiguration:[[WKSnapshotConfiguration alloc] init] completionHandler:^(NSImage* img, NSError* e) {
+        if (p.empty() || p[0] != '/' || !hv) { hook_send(c, reply_err(rid, "no path")); return; }
+        [hv takeSnapshotWithConfiguration:[[WKSnapshotConfiguration alloc] init] completionHandler:^(NSImage* img, NSError* e) {
             if (!img) { hook_send(cc, reply_err(rid, e ? str_of(e.localizedDescription) : "no snapshot")); return; }
             CGImageRef cg = [img CGImageForProposedRect:nullptr context:nil hints:nil];
             NSBitmapImageRep* rep = cg ? [[NSBitmapImageRep alloc] initWithCGImage:cg] : nil;
@@ -241,6 +249,16 @@ static void hook_line(const std::shared_ptr<HookConn>& c, const string& line) {
     }
     else if (what == "menu") {
         int s = menu_send(m.str("item"));
+        J r = J::obj(); r.set("found", s >= 0); r.set("sent", s == 1);
+        hook_send(c, reply_ok(rid, dn::dump(r)));
+    }
+    else if (what == "status") hook_send(c, reply_ok(rid, dn::dump(status_json())));
+    else if (what == "status_press") {            // the frame's own rule for a press, with no pointer (139.11)
+        status_press(m.str("button") == "right", false);
+        dispatch_async(dispatch_get_main_queue(), ^{ hook_send(cc, reply_ok(rid, "{\"pressed\":true}")); });
+    }
+    else if (what == "status_menu") {
+        int s = status_menu_send(m.str("item"));
         J r = J::obj(); r.set("found", s >= 0); r.set("sent", s == 1);
         hook_send(c, reply_ok(rid, dn::dump(r)));
     }
