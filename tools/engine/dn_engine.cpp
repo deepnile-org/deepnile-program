@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.107";
-static const char* ROUND = "P151";
+static const char* VERSION = "0.1.108";
+static const char* ROUND = "P152";   // (P152, the network's round 984: no line of the engine changed; built on that round's mt-id.h)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2

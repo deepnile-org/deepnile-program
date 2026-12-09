@@ -13,8 +13,10 @@
 #include <sys/stat.h>
 #if __has_include("../crypto/dn-sign.h")
 #include "../crypto/dn-sign.h"   // round 308 (plan 08.3): Ed25519, SHA-512 and Monocypher, one folder for the three programs
+#include "../crypto/dn-random.h"   // round 984 (link-security-spec's CR-I3): the system's random source, the one copy
 #else
 #include "dn-sign.h"   // (the Mac's flat package of mt-node: dn-sign.h and monocypher\ beside mt-node.cpp; v9.3i)
+#include "dn-random.h"   // (round 984: the flat package carries it beside dn-sign.h)
 #endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -48,15 +50,15 @@
 #endif
 #if defined(__APPLE__) && defined(DN_KEYCHAIN)
 #include <Security/Security.h>   // E.9 (9e): the Keychain; built with -framework Security -framework CoreFoundation (plan 10b's M2)
+#include <mutex>   // round 984 (9e, SEC-I10): the Keychain reader's calls one at a time
 #endif
 
 namespace mtid {
 
-#ifdef _WIN32
-inline bool os_random(uint8_t * p, size_t n) { return BCryptGenRandom(nullptr, p, (ULONG) n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0; }
-#else
-inline bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = n > 256 ? 256 : n; if (getentropy(p, k) != 0) return false; p += k; n -= k; } return true; }
-#endif
+// round 984 (link-security-spec's CR-I3): os_random is tools\crypto\dn-random.h's, the one copy mt-node uses too (the same
+// calls: BCryptGenRandom on Windows, getentropy elsewhere); mtid::os_random stays its name here. The text written here
+// until then is kept in tools\mt-block\old\r984-mt-id-os_random.inc
+using dncrypto::os_random;
 
 // round 308 (plan 08.3): SHA-512 and Ed25519 are tools\crypto\dn-sign.h's; the block layer calls them by these names
 using dncrypto::sha512; using dncrypto::ed25519_keypair; using dncrypto::ed25519_hash_reduce; using dncrypto::ed25519_sign; using dncrypto::ed25519_verify;
@@ -245,12 +247,30 @@ inline int store(const std::string & id, const std::string & label, std::string 
 #if defined(__APPLE__) && defined(DN_KEYCHAIN)
 // the 64 hex a 'K' item holds (service "org.deepnile.key", account the id), with no interface: 0 found, 4 absent,
 // 7 not allowed (this program is not on its access list, or the keychain would ask), 6 another status (status)
+// round 984 (link-security-spec 9e "The keychain's own interaction off", SEC-I10; open item E.19 (c), ID16K's step 3):
+// the query's kSecUseAuthenticationUIFail does not reach the access list of a login keychain item (the legacy form the
+// writer's SecAccessCreate makes), so a reader the list does not name was asked about on the owner's screen. The
+// keychain's own user interaction is therefore turned off for this one call and set back to what it was after it,
+// whatever the call answered; the state is the process's, so the calls go one at a time (kc_gate). When it cannot be
+// turned off the item is not asked for at all: 6 with that status. The two calls are the legacy keychain's and marked
+// deprecated with the rest of it; the notice is silenced at those lines alone. WRITTEN on a PC, never compiled there
+inline std::mutex & kc_gate() { static std::mutex * m = new std::mutex; return *m; }   // never destroyed (a thread may hold it at the exit)
 inline int kc_find(const std::string & id, std::string & text, int & status) {
     CFStringRef acc = CFStringCreateWithCString(nullptr, id.c_str(), kCFStringEncodingUTF8);
     const void * keys[] = { kSecClass, kSecAttrService, kSecAttrAccount, kSecReturnData, kSecMatchLimit, kSecUseAuthenticationUI };
     const void * vals[] = { kSecClassGenericPassword, CFSTR("org.deepnile.key"), acc, kCFBooleanTrue, kSecMatchLimitOne, kSecUseAuthenticationUIFail };
     CFDictionaryRef q = CFDictionaryCreate(nullptr, keys, vals, 6, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFTypeRef out = nullptr; const OSStatus st = SecItemCopyMatching(q, &out); CFRelease(q); CFRelease(acc); status = (int) st;
+    CFTypeRef out = nullptr; OSStatus st = errSecSuccess; bool asked = false;
+    {   std::lock_guard<std::mutex> one_call(kc_gate());
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        Boolean was = true; const bool had = SecKeychainGetUserInteractionAllowed(&was) == errSecSuccess;   // (not read: the system's own default, allowed)
+        st = SecKeychainSetUserInteractionAllowed(false);
+        if (st == errSecSuccess) { asked = true; st = SecItemCopyMatching(q, &out); SecKeychainSetUserInteractionAllowed(had ? was : (Boolean) true); }
+#pragma clang diagnostic pop
+    }
+    CFRelease(q); CFRelease(acc); status = (int) st;
+    if (!asked) return 6;   // the interaction could not be turned off: the item not asked for (SEC-I10)
     if (st == errSecSuccess && out && CFGetTypeID(out) == CFDataGetTypeID()) text.assign((const char *) CFDataGetBytePtr((CFDataRef) out), (size_t) CFDataGetLength((CFDataRef) out));
     if (out) CFRelease(out);   // (CoreFoundation does not wipe the data's bytes when it frees them: named in 9e's Mac round)
     return st == errSecSuccess ? 0 : st == errSecItemNotFound ? 4 : (st == errSecInteractionNotAllowed || st == errSecAuthFailed) ? 7 : 6;
@@ -697,6 +717,7 @@ inline bool selftest() {
     ok = ok && tag_ok(t, b.k_hm, 5, hdr, body, 4) && !tag_ok(t, b.k_hm, 6, hdr, body, 4) && !tag_ok(t, b.k_mh, 5, hdr, body, 4) && !tag_ok(t, b.k_hm, 5, hdr, "rowz", 4);
     hdr[8] = 1; ok = ok && !tag_ok(t, b.k_hm, 5, hdr, body, 4);
     uint8_t s2[32]; ok = ok && os_random(s2, 32) && !session_keys(z, s2, zero, hp, mp, key);   // a point of small order: refused
+    ok = ok && dncrypto::os_random_selftest();   // round 984 (CR-I3): the one copy of the system's random source, its form
     return ok;
 }
 // plan 06.4: the keys' own checks (mt-block's selftest line). BLAKE2b-512 of "abc" (RFC 7693, appendix A); link_secret on
