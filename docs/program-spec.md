@@ -8500,7 +8500,8 @@ P97 reads them from one:
 - **The release lane's, as its round 937 once this section is committed** (named here; the program writes none of it):
   - release-profile-spec 4.3 to 97.1's path (D22 closed), and 4.4 step 2 to 97.3's line for profile.json.
   - update-trust-spec 4e's kit check, as an RB invariant: each form's package installs exactly its form's `bin`
-    targets' bytes, checked by unpacking the package.
+    targets' bytes, checked by unpacking the package. *(Round 993R: the Windows half is built, release-profile-spec 4.8,
+    tools\release\kit_check.py, KK-I1 to KK-I5; its run on a package is owed; the Mac's and Linux's halves are named.)*
     - On Windows, without UAC: msibuild writes no AdminExecuteSequence, so `msiexec /a` is not the way. The File
       table and the cabinet are read as IN9 and IN19 read them (msilib or MsiDb, then expand.exe).
     - The Mac's disk image and Linux's .run by their own unpacking (sections 93 and 91).
