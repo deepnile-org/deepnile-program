@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.108";
-static const char* ROUND = "P152";   // (P152, the network's round 984: no line of the engine changed; built on that round's mt-id.h)
+static const char* VERSION = "0.1.109";
+static const char* ROUND = "P153";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -3063,11 +3063,132 @@ static std::vector<HolderCand> holders_order(const std::vector<HolderRow>& rows,
     for (auto& r : rows) if (!r.by_block && seen.insert(r.card).second) out.push_back({r.card, r.key});
     return out;
 }
+// ---- section 174.4 (P153; directory-spec 10.17.5, mt-node v9.8zd, round 983): the look. When a unit's file has no
+// holder from the node's rows and none from the folder, the four-word `dir holders MODELHEX FIRST LAST` asks the node to
+// look for that block's holders. A row's card is `holders/NAME.card` (a look's file, inside {data}/D/holders) or a bare
+// name (the block is wanted here: a card of --dir-cards). LO-I2: a card reaches a path only as one of those two forms
+// 174.4.2, pure. A row's card: 1 a look's file (out: NAME), 2 a bare name of the cards folder (out: NAME), 0 neither
+static int look_card(const string& c, string& name) {
+    if (c.rfind("holders/", 0) == 0) { name = c.substr(8); return holder_card_name(name) ? 1 : 0; }
+    name = c;
+    return holder_card_name(c) ? 2 : 0;
+}
+// 174.4.2, pure. 1: read (rows taken, state the word after the count: looking | found | none | wanted, "" another);
+// 0: this node has no look (`not on`, v9.8zc's usage line, an older node): not asked again in its run (LO-I3);
+// 2: refused for this block now (two looks, the cores' bound, 14.4's reason): that file goes on without a look;
+// -1: not known (no answer, cut, a count that differs, a line of another form, this engine's own words refused)
+struct LookRow { string key, name; int where = 0; bool by_block = false; };
+static int look_read(const string& got, int lo, int hi, std::vector<LookRow>& out, string& state) {
+    out.clear(); state.clear();
+    string f = got.substr(0, got.find_first_of("\r\n"));
+    while (!f.empty() && f.back() == ' ') f.pop_back();
+    if (f.empty()) return -1;
+    if (f.rfind("bad: the look is not on", 0) == 0 || f.rfind("bad: dir holders MODELHEX", 0) == 0 || f.rfind("bad: dir want|drop", 0) == 0
+        || f.rfind("bad: this node runs without --dir", 0) == 0 || f.rfind("err", 0) == 0 || f == "?") return 0;
+    if (f.rfind("bad: the model hash", 0) == 0 || f.rfind("bad: FIRST LAST", 0) == 0) return -1;   // this engine's own words: nothing is concluded of the node
+    if (f.rfind("bad:", 0) == 0) return 2;
+    size_t i = 0; long long rows = 0, said = -1; bool ended = false;
+    while (i < got.size() && !ended) {
+        size_t e = got.find('\n', i); if (e == string::npos) e = got.size();
+        string l = got.substr(i, e - i); i = e + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.empty()) continue;
+        if (l == "ok" || l.rfind("ok ", 0) == 0) {   // `ok N STATE`: the count, then the state's word; a later word passed over
+            ended = true;
+            size_t k = 3; said = 0;
+            for (; k < l.size() && l[k] >= '0' && l[k] <= '9' && k < 12; k++) said = said * 10 + (l[k] - '0');
+            if (k == 3 || (k < l.size() && l[k] != ' ')) said = -1;
+            else if (k < l.size()) { state = l.substr(k + 1); size_t sp = state.find(' '); if (sp != string::npos) state.resize(sp); }
+            continue;
+        }
+        if (l.rfind("HOLDER ", 0) != 0) { out.clear(); state.clear(); return -1; }
+        rows++;
+        std::map<string, string> kv = crn_kv(l, 7);   // 168.2's words by their names
+        LookRow r; r.key = kv["key"];
+        long long door = 0; { const string& d = kv["door"]; if (d.empty() || d.size() > 5) door = 0; else for (char c : d) { if (c < '0' || c > '9') { door = 0; break; } door = door * 10 + (c - '0'); } }
+        r.where = look_card(kv["card"], r.name);
+        if (!dnfetch::hex64(r.key) || door < 1 || door > 65535 || !r.where) continue;   // that row alone (LO-I2)
+        r.by_block = holder_range(kv["block"], lo, hi, false);
+        bool disk = false;
+        { const string& dk = kv["disk"]; size_t p = 0; while (p < dk.size()) { size_t c = dk.find(',', p); if (c == string::npos) c = dk.size(); if (holder_range(dk.substr(p, c - p), lo, hi, false)) disk = true; p = c + 1; } }
+        if (!r.by_block && !disk) continue;
+        if (out.size() < 64) out.push_back(r);
+    }
+    if (!ended || said < 0 || said != rows) { out.clear(); state.clear(); return -1; }
+    if (state != "looking" && state != "found" && state != "none" && state != "wanted") state.clear();
+    return 1;
+}
+static unsigned long g_look_off_run = 0;     // a node's run that has no look (LO-I3)
+static std::set<string> g_look_said;         // the refusals already said in the log, by kind
+// 174.4.3: asked again every 5 s while the node says `looking`, 60 s at most; a stop, the engine's or the download's,
+// ends it at once. The candidates of the look's rows, by block first, then by a part on disk (168.3's order)
+static std::vector<HolderCand> look_holders(const StoreNode& sn, const string& mh, int lo, int hi, const std::atomic<bool>* stop, const Path& cards_dir, const Path& look_dir, std::vector<Path>& paths) {
+    std::vector<HolderCand> out; paths.clear();
+    const uint64_t t0 = mono_ms();
+    for (;;) {
+        string got, state; std::vector<LookRow> rows;
+        dnos::tcp_talk(sn.host, sn.port, "auth " + sn.tok + "\ndir holders " + mh + " " + std::to_string(lo) + " " + std::to_string(hi) + "\n", got, 2000);
+        const int r = look_read(got, lo, hi, rows, state);
+        if (r == 0) {
+            g_look_off_run = sn.run;
+            LOG.line("MODEL", "this computer's node does not look for a model's holders (the look is not on, or an older node): not asked again until it starts again (174.4)");
+            return out;
+        }
+        if (r == 2) {   // LO-I4: the node's own words say why; the log keeps the kind alone
+            const string k = got.find("looked at already") != string::npos ? "two looks" : got.find("at most 4 cores") != string::npos ? "the cores' bound" : "the block";
+            if (g_look_said.insert(k).second) LOG.line("MODEL", "the node did not look for this file's holders now (" + k + "); the download goes on without a look (174.4)");
+            return out;
+        }
+        if (r == 1) {
+            for (int pass = 0; pass < 2; pass++) for (auto& lr : rows) {
+                if (lr.by_block != (pass == 0)) continue;
+                const Path pth = lr.where == 1 ? dnos::join(look_dir, W(lr.name)) : dnos::join(cards_dir, W(lr.name));
+                if (!dnos::exists(pth)) continue;   // the set moved since
+                bool dup = false; for (auto& q : paths) if (q == pth) dup = true;
+                if (dup) continue;
+                out.push_back({lr.name, lr.key}); paths.push_back(pth);
+            }
+            if (!out.empty() || state != "looking") {
+                LOG.line("MODEL", "the node's look for a file's holders: " + std::to_string(rows.size()) + " row(s), " + std::to_string(out.size()) + " with a card here (" + (state.empty() ? string("no state") : state) + ") (174.4)");   // LO-I5: counts and the node's word alone
+                return out;
+            }
+        }
+        // looking, or not known: asked again in 5 s, 60 s in all
+        for (int w = 0; w < 20; w++) {
+            if (g_stop.load() || (stop && stop->load())) return out;
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+        if (mono_ms() - t0 >= scaled(60)) {
+            if (g_look_said.insert("time").second) LOG.line("MODEL", "the node's look found no holder of this file within 60 s; the download goes on without one (174.4)");
+            return out;
+        }
+    }
+}
+static const char* look_selftest_fail() {
+    const string k1(64, 'a'), k2(64, 'b');   // test keys, no computer's
+    auto row = [](const string& k, const char* block, const char* disk, const string& card) { return "HOLDER key=" + k + " block=" + block + " disk=" + disk + " door=40123 card=" + card + "\n"; };
+    std::vector<LookRow> v; string st;
+    const string two = row(k1, "4-7", "-", "holders/" + string(64, 'a') + "-4-7-" + string(32, 'c') + ".card") + row(k2, "-", "0-15", "bb-0-15.card");
+    if (look_read(two + "ok 2 found\n", 4, 7, v, st) != 1 || v.size() != 2 || st != "found" || v[0].where != 1 || !v[0].by_block || v[0].name.find('/') != string::npos || v[1].where != 2 || v[1].by_block) return "a look's file and a bare name, by block and by disk, the state";
+    if (look_read("ok 0 looking\n", 4, 7, v, st) != 1 || !v.empty() || st != "looking" || look_read("ok 0 none\n", 4, 7, v, st) != 1 || st != "none"
+        || look_read(two + "ok 2 wanted later\n", 4, 7, v, st) != 1 || st != "wanted" || look_read("ok 0 another\n", 4, 7, v, st) != 1 || !st.empty()) return "the four states, a later word, a state of a later node";
+    if (look_read(row(k1, "4-7", "-", "holders/../x.card") + row(k1, "4-7", "-", "holders/a/x.card") + row(k1, "4-7", "-", "other/x.card") + row(k1, "4-7", "-", "holders\\x.card")
+                  + row(k1, "4-7", "-", "/holders/x.card") + row(k1, "4-7", "-", "-") + row(k1, "4-7", "-", "holders/") + "ok 7 found\n", 4, 7, v, st) != 1 || !v.empty()) return "a card that is no look's file and no bare name is left (LO-I2)";
+    if (look_read(row(k1, "8-15", "-", "x.card") + "ok 1 found\n", 4, 7, v, st) != 1 || !v.empty()) return "a row of another block";
+    if (look_read("bad: the look is not on (--dir-look)\n", 4, 7, v, st) != 0 || look_read("bad: dir holders MODELHEX\n", 4, 7, v, st) != 0 || look_read("bad: dir want|drop MODELHEX FIRST LAST\n", 4, 7, v, st) != 0
+        || look_read("?\n", 4, 7, v, st) != 0 || look_read("err not played\n", 4, 7, v, st) != 0) return "a node with no look";
+    if (look_read("bad: 2 blocks are looked at already\n", 4, 7, v, st) != 2 || look_read("bad: a look is at most 4 cores in all\n", 4, 7, v, st) != 2 || look_read("bad: no template of the model\n", 4, 7, v, st) != 2) return "a look refused for now";
+    if (look_read("bad: the model hash is 32 lower-case hex characters\n", 4, 7, v, st) != -1 || look_read("bad: FIRST LAST, 0 <= FIRST <= LAST <= 65535\n", 4, 7, v, st) != -1 || look_read("", 4, 7, v, st) != -1
+        || look_read(two, 4, 7, v, st) != -1 || look_read(two + "ok 3 found\n", 4, 7, v, st) != -1 || look_read(two + "DIR own=1\nok 3 found\n", 4, 7, v, st) != -1 || look_read("ok x\n", 4, 7, v, st) != -1) return "an answer not known";
+    string n;
+    if (look_card("holders/k-4-7-m.card", n) != 1 || n != "k-4-7-m.card" || look_card("k.card", n) != 2 || look_card("holders/k.txt", n) != 0 || look_card("holders//k.card", n) != 0) return "a row's card word";
+    return nullptr;
+}
 static unsigned long g_dial_old_run = 0;       // a node's run that does not know `store`: no dial again in it (QD-I3)
 static unsigned long g_dial_noquote_run = 0;   // a node's run that has no quoted form: no quoted line again in it (QD-I3)
 static unsigned long g_holders_off_run = 0;    // a node's run that has no `dir holders`: not asked again in it (HR-I4)
 static bool g_dial_form_said = false;
-static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha) {   // the models' worker, no lock held
+static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha, const std::atomic<bool>* stop) {   // the models' worker, no lock held
     std::vector<dnfetch::Src> out;
     StoreNode sn;
     { std::lock_guard<std::mutex> g2(g_store_mu); sn = g_store_node; }
@@ -3098,12 +3219,18 @@ static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, i
             if (dnos::read_file(dnos::join(dir, W(n)), w, mtcard::CARD_MAX) && card_holds(w, model16, lo, hi, any)) folder.push_back({n, card_key_hex(w)});
         }
     }
-    const std::vector<HolderCand> cands = holders_order(rows, folder);
+    std::vector<HolderCand> cands = holders_order(rows, folder);
+    // section 174.4 (P153): no holder from the node's rows or the folder: the node's look, for a unit's file alone (the
+    // common part and the head's part have no layers of a block: LO-I1), of a node that has the three-word line
+    std::vector<Path> look_paths; size_t looked = 0;
+    if (cands.empty() && !any && lo >= 0 && lo <= hi && hi <= 65535 && sn.run != g_holders_off_run && sn.run != g_look_off_run)
+        { cands = look_holders(sn, mh, lo, hi, stop, dir, dnos::join(dnos::join(P.data, DN_T("D")), DN_T("holders")), look_paths); looked = cands.size(); }
     int dials = 0;
-    for (auto& cd : cands) {
+    for (size_t ci = 0; ci < cands.size(); ci++) {
+        const HolderCand& cd = cands[ci];
         if (dials >= 4 || g_stop.load()) break;   // PS-I5
         bool quoted = false;
-        const string line = dial_line(U(dnos::join(dir, W(cd.card))), &quoted);   // section 167 (P151)
+        const string line = dial_line(U(looked ? look_paths[ci] : dnos::join(dir, W(cd.card))), &quoted);   // section 167 (P151); 174.4: a look's file by its own folder
         if (line.empty()) continue;                             // a path with a line end cannot be named
         if (quoted && sn.run == g_dial_noquote_run) break;      // QD-I3: every card of this folder needs the quoted form
         dials++;
@@ -3126,7 +3253,7 @@ static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, i
         s.device = cd.key;   // section 169: whose work a verified piece is
         out.push_back(s);
     }
-    LOG.line("MODEL", "holders of a file: " + std::to_string(rows.size()) + " row(s) of the node, " + std::to_string(folder.size()) + " card(s) of the folder with a store's door, " + std::to_string(dials) + " dialed, " + std::to_string(out.size()) + " reached (sections 161, 168)");   // PS-I4, HR-I3: counts alone
+    LOG.line("MODEL", "holders of a file: " + std::to_string(rows.size()) + " row(s) of the node, " + std::to_string(folder.size()) + " card(s) of the folder with a store's door, " + std::to_string(looked) + " of the look, " + std::to_string(dials) + " dialed, " + std::to_string(out.size()) + " reached (sections 161, 168, 174.4)");   // PS-I4, HR-I3: counts alone
     return out;
 }
 static const char* holders_selftest_fail() {
@@ -3328,6 +3455,14 @@ static int selftest() {
             check(!d1, d1 ? (string("171: this computer's denied tickets: ") + d1).c_str() : "171: the DENIEDOWN rows into a reason and a time (a number as another reason), no id, limit or day kept; a node with no such rows told from an answer not known; asked once after a start, at the event and when the count passes the rows held, never of a node whose WORK line does not count; a reason once, the newest first, 7 days");
             const char* r1 = readers_selftest_fail();
             check(!r1, r1 ? (string("172: the node's newer words: ") + r1).c_str() : "172: the WORK line's three newer groups in either order and a later word; a line of another question is no answer; the DIRV6 line is not the DIR line; a status line that ends in a word; the dial's answer by its first word; a PAY line with later words");
+        }
+        {   // section 174 (P153): the look, the other kinds' sums, the compiled refuse list
+            const char* a4 = look_selftest_fail();
+            check(!a4, a4 ? (string("174.4: the node's look: ") + a4).c_str() : "174.4: a look's rows read (a look's file under holders/ and a bare name, by block and by disk, the four states and a later word); a card of any other form left; a node with no look, a look refused for now and an answer not known told apart");
+            const char* a5 = crn_kinds_selftest_fail();
+            check(!a5, a5 ? (string("174.5: the other kinds' sums: ") + a5).c_str() : "174.5: the KINDS line, the KRELAY rows summed by side and the KDIRSUM line read by their names; a later word or side passed over; short, cut or of another form not known; a node without the form told; no key or id past the reader");
+            const char* a6 = rp_refused_selftest_fail();
+            check(!a6, a6 ? (string("174.6: the profile's refuse list: ") + a6).c_str() : "174.6: a name with _TEST, section 6's T, I and X rows and section 10's untried names refused by the profile's check; the profile's own names, a name a letter longer and none are not");
         }
         {   // sections 163 to 165 (P150): the invite made for one owner key, the node's count of work, the ledger's newer answers
             const char* b0 = frs_bound_selftest_fail();

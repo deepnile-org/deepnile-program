@@ -19,6 +19,29 @@ static const char* const RP_ONESHOT[] = {"--selftest", "--make-keys", "--protect
                                           "--make-invite", "--advice", "--check-head"};   // 4.4.4
 
 static const char* const RP_ONESHOT_SUB[] = {"block-id", "selftest", "layout", "choose"};   // mt-block's one-shot subcommands (section 70; block-layer-spec 8k)
+#include "rp_refuse.h"   // section 174.6 (P153): release-profile-spec 4.4 step 4's compiled list, made from the spec's sections 6 and 10
+// 174.6, pure: why a name an option or a variable carries is never in a profile; nullptr: it may be (RF-I1)
+static const char* rp_refused(const string& n) {
+    if (n.find("_TEST") != string::npos) return "a test switch";
+    for (auto x : RP_LAB) if (n == x) return "a lab or test switch";
+    for (auto x : RP_UNTRIED) if (n == x) return "a name never tried";
+    return nullptr;
+}
+static const char* rp_refused_selftest_fail() {
+    auto is = [](const char* n, const char* w) { const char* r = rp_refused(n); return w ? (r && string(r) == w) : !r; };
+    if (!is("MT_BLOCK_TEST_X", "a test switch") || !is("MTL_TEST_FR_CUT", "a test switch") || !is("DN_TEST_TPM_SOCKET", "a test switch")) return "a name that holds _TEST";
+    if (!is("--status-tcp", "a lab or test switch") || !is("--pay-intake-direct", "a lab or test switch") || !is("MT_BLOCK_RESUME", "a lab or test switch") || !is("LLAMA_MT_DUMP", "a lab or test switch")
+        || !is("MT_BLOCK_WRITER", "a lab or test switch") || !is("LLAMA_MT_SPLIT", "a lab or test switch") || !is("--make-keys", "a lab or test switch")) return "section 6's T, I and X rows";
+    if (!is("--dir-look", "a name never tried") || !is("--pay-kinds", "a name never tried") || !is("--suspend-notice", "a name never tried") || !is("MT_BLOCK_INLOG_DIR", "a name never tried")
+        || !is("MT_BLOCK_NEWCOMERS", "a lab or test switch")) return "section 10's untried names";
+    if (!is("--peers", nullptr) || !is("--dir", nullptr) || !is("MT_BLOCK_RS", nullptr) || !is("MT_BLOCK_OWN_KEYS", nullptr) || !is("MT_BLOCK_KEY_AGES", nullptr) || !is("PATH", nullptr)
+        || !is("--status-tcp2", nullptr) || !is("--dir-look ", nullptr) || !is("", nullptr)) return "a name of the profile's own, a name a letter longer, none";
+    size_t nl = 0, nu = 0;
+    for (auto x : RP_LAB) if (x && *x) nl++;
+    for (auto x : RP_UNTRIED) if (x && *x) nu++;
+    if (nl < 180 || nu != 30) return "the compiled lists' sizes (187 and 30 when made)";
+    return nullptr;
+}
 static const char* rp_system() { return dnos::system_id(); }   // os.h: "windows", "linux", "macos"
 
 // every {name} in a value: in the closed list ({env:NAME} only where env_ok); false and why otherwise
@@ -49,7 +72,9 @@ static bool profile_check(const J& p, string& why) {
     if (const J* set = mine->get("set")) {
         if (!set->is_obj()) { why = "base_env.set is not an object"; return false; }
         for (auto& kv : set->o) if (!kv.second.is_str() || !rp_places_ok(kv.second.s, true, why)) { if (why.empty()) why = "base_env.set." + kv.first; return false; }
+        for (auto& kv : set->o) if (const char* r = rp_refused(kv.first)) { why = string("base_env: ") + r + " " + kv.first; return false; }   // 174.6 (P153)
     }
+    for (auto& x : mine->get("pass")->a) if (const char* r = rp_refused(x.s)) { why = string("base_env: ") + r + " " + x.s; return false; }   // 174.6 (P153)
     const J* ch = p.get("children");
     if (!ch || !ch->is_arr() || ch->a.empty()) { why = "no children"; return false; }
     std::set<string> roles;
@@ -79,6 +104,7 @@ static bool profile_check(const J& p, string& why) {
             string opt = a.str("opt");
             if (opt.rfind("--", 0) != 0) return bad("an option that is not --name");
             for (auto o : RP_ONESHOT) if (opt == o) return bad("a one-shot option " + opt);
+            if (const char* r = rp_refused(opt)) return bad(string(r) + " " + opt);   // 174.6 (P153)
             const J* v = a.get("value"); const J* f = a.get("flag");
             if ((v == nullptr) == (f == nullptr) || (v && !v->is_str()) || (f && !f->is_str())) return bad(opt + ": a value or a flag");
             if (!rp_places_ok(v ? v->s : f->s, false, why)) return bad(opt + ": " + why);
@@ -86,7 +112,7 @@ static bool profile_check(const J& p, string& why) {
         const J* env = c.get("env");
         if (!env || !env->is_obj()) return bad("env is not an object");
         for (auto& kv : env->o) {
-            if (kv.first.find("_TEST") != string::npos) return bad("a test switch " + kv.first);
+            if (const char* r = rp_refused(kv.first)) return bad(string(r) + " " + kv.first);   // 4.4 step 4: `_TEST`, and since P153 the compiled list (174.6)
             const J* v = kv.second.get("value");
             if (!v || !v->is_str() || !rp_places_ok(v->s, false, why)) return bad(kv.first + ": " + (why.empty() ? string("no value") : why));
         }

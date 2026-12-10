@@ -805,6 +805,97 @@ static double crn_denied_own(const string& got) {
     if (!kv.count("denied-own") || !crn_u64(kv["denied-own"], v)) return -1;
     return (double)std::min<uint64_t>(v, 1000000000ull);
 }
+// ---- section 174.5 (P153; directory-spec 3b.13c to 3b.13e, mt-node v9.8zb and v9.8zd): `dir pay kinds` in its three
+// forms, the node's own sums of seeding, relay and directory work, counted and not settled. KN-I1: of a row the sums
+// alone are kept; a KEY8, an ID8 or a pair's ids never pass the reader. Every figure a count or bytes, 64 bits
+struct CrnKinds {
+    bool seed = false, relay = false, dir = false;   // each form read in this reading
+    uint64_t s[10] = {0};                            // seed-signed, -sent, -answered, -refused, -retired, -channels, -in, -kept, -dropped, -receivers
+    uint64_t r_in = 0, r_in_n = 0, r_out = 0, r_out_n = 0, r_relayed = 0, r_relayed_n = 0, r_rows = 0;
+    uint64_t d[9] = {0};                             // neighbours, asked-in, ans-out, ans-out-n, pushed-out, asked-out, ans-in, ans-in-n, pushed-in
+};
+static const char* const CRN_SEED_W[10] = {"seed-signed", "seed-sent", "seed-answered", "seed-refused", "seed-retired", "seed-channels", "seed-in", "seed-kept", "seed-dropped", "seed-receivers"};
+static const char* const CRN_DIR_W[9] = {"neighbours", "asked-in", "ans-out", "ans-out-n", "pushed-out", "asked-out", "ans-in", "ans-in-n", "pushed-in"};
+static uint64_t crn_add(uint64_t a, uint64_t b) { return a > UINT64_MAX - b ? UINT64_MAX : a + b; }
+// 174.5, pure. form: 0 `dir pay kinds`, 1 `... relay`, 2 `... directory`. 1: read into k; 0: this node does not say
+// that form (not on, a node with no such form): not asked again in its run (KN-I2); -1: not known for this reading
+static int crn_kinds_read(const string& got, int form, CrnKinds& k) {
+    string f = got.substr(0, got.find_first_of("\r\n"));
+    while (!f.empty() && f.back() == ' ') f.pop_back();
+    if (f.rfind("err pay kinds: not on", 0) == 0 || f.rfind("err dir pay", 0) == 0 || f.rfind("err pay: not on", 0) == 0 || f.rfind("err pay: not in this build", 0) == 0
+        || f.rfind("bad:", 0) == 0 || f == "?") return 0;
+    bool ended = false;
+    const std::vector<string> ls = crn_lines(got, ended);
+    if (!ended) return -1;
+    auto num = [](std::map<string, string>& kv, const char* w, uint64_t& v) { return kv.count(w) && crn_u64(kv[w], v); };
+    if (form == 0) {
+        if (ls.size() != 1 || ls[0].rfind("KINDS ", 0) != 0) return -1;
+        std::map<string, string> kv = crn_kv(ls[0], 6);
+        uint64_t v[10];
+        for (int i = 0; i < 10; i++) if (!num(kv, CRN_SEED_W[i], v[i])) return -1;
+        for (int i = 0; i < 10; i++) k.s[i] = v[i];
+        k.seed = true; return 1;
+    }
+    if (form == 1) {
+        CrnKinds t;
+        for (auto& l : ls) {
+            if (l.rfind("KRELAY ", 0) != 0) return -1;
+            std::map<string, string> kv = crn_kv(l, 7);
+            uint64_t a = 0, an = 0, b = 0, bn = 0;
+            if (kv["side"] == "endpoint") {
+                if (!num(kv, "in", a) || !num(kv, "in-n", an) || !num(kv, "out", b) || !num(kv, "out-n", bn)) return -1;
+                t.r_in = crn_add(t.r_in, a); t.r_in_n = crn_add(t.r_in_n, an); t.r_out = crn_add(t.r_out, b); t.r_out_n = crn_add(t.r_out_n, bn);
+            } else if (kv["side"] == "relay") {
+                if (!num(kv, "to-second", a) || !num(kv, "to-second-n", an) || !num(kv, "to-first", b) || !num(kv, "to-first-n", bn)) return -1;
+                t.r_relayed = crn_add(t.r_relayed, crn_add(a, b)); t.r_relayed_n = crn_add(t.r_relayed_n, crn_add(an, bn));
+            } else continue;   // a side of a later node: that row alone is passed over
+            t.r_rows++;
+        }
+        k.r_in = t.r_in; k.r_in_n = t.r_in_n; k.r_out = t.r_out; k.r_out_n = t.r_out_n; k.r_relayed = t.r_relayed; k.r_relayed_n = t.r_relayed_n; k.r_rows = t.r_rows;
+        k.relay = true; return 1;
+    }
+    if (ls.empty() || ls[0].rfind("KDIRSUM ", 0) != 0) return -1;
+    std::map<string, string> kv = crn_kv(ls[0], 8);
+    uint64_t v[9];
+    for (int i = 0; i < 9; i++) if (!num(kv, CRN_DIR_W[i], v[i])) return -1;
+    for (size_t i = 1; i < ls.size(); i++) if (ls[i].rfind("KDIR ", 0) != 0) return -1;   // a neighbour's row: its key is never kept
+    for (int i = 0; i < 9; i++) k.d[i] = v[i];
+    k.dir = true; return 1;
+}
+// credits.get's `kinds_local` (174.5): null when no form was read; else each form's sums or null. No page shows it
+static J crn_kinds_obj(const CrnKinds& k) {
+    if (!k.seed && !k.relay && !k.dir) return J();
+    J o = J::obj();
+    if (k.seed) { J s = J::obj(); for (int i = 0; i < 10; i++) s.set(CRN_SEED_W[i] + 5, (double)k.s[i]); o.set("seed", s); } else o.set("seed", J());
+    if (k.relay) { J r = J::obj(); r.set("in", (double)k.r_in); r.set("in_n", (double)k.r_in_n); r.set("out", (double)k.r_out); r.set("out_n", (double)k.r_out_n);
+                   r.set("relayed", (double)k.r_relayed); r.set("relayed_n", (double)k.r_relayed_n); r.set("rows", (double)k.r_rows); o.set("relay", r); } else o.set("relay", J());
+    if (k.dir) { J d = J::obj(); for (int i = 0; i < 9; i++) { string w = CRN_DIR_W[i]; for (auto& c : w) if (c == '-') c = '_'; d.set(w, (double)k.d[i]); } o.set("directory", d); } else o.set("directory", J());
+    return o;
+}
+static const char* crn_kinds_selftest_fail() {
+    CrnKinds k;
+    const string seed = "KINDS seed-signed=4 seed-sent=5 seed-answered=3 seed-refused=1 seed-retired=0 seed-channels=2 seed-in=7 seed-kept=6 seed-dropped=1 seed-receivers=2";
+    if (crn_kinds_read(seed + "\nok\n", 0, k) != 1 || !k.seed || k.s[0] != 4 || k.s[6] != 7 || k.s[9] != 2) return "the KINDS line read by its names";
+    if (crn_kinds_read(seed + " later=1\nok\n", 0, k) != 1) return "a later word after the KINDS line's ten";
+    CrnKinds k2;
+    if (crn_kinds_read("KINDS seed-signed=4\nok\n", 0, k2) != -1 || k2.seed || crn_kinds_read(seed + "\n", 0, k2) != -1 || crn_kinds_read(seed + "\nKINDS seed-signed=1\nok\n", 0, k2) != -1
+        || crn_kinds_read("KINDS seed-signed=x" + seed.substr(18) + "\nok\n", 0, k2) != -1 || crn_kinds_read("", 0, k2) != -1) return "a KINDS line short of a word, cut, twice, or of another form is not known";
+    const string ep = "KRELAY side=endpoint relay=0a0b0c0d in=1000 in-n=3 out=500 out-n=2\n", ep2 = "KRELAY side=endpoint relay=- in=24 in-n=1 out=0 out-n=0\n";
+    const string rl = "KRELAY side=relay pair=01020304-05060708 to-second=300 to-second-n=2 to-first=200 to-first-n=1\n";
+    if (crn_kinds_read(ep + ep2 + rl + "KRELAY side=later x=1\nok\n", 1, k) != 1 || !k.relay || k.r_in != 1024 || k.r_in_n != 4 || k.r_out != 500 || k.r_relayed != 500 || k.r_relayed_n != 3 || k.r_rows != 3) return "the KRELAY rows summed by side, a later side passed over";
+    if (crn_kinds_read("ok\n", 1, k2) != 1 || !k2.relay || k2.r_rows != 0) return "no relay row";
+    if (crn_kinds_read("KRELAY side=endpoint in=1\nok\n", 1, k2) != -1 || crn_kinds_read(ep + "DIR own=1\nok\n", 1, k2) != -1 || crn_kinds_read(ep, 1, k2) != -1) return "a KRELAY row short of a word, a line of another form, a cut answer";
+    const string ds = "KDIRSUM neighbours=2 asked-in=10 ans-out=4096 ans-out-n=9 pushed-out=512 asked-out=8 ans-in=2048 ans-in-n=7 pushed-in=256\n";
+    if (crn_kinds_read(ds + "KDIR key=0a0b0c0d neighbours=1 asked-in=5\nKDIR key=11223344\nok\n", 2, k) != 1 || !k.dir || k.d[0] != 2 || k.d[2] != 4096 || k.d[8] != 256) return "the KDIRSUM line by its names, the neighbours' rows passed over";
+    if (crn_kinds_read("KDIRSUM neighbours=2\nok\n", 2, k2) != -1 || crn_kinds_read("KDIR key=0a0b0c0d\nok\n", 2, k2) != -1 || crn_kinds_read(ds + "KRELAY side=relay\nok\n", 2, k2) != -1) return "a KDIRSUM short of a word, none, a line of another form";
+    if (crn_kinds_read("err pay kinds: not on\n", 0, k2) != 0 || crn_kinds_read("err pay kinds: not on\n", 2, k2) != 0 || crn_kinds_read("err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n", 1, k2) != 0
+        || crn_kinds_read("err pay: not in this build\n", 0, k2) != 0 || crn_kinds_read("?\n", 0, k2) != 0) return "a node that does not say that form";
+    const string js = dn::dump(crn_kinds_obj(k));
+    if (js.find("0a0b0c0d") != string::npos || js.find("01020304") != string::npos || js.find("11223344") != string::npos || js.find("\"relayed\":500") == string::npos
+        || js.find("\"ans_out\":4096") == string::npos || js.find("\"signed\":4") == string::npos) return "the sums alone reach credits.get, no key or id (KN-I1)";
+    if (!crn_kinds_obj(CrnKinds()).is_null()) return "nothing read: null";
+    return nullptr;
+}
 // the rows of credits.get's `work` (164.2): the newest day first, five at most, days with a piece and a state known
 static J crn_work_obj(const std::vector<CrnCount>& v) {
     J a = J::arr(); int n = 0;
@@ -1227,6 +1318,11 @@ static bool g_crn_down_off = false;           // this node said it has no such r
 static bool g_crn_down_want = false;          // the node's event `denied` came since the last asking
 static bool g_crn_down_said = false;
 static void crn_down_drop() { g_crn_down.clear(); g_crn_down_have = false; g_crn_down_n = -1; }
+// section 174.5 (P153)
+static CrnKinds g_crn_kinds;                  // the sums of the last reading that asked for them
+static int g_crn_kinds_off = 0;               // the forms this node said it does not have: 1 seeding, 2 relay, 4 directory (KN-I2)
+static uint64_t g_crn_kinds_next = 0;         // the next reading that asks (600 s apart, KN-I3)
+static bool g_crn_kinds_said = false;
 // the node's rows for My computers (154.4); false: no reading to speak from
 static bool crn_pens_of(std::vector<CrPen>& out, double& kept_out_until) {
     if (!g_crn_on || !g_crn_have || g_crn.removed) return false;
@@ -1268,6 +1364,7 @@ static J crn_get_obj() {
         r.set("can_send", J()); r.set("sending", J()); r.set("reserved", J()); r.set("removed", true);
         r.set("debt", J()); r.set("denied", J()); r.set("work", J());   // 164.2, 165.1
         r.set("denied_own", J());                                       // 171.3 (P151)
+        r.set("kinds_local", J());                                      // 174.5 (P153)
         return r;
     }
     const bool have = g_crn_have, stale = crn_stale();
@@ -1313,6 +1410,7 @@ static J crn_get_obj() {
     r.set("denied", have && g_crn_denied >= 0 ? J(g_crn_denied) : J());     // 165.1: null: the node does not say
     r.set("work", have && g_crn_work_have ? crn_work_obj(g_crn_work) : J());   // 164.2: this reading's or none (WK-I3)
     r.set("denied_own", have && g_crn_down_have ? crn_denied_obj(g_crn_down, unix_now()) : J());   // 171.3 (P151): a line a reason, within 7 days; null: never read in this node's run
+    r.set("kinds_local", have && g_crn_work_have ? crn_kinds_obj(g_crn_kinds) : J());   // 174.5 (P153): the node's own sums of the other kinds of work; no page shows them
     return r;
 }
 // each supervisor turn (from cr_look, no test's file given)
@@ -1329,7 +1427,8 @@ static void crn_look() {
     }
     if (n->proc.pid() != g_crn_pid) { g_crn_pid = n->proc.pid(); g_crn_want = true; g_crn_answered = false; g_crn_stale_ev = false; g_crn_ask_next = 0; crn_h_drop();
                                       g_crn_work_off = false; g_crn_work.clear(); g_crn_work_have = false; g_crn_denied = -1;
-                                      g_crn_down_off = false; g_crn_down_want = false; crn_down_drop(); }   // 164 (WK-I2), 171 (DO-I2): a new node is asked once more
+                                      g_crn_down_off = false; g_crn_down_want = false; crn_down_drop();
+                                      g_crn_kinds = CrnKinds(); g_crn_kinds_off = 0; g_crn_kinds_next = 0; }   // 174.5 (KN-I2): a new node is asked once more   // 164 (WK-I2), 171 (DO-I2): a new node is asked once more
     const bool watched = g_crn_on && cr_watched();
     if (g_crn_ask.valid() && g_crn_ask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         string got = g_crn_ask.get();
@@ -1343,6 +1442,8 @@ static void crn_look() {
         { size_t c6 = wch.find('\x01'); if (c6 != string::npos) { wl = wch.substr(c6 + 1); wch.resize(c6); } }
         string dq;            // section 171 (P151): "1" and the answer of `dir pay denied own` when this reading asked it, else "0"
         { size_t c7 = wl.find('\x01'); if (c7 != string::npos) { dq = wl.substr(c7 + 1); wl.resize(c7); } }
+        string kq;            // section 174.5 (P153): "1" and the three forms' answers, \x02 between, when this reading asked them
+        { size_t c8 = dq.find('\x01'); if (c8 != string::npos) { kq = dq.substr(c8 + 1); dq.resize(c8); } }
         string wsig;
         CrnPay p;
         int k = crn_status(st, p);
@@ -1410,6 +1511,23 @@ static void crn_look() {
                     }
                     g_crn_work_have = wk == 1;
                     g_crn_work = g_crn_work_have ? std::move(cs) : std::vector<CrnCount>();
+                    if (!g_crn_work_have) g_crn_kinds = CrnKinds();
+                    else if (!kq.empty() && kq[0] == '1') {   // section 174.5 (P153): KN-I1: the log says which forms were read, never a figure
+                        CrnKinds kk; size_t at = 1; int form = 0, read = 0;
+                        while (form < 3) {
+                            size_t e3 = kq.find('\x02', at); if (e3 == string::npos) e3 = kq.size();
+                            const string one = at <= kq.size() ? kq.substr(at, e3 - at) : string();
+                            at = e3 + 1;
+                            if (!(g_crn_kinds_off & (1 << form))) {
+                                const int kr = one.empty() ? -1 : crn_kinds_read(one, form, kk);
+                                if (kr == 0) { g_crn_kinds_off |= 1 << form; if (form == 0) g_crn_kinds_off = 7; LOG.line("CREDITS", string("the node does not say its sums of ") + (form == 0 ? "the seeding work (and so none)" : form == 1 ? "the relay work" : "the directory work") + " (not on, or a node with no such form): not asked again until it starts again (174.5)"); }
+                                if (kr == 1) read |= 1 << form;
+                            }
+                            form++;
+                        }
+                        g_crn_kinds = kk;
+                        if (read && !g_crn_kinds_said) { g_crn_kinds_said = true; LOG.line("CREDITS", "the node says its own sums of the seeding, relay or directory work (174.5): read; no page shows them"); }
+                    }
                     g_crn_denied = wk == 1 ? crn_denied_own(wl) : -1;
                     wsig = g_crn_work_have ? dn::dump(crn_work_obj(g_crn_work)) : string("-");
                     char dn_[32]; snprintf(dn_, sizeof dn_, "|%.0f", g_crn_denied); wsig += dn_;
@@ -1491,7 +1609,9 @@ static void crn_look() {
         const bool work = !g_crn_work_off;   // 164.1 (WK-I2)
         const bool down_off = g_crn_down_off, down_ev = g_crn_down_want; const long long down_held = g_crn_down_n;   // 171.1 (P151)
         g_crn_down_want = false;
-        g_crn_ask = std::async(std::launch::async, [host, port, tok, work, down_off, down_ev, down_held] {
+        const int kinds_off = g_crn_kinds_off; const bool kinds = work && kinds_off != 7 && now >= g_crn_kinds_next;   // 174.5 (P153): KN-I3
+        if (kinds) g_crn_kinds_next = now + scaled(600);
+        g_crn_ask = std::async(std::launch::async, [host, port, tok, work, down_off, down_ev, down_held, kinds, kinds_off] {
             string a, b, c;
             dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay status\n", a, 2000);
             if (a.rfind("PAY ", 0) == 0 && !crn_says_removed(a)) dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay sends\n", b, 2000);   // (CRD-I22)
@@ -1504,7 +1624,7 @@ static void crn_look() {
             if (a.rfind("PAY ", 0) == 0 && crn_wants_pens(a)) dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay penalties\n", d, 2000);
             // 164.1 (P150): the node's count of this computer's work; of a node that counts, the three newest days'
             // lists and the WORK line. A node that says work is not on is not asked again (the flag above)
-            string e, f, h, dq = "0";
+            string e, f, h, dq = "0", kq;
             if (work && a.rfind("PAY ", 0) == 0 && !crn_says_removed(a)) {
                 dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay counts\n", e, 2000);
                 std::vector<CrnCount> cs;
@@ -1522,9 +1642,21 @@ static void crn_look() {
                     // 171.1 (P151): this computer's own denied tickets, only of a node whose WORK line counts them, and
                     // only at the event, once after its start, or when the count is above the rows held
                     if (crn_denied_ask(down_off, down_ev, crn_denied_own(h), down_held)) { string dd; dnos::tcp_talk(host, port, "auth " + tok + "\ndir pay denied own\n", dd, 2000); dq = "1" + dd; }
+                    // 174.5 (P153): the node's own sums of the other kinds of work, of a node that counts work, 600 s apart; a
+                    // form this node said it lacks is not sent again (KN-I2)
+                    if (kinds) {
+                        static const char* const FORMS[3] = {"dir pay kinds", "dir pay kinds relay", "dir pay kinds directory"};
+                        kq = "1";
+                        for (int i = 0; i < 3; i++) {
+                            string one;
+                            if (!(kinds_off & (1 << i))) dnos::tcp_talk(host, port, "auth " + tok + "\n" + FORMS[i] + "\n", one, 2000);
+                            if (i) kq += '\x02';
+                            kq += one;
+                        }
+                    }
                 }
             }
-            return a + string(1, '\x01') + b + string(1, '\x01') + c + string(1, '\x01') + d + string(1, '\x01') + e + string(1, '\x01') + f + string(1, '\x01') + h + string(1, '\x01') + dq;
+            return a + string(1, '\x01') + b + string(1, '\x01') + c + string(1, '\x01') + d + string(1, '\x01') + e + string(1, '\x01') + f + string(1, '\x01') + h + string(1, '\x01') + dq + string(1, '\x01') + kq;
         });
     }
 }

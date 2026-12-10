@@ -15699,19 +15699,19 @@ allow for. No line accuses, none uses a word of 148.1's list, and a figure stand
 ### 155.2 My computers: a computer kept out until a day
 On the named computer's row, in the place of `dv.chk`, while `out_until` is given (154.4):
 
-> The network is looking again at work this computer did, and gives it no work until {day}. This runs by itself.
+> The network is looking again at work this computer did, and is set to give it no work until {day}. This runs by itself.
 > You can look at this computer meanwhile: Help has a check-up. Credits has the details.
 >
-> «تراجع الشبكة عملًا قام به هذا الجهاز، ولن تسند إليه عملًا حتى {day}. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه
+> «تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا حتى {day}. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه
 > الأثناء: في المساعدة فحص للجهاز. التفاصيل في «الرصيد».»
 
 (`dv.out`.) A line as the row's other lines: no tag, no colour of alarm, no figure. What the person can do is
 said as something he may do. The fault is named nowhere: a wrong answer is most often a fault of the computer.
 
-- **Named, a choice left to the owner:** the line says "gives it no work until {day}", which is the record's
-  rule. No node enforces it yet (154.2), and a record exists today only by the ledger's lab line. When the
-  network's side is built the words are true as they stand; until then they say more than happens. The softer
-  form would be "is set to give it no work".
+- **Decided (decision 294, plan 12 Q33; round P153):** the line says "is set to give it no work until {day}" (Arabic
+  «ومن المقرر ألا تسند إليه عملًا حتى {day}»), the softer form, until a node enforces the rule (154.2): the screen never
+  claims what the network does not do. When a node enforces it, the stronger words "gives it no work" may come back
+  with that node's round. (Round P148's text said "gives it no work until {day}" and named the choice.)
 - **PV-I8** `dv.out` and `dv.chk` are shown on the owner's own computers' rows alone, on the row the record
   names, and never both on one row.
 
@@ -16206,9 +16206,102 @@ MW101 to MW104; the stand-in node learns the six-word line (a script's `"bound":
 - Whether the making side's run ends when another key tries the link, or goes on waiting for the right one, is the
   node's: the page has words for the ending and shows nothing when none comes.
 - The key travels by whatever the two people use to talk; the program does not carry it. A key link
-  (`deepnile://key/...`) is not designed.
+  (`deepnile://key/...`) is designed since round P153 (163.7), not built: by hand until it is built.
 - v9.8y's own usage line begins as an older node's does; the engine never sends a line that draws it, so it is
   read as an older node's.
+
+### 163.7 The key link: the invited person's key reaches the inviter by a link (round P153; decision 299, plan 12 Q59; SPECIFIED, NOT BUILT; by hand until it is built)
+*A new screen's part: this text alone. Until it is built, the key travels by hand exactly as 163.2 built it: "Show my
+key", "Copy the key", the person sends the text by whatever the two use to talk, and the inviter pastes it into
+"Their key (optional)".*
+
+**What it is.** The invite travels from the inviter to the invited as a link (137, 140). A bound invite (163) needs
+the opposite trip first: the invited person's key to the inviter. This link makes that trip the same way: pressing it
+on the inviter's computer opens DeepNile on Friends with the key already in "Their key". The link carries a public key
+and nothing else. It adds no power: it types 64 characters for the person, and the invite is still made by the
+inviter's own name and press (KL-I2).
+
+**What it is not.** Not an invite, not a request to be invited, not a friend's code. No name, no message and no time
+rides it. A key link opened by anyone but the person it was meant for only fills a field: that person can then make
+an invite that only the key's owner can use, which is what a key is for.
+
+#### 163.7.1 The form
+`deepnile://key/` and exactly 64 hexadecimal characters, and the end: 79 bytes. In 137.1's and 142.1's style:
+- the scheme and the word `key` in any ASCII case; the key's letters in either case, given to the page in lower case
+  (the channel's `for` is lower case, 163.1). The link DeepNile makes is all lower case;
+- no query, no fragment, no second path part, no percent form, no port, no user part: a link with anything after the
+  64th character is refused whole;
+- bytes outside printable ASCII refuse it; no more than 139 bytes of an outside address are ever read (LK-I13 stands);
+- the reader checks the form alone. Whether the 64 characters are an owner's key of this network is the node's to say
+  when the invite is made (163.1's `err the owner key: ...`), exactly as for a pasted key.
+
+**One reader.** `tools/engine/link.h`, beside the friend's and the address's forms: `key_parse`, `key_make`, and
+`outside` with one more place for the key. `key_parse` answers the 64 characters, or one fixed word and never a part of
+the address: `long`, `form`, `scheme` as 137.1's; `kind` (not `deepnile://key`, or the host goes on after the word);
+`key` (a key link whose part after the slash is not exactly 64 hexadecimal characters and the end). `friend_parse` and
+`credits_parse` answer `kind` for a key link: the four kinds never read as each other (KL-I4, AL-I6 widened). Its
+cases join `dnlink::selftest_fail` (the engine's "137:" line, the Mac frame's selftest).
+
+#### 163.7.2 The engine
+- **`friend.key`** (163.1) gains `"link"`: `deepnile://key/<the key>`, made by `key_make` from the same key, beside
+  `key`. Wiped in the writer's queue as the key is (BI-I4).
+- **`friend.keylink {"link"}`** (the computer that approves alone, as `friend.link`; else `not_available` `not_home`; no
+  owner yet: `not_ready`) -> `{"key"}`, or `bad_request` with `{"why"}` one of the five words above (`form` too when
+  `link` is not a string). It reads a link held as text by the one reader. It asks the node nothing and makes nothing.
+  The key from it is the page's to put in the field; `friend.invite`'s `for` checks it again as a typed key (163.1).
+- Nothing else changes: `friend.invite` takes `for` as text, as before.
+
+#### 163.7.3 The frames
+Each frame's reader of an outside address (137.4, the frames' own `outside` from link.h) passes a key link to the page
+as it passes a friend's link and an address link: one message of kind `key` with the 64 characters, the window brought
+forward. A link refused by the reader: kind `bad`, by its word; the page says 163.7.4's line.
+
+#### 163.7.4 What each person sees (additions inside the approved Friends card)
+- **The invited side** (163.2's quiet block, after "Show my key"): under the key in groups of four and "Copy the key",
+  the link on one line (left to right in both languages, picked as one piece) with "Copy the link" (`fr.inv.copylink`'s
+  words), and one line:
+  > Or send this link. It opens DeepNile with your key filled in. It holds your key, which is safe to share, and nothing else.
+  >
+  > «أو أرسل هذا الرابط. يفتح DeepNile ومفتاحك مكتوب فيه. فيه مفتاحك، ومشاركته آمنة، ولا شيء غيره.»
+
+  (`fr.b.linkh`.) The link is shown only after the same press as the key and leaves with the card.
+- **The inviting side, a key link received:** the window comes forward, the place becomes Friends, the card opens on
+  "Invite a friend" with the key in "Their key (optional)", the name's field empty and holding the focus, and one line:
+  > The key from the link is filled in. Give your friend a name, then press Make the invite.
+  >
+  > «المفتاح من الرابط مكتوب في مكانه. أعطِ صديقك اسمًا، ثم اضغط «أنشئ الدعوة».»
+
+  (`fr.b.fromlink`.) "Make the invite" stays disabled until a name is typed, as for a pasted key. Pressing it sends the
+  same `friend.invite {"name","for"}` as a pasted key.
+- **The states of a received key link in the page,** as 137.3's: `held` (the engine is not up, or the list has not
+  come yet: the key waits in the page's memory, ten minutes at most, then it is dropped without a word), then exactly
+  one of the rows of 163.7.5.
+
+#### 163.7.5 Failure cases
+| what happens | what the page or engine does | what the person sees |
+|---|---|---|
+| the link is not whole (a word of `key_parse`) | nothing filled | "That key link isn't complete. Ask for the key and paste it here." («رابط المفتاح هذا غير مكتمل. اطلب المفتاح والصقه هنا.», `fr.b.linkbad`) |
+| the computer does not approve new computers (133.4) | the key dropped | "A key link works on the computer that approves new computers. Open it there." («رابط المفتاح يعمل على جهازك الذي يوافق على الأجهزة الجديدة. افتحه هناك.», `fr.b.linknothome`) |
+| DeepNile is not set up yet | the key dropped | 137.3's "Finish setting up DeepNile, then open the link again." |
+| another invite is still open (140.1) | the key held in the page while that card stays; filled when it is cancelled or ends, ten minutes at most | 140.1's "Another invite is still open. Cancel it first." |
+| the key is this owner's own | filled; refused at "Make the invite" as a pasted one (`ownkey`) | 163.2's `fr.b.ownkey` |
+| the node refuses the key's form, or is before v9.8y | as 163.4's rows | as 163.4's |
+| a second key link while the first is in the field | the newer replaces the field's key; the name typed stays | the same line again |
+
+#### 163.7.6 Invariants
+- **KL-I1** A key link carries a public owner key and nothing else; the link DeepNile makes is `key_make`'s.
+- **KL-I2** A key link never makes, sends or accepts anything by itself: only the inviter's press on "Make the invite",
+  with a name he typed, makes an invite.
+- **KL-I3** The key from a link is in no log line, report or diagnostics file (BI-I3): the frames' message and the
+  op's request are wiped as 143.9 wipes an invite's text; a refusal is logged by its word.
+- **KL-I4** `key_parse`, `friend_parse` and `credits_parse` never read one kind's link as another's.
+- **KL-I5** A computer that does not approve new computers fills nothing from a key link.
+
+#### 163.7.7 Tests (to be written with the code)
+link.h's cases (the form, each refusal word, the four kinds apart, the case rules, 139 bytes); the engine's selftest
+line 137 widened; `test_friends.py` FD34 to FD36 (`friend.key`'s link; `friend.keylink`'s answer and its five words;
+a joined computer); `test_friends_ui.py` MW111 to MW113 (the link and its line on the invited side; a received key
+link fills the field, the name focused, the line; each row of 163.7.5); each frame's outside reader passes kind `key`.
 
 ## 164. Work counted that is not in the history yet (round P150; directory-spec 3b.13 and 3b.13a, mt-node v9.8y; engine 0.1.106)
 158.2 left the earning half without a reader. This section reads the node's own count of the work this computer
@@ -16414,7 +16507,7 @@ asked again until the node starts again**; the folder is the only way, exactly a
 | `ok 0` | no row: the folder alone (the node's view and the folder say the same model's cards; a card with no row is still read by 161.2) |
 | a row names a file that is not in the folder (the view moved) | passed over |
 | a row's holder does not hold the file | 404, the next holder (161.6) |
-| the model is wanted by nothing on this computer | the view is empty of it: `ok 0`. 10.17.3's look (`dir holders MODELHEX FIRST LAST`) is designed and not built at the node; this engine never sends the four-word form |
+| the model is wanted by nothing on this computer | the view is empty of it: `ok 0`. 10.17.3's look (`dir holders MODELHEX FIRST LAST`) is designed and not built at the node; this engine never sends the four-word form (since P153: built at v9.8zd and asked by 174.4) |
 
 ### 168.7 Tests (written, not run)
 The selftest's line "168: ..." (rows read by their names; a later word passed over; `card=-`, a name with a slash, a
@@ -16648,3 +16741,111 @@ each of these words is read and dropped: none is kept and none is shown.
   10.17.3's look, `dir holders MODELHEX FIRST LAST`, for a model nothing here wants (161.7's first point stays open);
   a holder's row for a card with no file (`card=-` cannot be dialed).
 - **The owner's:** `exam=` (170.3); 171.4's three lines and their 7 days; 170.2's two lines under a repayment.
+
+## 174. Round P153: plan 12's program lane (decisions 294, 298, 299, 301; engine 0.1.109; written 10 Dec 2026, 163.7 and 174.1 before their changes, 174.4 to 174.6 beside their code)
+
+*Built, the Windows engine compiled, the engine's selftest alone ran. Every trial is owed to the end. The Linux and Mac
+engines were not compiled in this round.*
+
+### 174.1 Q33: the kept-out line (decision 294)
+`dv.out` says "is set to give it no work until {day}" («ومن المقرر ألا تسند إليه عملًا حتى {day}»): 155.2 as decided.
+Checked in the code, unchanged: the large figure is credits less confirming, debt and withheld (`crn_confirmed`) and is
+not lowered by what is kept for questions (150.2); a day's total under a thousandth of a credit makes no row (`crn_rows`'
+flush keeps a day only at one thousandth or more, 150.1).
+
+### 174.2 Q25: the privacy notice (decisions 298 (5) and 301)
+docs/privacy-notice-additions-3.md's section is in the notice (both languages), after "The public DHT", with two
+plain-wording changes that file now lists; "Integrity checks" gains one sentence: a finished test's folders stay on
+the member's device, are moved aside after 30 days and removed by the Program 180 days later.
+
+### 174.3 Q13: two SUCCEEDs by one recovery key (decision 292)
+Not in the engine. The engine reads the node's word that a SUCCEED of this owner is held (`recovery`, 143.10, 144.3)
+and has no rule of its own between two SUCCEEDs: the devices' rule is mt-node's and mt-card.h's (directory-spec 3b).
+The ledger's "first registered wins" and the devices' yield to it are the node's and the ledger's lanes' (plan 12 step 1); nothing is built here.
+
+### 174.4 The look: `dir holders MODELHEX FIRST LAST` (directory-spec 10.17.5, mt-node v9.8zd)
+161.7's first point and 168.6's last row, closed for a node that has the look.
+1. **When.** Inside 161's fetch, at 168's moment and nowhere else (HR-I1): a UNIT's file, after the manifest's sources
+   were left, when the node's three-word rows gave no holder taken and the cards folder gave none. Not for the common
+   part or the head's part (LO-I1: they are no block's layers). Not of a node that said it has no `dir holders` (168.4).
+2. **The line and its answers**, with the unit's own layers as FIRST and LAST: `ok N looking|found|none|wanted` after
+   N rows of 168.2's form, the state's word read, a later word passed over, a state of a later node read as none. A
+   row's `card` is taken in two forms alone (LO-I2): `holders/NAME.card` (a look's file: `{data}/D/holders/NAME.card`)
+   or a bare name (the block is wanted here: `{data}/D/cards/NAME`), NAME by 168.2's rule; any other form leaves that
+   row. A row is taken by its block or by a part on disk, as 168.2; the file must be on disk now.
+   - `bad: the look is not on (--dir-look)`, v9.8zc's `bad: dir holders MODELHEX`, the `dir` usage line, `err ...` or
+     `?`: this node has no look; said once; not asked again until it starts again (LO-I3).
+   - `bad: 2 blocks are looked at already`, `bad: a look is at most 4 cores in all`, any other `bad:` (14.4's reason):
+     no look for this file now; said once a kind (LO-I4); the download goes on as before.
+   - `bad:` of the model hash or of FIRST LAST (this engine's own words), no answer, a cut one, a count that differs, a
+     line of another form: not known, asked again in 5 s.
+3. **The wait.** While the node says `looking` (or the answer is not known), the line is asked again every 5 s, 60 s
+   in all; each asking also keeps the look alive at the node (its 600 s). A pause of the download or the engine's stop
+   ends the wait at once. `found` or `wanted` with rows on disk, `none`, or 60 s: the wait ends.
+4. **The dials.** The look's rows by block first, then by a part on disk; four dials in all (PS-I5); a look's file by
+   its own folder's path, with 167's quoted line when the path needs it; the source made from it is 161.3's and its
+   pieces are told to the node by 169 as any dialed holder's.
+5. **What a person sees.** Nothing new: the download finds a source it did not find before, or fails as before.
+
+**Invariants.** **LO-I1** a look is asked for a unit's file alone. **LO-I2** a row's card reaches a path only as
+`{data}/D/holders/NAME` or `{data}/D/cards/NAME`, NAME a bare card name. **LO-I3** a node that said it has no look is
+not asked again in its run. **LO-I4** a refusal for now is said once a kind and changes nothing else. **LO-I5** the log
+says counts and the node's state word alone: no key, card name, hash or path (PS-I4, HR-I3).
+
+**Failure cases.** The node has the look off (every release today: the profile gives no `--dir-look`, release-profile-
+spec 10): one line, then nothing; no node of today sees a four-word line more than once a run. The look finds nobody in
+60 s: the download fails as it would have; the next try asks again (the node's look is still alive for 600 s). A
+look's file renamed `.gone` between the answer and the dial: not on disk, left. The node restarts during the wait: the
+next asking starts a look again (looks are not kept, 10.17.5).
+
+**Named.** The look costs the network a member of a swarm for ten minutes and two public DHT searches (10.17.3's own
+words); the engine asks it once a file and only when nothing else is left. 60 s is this section's choice, not measured.
+
+### 174.5 The node's own sums of the other kinds of work: `dir pay kinds` (directory-spec 3b.13c to 3b.13e)
+1. **When.** In 164's reading, only of a node whose count of work was read (`dir pay counts` gave its lines), at most
+   once every 600 s (KN-I3): `dir pay kinds`, `dir pay kinds relay`, `dir pay kinds directory`, one connection each.
+2. **What is kept (KN-I1).** The KINDS line's ten counts by their names; of the KRELAY rows the sums by side (an
+   endpoint's in, in-n, out, out-n; a relay's to-second plus to-first and their counts) and the number of rows; the
+   KDIRSUM line's nine words. A row's relay key, pair ids and a neighbour's key are dropped at the reader. A row of a
+   side the engine does not know is passed over alone; a line short of a word, a cut answer or a line of another form:
+   that form not known in this reading.
+3. **A node without it (KN-I2).** `err pay kinds: not on`, the pay usage line (v9.8zb's answer to the four-word forms),
+   `err pay: not in this build`, `bad:` or `?`: that form is not asked again until the node starts again; the plain
+   form's refusal ends all three.
+4. **`credits.get`** gains `kinds_local`: null unless a form was read; else `{seed, relay, directory}`, each null or
+   its sums (`seed`: signed, sent, answered, refused, retired, channels, in, kept, dropped, receivers; `relay`: in,
+   in_n, out, out_n, relayed, relayed_n, rows; `directory`: neighbours, asked_in, ans_out, ans_out_n, pushed_out,
+   asked_out, ans_in, ans_in_n, pushed_in). Of the last reading that asked, at most 600 s old; gone with the count of
+   work (WK-I3) and with a new node.
+5. **No page shows it.** The figures are counts and bytes the network does not settle (3b.13e: nothing of kinds 2 and
+   4 is signed or paid), and 164's block says jobs the ledger counts. Showing them is a new place (the owner's word;
+   its spec when he asks); the op carries them for the suite and for that place.
+
+### 174.6 The engine's compiled refuse list (release-profile-spec 4.4 step 4, its sections 6 and 10)
+1. `tools/engine/rp_refuse.h`, made by `tools/engine/test/make_refuse.py` from release-profile-spec's tables:
+   `RP_LAB`, section 6's T, I and X rows (187 names when made: 168 T, 12 I, 8 X, one name in two rows), and
+   `RP_UNTRIED`, section 10's rows whose release value is ABSENT with MT_BLOCK_NEWCOMERS (30 names, the same as
+   check_profile.py's UNTRIED). A name that holds `_TEST` is left out of both: the pattern refuses it already. The
+   header carries the two sections' SHA-256; `make_refuse.py --check` says whether the header is what the spec makes.
+2. The profile's check (`profile_check`) refuses, by `rp_refused`: a child's option, a child's variable, a `base_env`
+   variable set or passed, that holds `_TEST` or is in either list. The refusal's words name the name and its kind ("a
+   lab or test switch", "a name never tried"); the rest is 4.5's (no child starts, DEGRADED).
+3. **RF-I1** No name of the two lists and no `_TEST` name reaches a child from a profile. **RF-I2** The header is the
+   spec's, made by the script: a name leaves `RP_UNTRIED` only by the round that registers its trial (RP-I14) and a new
+   engine. tools/release/profile.json holds none of the names today (read in this round).
+4. **Named.** A release that turns one of the 30 on needs a new engine with the header made again (the engine and the
+   profile ship together: 4.4 step 3's `release`). Decision 293 (Linux's suspend notice on when gdbus is there) is the
+   node's own default if the node lane builds it so; if it is built as the profile's `--suspend-notice` instead, that
+   name must leave the list first. **Made before the node's round 986 reached the spec:** that round added
+   `--no-suspend-notice` (ABSENT) to sections 6 and 10 after this header was made, so `make_refuse.py --check` now
+   says the header differs (31 untried names). The header in the tree is the one engine 0.1.109 was built with (30);
+   the next program round makes it again, and its selftest's size check (`nu != 30`) changes with it.
+
+### 174.7 Tests (written, not run but the selftest's)
+The selftest's lines 174.4, 174.5 and 174.6 (pure). Owed, to be written with the trials: `test_models.py` MD52 (the
+stand-in node answers the three-word line `ok 0` and the four-word line `ok 0 looking` twice, then a row
+`card=holders/NAME.card` whose file the test wrote: the dial names that path; the node's file shows the four-word line
+asked three times), MD53 (`bad: the look is not on (--dir-look)`: asked once over two files; the common part: no
+four-word line); `test_credits.py` CRD54 (`kinds_local` from the stand-in's three answers; `not on`: asked once in a
+node's run; null with work not on); `test_profile.py` PF-new (a profile with `--dir-look`, one with `MT_BLOCK_RESUME`,
+one with a `base_env` pass of `LLAMA_MT_DUMP`: each refused, no child); the suite runs `make_refuse.py --check`.

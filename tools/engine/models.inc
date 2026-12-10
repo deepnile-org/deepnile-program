@@ -12,7 +12,7 @@ static std::condition_variable g_md_cv;
 static string net_state_of(const string& model_id, double& last);
 static bool net_refuses(bool needs_network, const string& state);   // 160.2 (MS-I3)
 // section 161 (P149): the holders of a model's file a dial reached, as `peer` sources (dn_engine.cpp); lo..hi the unit's layers, any: the common or the head's part
-static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha);
+static std::vector<dnfetch::Src> store_holders(const string& model_id, int lo, int hi, bool any, const string& sha, const std::atomic<bool>* stop);
 // section 169 (P151): a chunk from a dialed holder that passed its hash, told to this computer's node off the download's thread (dn_engine.cpp)
 static string net_hash_of(const string& model_id);
 static void seed_tell(const string& dev, const string& model, int unit, uint64_t bytes);
@@ -315,7 +315,8 @@ static void md_run(const std::shared_ptr<MdJob>& j) {
             const int k = any ? -1 : atoi(t.first.c_str());
             const int lo = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].lo, hi = any || k < 0 || k >= (int)m.units.size() ? 0 : m.units[k].hi;
             const string mid = m.id;
-            o.holders = [mid, lo, hi, any](const string& sha) { return store_holders(mid, lo, hi, any, sha); };
+            std::atomic<bool>* sp = &j->stop;   // section 174.4 (P153): the look's wait ends at the person's pause
+            o.holders = [mid, lo, hi, any, sp](const string& sha) { return store_holders(mid, lo, hi, any, sha, sp); };
             // section 169 (P151): each chunk of a unit's file that came from a dialed holder and passed its hash (SD-I1); the
             // common part and the head's part have no unit's number (169.3). A push to a queue: nothing waits here (SD-I2)
             const string mh = net_hash_of(mid);
