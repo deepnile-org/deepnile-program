@@ -1,6 +1,6 @@
 // Made by tools/engine/test/make_refuse.py from docs/release-profile-spec.md (sections 6 and 10). Do not edit:
 // run the script again when the spec's tables change (its --check is the suite's case). Program-spec 174.6 (P153).
-// The spec's two sections, SHA-256: 52e2075708f861dc1b258bbc2ec4c6dce4419145e9c70c96f4f86f96fedbf5a9
+// The spec's two sections, SHA-256: 4f4c1c56ef7105970cc0aac7f95cd082aff645784bf707f25e355c5949c39241
 #pragma once
 // section 6's T, I and X rows (test or lab only, internal or one-shot, dead): never in a profile (4.4 step 4)
 static const char* const RP_LAB[187] = {
@@ -194,7 +194,7 @@ static const char* const RP_LAB[187] = {
 };
 // section 10's names whose release value is ABSENT: never tried, so never in a profile (RP-I14); a name leaves
 // with the round that registers its trial (and the owner's word where it changes what a device does)
-static const char* const RP_UNTRIED[30] = {
+static const char* const RP_UNTRIED[42] = {
     "--dir-dialback6",
     "--dir-layout-strict",
     "--dir-look",
@@ -202,7 +202,9 @@ static const char* const RP_UNTRIED[30] = {
     "--dir-quiet",
     "--dir-recover",
     "--dir-revoke-swarm",
+    "--dir-two-halves",
     "--loop-qos",
+    "--no-suspend-notice",
     "--opener-ttl",
     "--pay-answers10",
     "--pay-answers9",
@@ -211,6 +213,7 @@ static const char* const RP_UNTRIED[30] = {
     "--pay-fwd-large",
     "--pay-intake-direct",
     "--pay-kinds",
+    "--pay-pages-carry",
     "--pay-signers",
     "--pay-tickets",
     "--pay-work",
@@ -222,7 +225,16 @@ static const char* const RP_UNTRIED[30] = {
     "MT_BLOCK_EXAM_CHOOSE",
     "MT_BLOCK_EXAM_OUTCOME",
     "MT_BLOCK_EXAM_PROJECTS",
+    "MT_BLOCK_EXAM_VECTORS",
+    "MT_BLOCK_FEED_COMPACT",
     "MT_BLOCK_INLOG_DIR",
     "MT_BLOCK_INLOG_MB",
+    "MT_BLOCK_KV_TYPE",
     "MT_BLOCK_NEWCOMERS",
+    "MT_BLOCK_OWN_SYS_ROOM",
+    "MT_BLOCK_PLANNED_CARD",
+    "MT_BLOCK_REACH_NETWORK",
+    "MT_BLOCK_RESUME_KEPT",
+    "MT_BLOCK_ROWS_BITS",
+    "MT_BLOCK_SUMMARY",
 };

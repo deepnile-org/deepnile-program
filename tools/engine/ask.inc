@@ -14,6 +14,7 @@ struct AskAnswer {
     double base = 0;                         // and its words then
     string written;                          // section 59 (AF-E1): its text as the last part left it on the disk
     J rec;                                   // section 73 (RC-E2): the head's record of its steps (v2.173's `rec`), kept sealed with it
+    J summary;                               // section 175.2 (P153b): the head's summary before this answer, {text, upto?}, kept sealed with it
     uint64_t part_at = 0;                    // and when
 };
 struct AskHead {
@@ -114,6 +115,7 @@ static J answer_rec(const AskAnswer& a) {
     if (!a.why.empty()) r.set("why", a.why);
     r.set("words", a.words); r.set("ms", a.ms); r.set("positions", a.positions); r.set("model", a.model);
     if (a.rec.is_obj()) r.set("rec", a.rec);   // section 73 (RC-E2)
+    if (a.summary.is_obj()) r.set("summary", a.summary);   // section 175.2 (P153b)
     return r;
 }
 // section 73 (RC-E1, RC-I3): the profile's head-serve takes `record` from mt-block v2.173 on
@@ -321,12 +323,42 @@ static void conv_answers(const std::vector<J>& recs, std::map<string, const J*>&
         if (r.str("t") == "answer") { text_of[r.str("id")] = r.str("text"); if (r.num("time") >= t) { t = r.num("time"); newest = r.str("id"); } }
     }
 }
+// section 175.2 (P153b; chain-spec 27.11 stage 4), pure: the head's `summary` event read: its turn j, the dropped turns b..e
+// (b <= e < j, whole numbers from 1), its text of 1 to 8,192 bytes; false: another shape
+static bool summary_event_read(const J& e, int& j, int& b, int& last, string& text) {
+    auto whole = [](const J* x) { return x && x->is_num() && x->n >= 1 && x->n <= 1e9 && x->n == std::floor(x->n); };
+    const J* tj = e.get("turn"); const J* dr = e.get("dropped"); const J* tx = e.get("text");
+    if (!whole(tj) || !dr || !dr->is_arr() || dr->a.size() != 2 || !whole(&dr->a[0]) || !whole(&dr->a[1])) return false;
+    if (dr->a[0].n > dr->a[1].n || dr->a[1].n >= tj->n) return false;
+    if (!tx || !tx->is_str() || tx->s.empty() || tx->s.size() > 8192) return false;
+    j = (int)tj->n; b = (int)dr->a[0].n; last = (int)dr->a[1].n; text = tx->s;
+    return true;
+}
+// section 175.3, pure: of the path's answers (oldest first), the newest that carries a summary with `upto`; true when its
+// upto is an answer of the path after the first and before it: k its index, u upto's (the entries 1..u are left out)
+static bool resume_summary_at(const std::vector<string>& ids, const std::map<string, string>& upto_of, size_t& k, size_t& u) {
+    for (size_t i = ids.size(); i-- > 1;) {
+        auto it = upto_of.find(ids[i]);
+        if (it == upto_of.end()) continue;
+        for (size_t x = 1; x < i; x++) if (ids[x] == it->second) { k = i; u = x; return true; }
+        return false;   // the newest names no answer between the first and itself: none given (SM-I3)
+    }
+    return false;
+}
+static bool head_summary_on() {   // section 175.3: the profile gives head-serve MT_BLOCK_SUMMARY = 1 (today refused: RP_UNTRIED)
+    const J* hr = g_profile.is_obj() ? profile_role("head-serve") : nullptr;
+    const J* env = hr ? hr->get("env") : nullptr;
+    const J* v = env && env->is_obj() ? env->get("MT_BLOCK_SUMMARY") : nullptr;
+    return v && v->is_obj() && v->str("value") == "1";
+}
 // `resume`: the turns from the root to the parent, oldest first, at most 64 (the first and the last 63)
 // stopped_last (section 134, CR-I4): the last entry, the parent's own, marked `"stopped": true`; last_ok: it is there
-static J ask_resume(const std::vector<J>& recs, const string& parent, bool stopped_last = false, bool* last_ok = nullptr) {
+// sum (section 175.3): -1 the profile's head_summary_on, 0 off, 1 on (the selftest's)
+static J ask_resume(const std::vector<J>& recs, const string& parent, bool stopped_last = false, bool* last_ok = nullptr, int sum = -1) {
     std::map<string, const J*> by; std::map<string, string> text_of; string newest;
     conv_answers(recs, by, text_of, newest);
     std::vector<std::pair<string, string>> pairs;
+    std::vector<string> ids;   // section 175.3: each pair's answer
     std::vector<J> recs_of;   // section 73 (RC-E3): each pair's answer's newest rec (a replacing record's wins), or null
     std::map<string, J> rec_by;
     for (auto& r : recs) if (r.str("t") == "answer") { const J* x = r.get("rec"); string k = r.get("replaces") ? r.str("replaces") : r.str("id"); if (x && x->is_obj()) rec_by[k] = *x; else if (r.get("replaces")) rec_by.erase(k); }
@@ -337,12 +369,25 @@ static J ask_resume(const std::vector<J>& recs, const string& parent, bool stopp
         auto ti = by.find(ai->second->str("parent"));
         if (ti == by.end() || ti->second->str("t") != "turn") break;
         string user, answer = text_of[at];
-        if (ask_sent(*ti->second, user) && !answer.empty()) { pairs.push_back({user, answer}); recs_of.push_back(rec_by.count(at) ? rec_by[at] : J()); if (at == parent && last_ok) *last_ok = true; }
+        if (ask_sent(*ti->second, user) && !answer.empty()) { pairs.push_back({user, answer}); recs_of.push_back(rec_by.count(at) ? rec_by[at] : J()); ids.push_back(at); if (at == parent && last_ok) *last_ok = true; }
         at = ti->second->str("parent");
     }
-    std::reverse(pairs.begin(), pairs.end()); std::reverse(recs_of.begin(), recs_of.end());
+    std::reverse(pairs.begin(), pairs.end()); std::reverse(recs_of.begin(), recs_of.end()); std::reverse(ids.begin(), ids.end());
+    string sum_text;   // section 175.3 (P153b): the newest summary's text, its dropped entries left out
+    if (sum > 0 || (sum < 0 && head_summary_on())) {
+        std::map<string, string> upto_of, sum_of;
+        for (auto& r : recs) if (r.str("t") == "answer") {
+            const J* s = r.get("summary");
+            if (s && s->is_obj() && !s->str("text").empty() && !s->str("upto").empty()) { string k = r.get("replaces") ? r.str("replaces") : r.str("id"); upto_of[k] = s->str("upto"); sum_of[k] = s->str("text"); }
+        }
+        size_t k = 0, u = 0;
+        if (resume_summary_at(ids, upto_of, k, u)) {
+            sum_text = sum_of[ids[k]];
+            pairs.erase(pairs.begin() + 1, pairs.begin() + u + 1); recs_of.erase(recs_of.begin() + 1, recs_of.begin() + u + 1);
+        }
+    }
     if (pairs.size() > 64) { pairs.erase(pairs.begin() + 1, pairs.end() - 63); recs_of.erase(recs_of.begin() + 1, recs_of.end() - 63); }
-    bool give = head_records();
+    bool give = head_records() && sum_text.empty();   // 175.3 (3): a resume with a summary entry gives no record
     size_t from = 0, total = 0;
     if (give) {   // RC-E3, RC-I2: from the newest record that starts with a cut, to the end; none past 768 KiB (section 79, RB-I1)
         for (size_t i = 0; i < recs_of.size(); i++) {
@@ -359,8 +404,41 @@ static J ask_resume(const std::vector<J>& recs, const string& parent, bool stopp
         if (give && i >= from && recs_of[i].is_obj()) o.set("rec", recs_of[i]);   // section 73: none is no field (7z: rec is optional)
         if (stopped_last && i + 1 == pairs.size()) o.set("stopped", true);
         r.push(o);
+        if (i == 0 && !sum_text.empty()) { J s = J::obj(); s.set("summary", sum_text); r.push(s); }   // 175.3: right after the first (SM-I4)
     }
     return r;
+}
+static const char* summary_selftest_fail() {   // section 175 (P153b), pure
+    auto ev = [](const char* s) { J j; return dn::parse(s, j) ? j : J(); };
+    int j = 0, b = 0, e = 0; string tx;
+    if (!summary_event_read(ev("{\"ev\":\"summary\",\"turn\":3,\"dropped\":[1,2],\"text\":\"a \\\"b\\\"\"}"), j, b, e, tx) || j != 3 || b != 1 || e != 2 || tx != "a \"b\"") return "a good event";
+    const char* bad[] = {"{\"turn\":3,\"dropped\":[1,3],\"text\":\"a\"}", "{\"turn\":3,\"dropped\":[2,1],\"text\":\"a\"}", "{\"turn\":3,\"dropped\":[1,2],\"text\":\"\"}",
+                         "{\"turn\":0,\"dropped\":[1,2],\"text\":\"a\"}", "{\"turn\":2.5,\"dropped\":[1,1],\"text\":\"a\"}", "{\"turn\":3,\"dropped\":[1],\"text\":\"a\"}",
+                         "{\"turn\":3,\"dropped\":[0,1],\"text\":\"a\"}", "{\"turn\":3,\"dropped\":[1,2],\"text\":7}"};
+    for (auto s : bad) if (summary_event_read(ev(s), j, b, e, tx)) return "an event of another shape taken";
+    { J big = ev("{\"turn\":3,\"dropped\":[1,2]}"); big.set("text", string(8193, 'x')); if (summary_event_read(big, j, b, e, tx)) return "a text of 8,193 bytes taken"; big.set("text", string(8192, 'x')); if (!summary_event_read(big, j, b, e, tx)) return "a text of 8,192 bytes refused"; }
+    // a path of four turns: t1 a1 t2 a2 t3 a3 t4 a4
+    auto path = [](const char* upto3, const char* upto4) {
+        std::vector<J> recs; string par;
+        for (int i = 1; i <= 4; i++) {
+            J t = J::obj(); t.set("t", "turn"); t.set("id", "t" + std::to_string(i)); t.set("parent", par); t.set("text", "u" + std::to_string(i)); t.set("time", (double)(2 * i)); recs.push_back(t);
+            J a = J::obj(); a.set("t", "answer"); a.set("id", "a" + std::to_string(i)); a.set("parent", "t" + std::to_string(i)); a.set("text", "w" + std::to_string(i)); a.set("time", (double)(2 * i + 1));
+            const char* up = i == 3 ? upto3 : i == 4 ? upto4 : nullptr;
+            if (up) { J s = J::obj(); s.set("text", string("S") + std::to_string(i)); if (*up) s.set("upto", up); a.set("summary", s); }
+            recs.push_back(a); par = "a" + std::to_string(i);
+        }
+        return recs;
+    };
+    auto users = [](const J& r) { string s; for (auto& x : r.a) s += (x.get("summary") ? "[" + x.str("summary") + "]" : x.str("user")) + (x.get("rec") ? "r" : "") + " "; return s; };
+    if (users(ask_resume(path("a2", nullptr), "a4", false, nullptr, 1)) != "u1 [S3] u3 u4 ") return "the summary entry second, the dropped entries out";
+    if (users(ask_resume(path("a2", nullptr), "a4", false, nullptr, 0)) != "u1 u2 u3 u4 ") return "the switch off: the resume as before";
+    if (users(ask_resume(path("a1", nullptr), "a4", false, nullptr, 1)) != "u1 u2 u3 u4 ") return "a summary that drops nothing";
+    if (users(ask_resume(path("zz", nullptr), "a4", false, nullptr, 1)) != "u1 u2 u3 u4 ") return "an upto off the path";
+    if (users(ask_resume(path("", nullptr), "a4", false, nullptr, 1)) != "u1 u2 u3 u4 ") return "a summary without upto (SM-I3)";
+    if (users(ask_resume(path("a2", "a3"), "a4", false, nullptr, 1)) != "u1 [S4] u4 ") return "two summaries: the newer";
+    if (users(ask_resume(path("a2", nullptr), "a2", false, nullptr, 1)) != "u1 u2 ") return "a summary past the parent";
+    { J st = ask_resume(path("a2", nullptr), "a4", true, nullptr, 1); if (st.a.size() != 4 || !st.a[3].flag("stopped", false) || st.a[1].get("stopped")) return "the stopped mark on the last"; }
+    return nullptr;
 }
 
 // ---- the head's child: its values (4.2), its input's ops, its end
@@ -542,6 +620,28 @@ static void head_event(Child& c, const string& line) {
                  std::to_string((long long)cm->n) + " MB on the card, " + std::to_string((long long)rm->n) + " MB in memory" +
                  (more > 0 ? " and " + std::to_string((long long)more) + " MB more (its need " + std::to_string((long long)(rm->n + more)) + " MB)" : string()));
         children_changed();
+        return;
+    }
+    if (ev == "summary") {   // section 175.2 (P153b; chain-spec 27.11 stage 4): kept on its turn's answer, told without its text
+        static bool bad_said = false;
+        int j = 0, b = 0, last = 0; string text;
+        auto bt = h->by_turn.end();
+        if (summary_event_read(e, j, b, last, text)) bt = h->by_turn.find(j);
+        if (bt == h->by_turn.end() || !h->ans.count(bt->second) || h->ans[bt->second].closed) {
+            if (!bad_said) LOG.line("ASK", c.name + ": a summary event of another shape or turn; skipped (section 175)");
+            bad_said = true;
+            return;
+        }
+        AskAnswer& a = h->ans[bt->second];
+        J s = J::obj(); s.set("text", text);
+        bool unsure = b == 1 && last == 1 && h->resume.is_arr() && !h->resume.a.empty();   // the head's numbers clamped at 1 (SM-I3)
+        auto up = h->by_turn.find(last);
+        bool given = !unsure && up != h->by_turn.end();
+        if (given) s.set("upto", up->second);
+        a.summary = s;
+        LOG.line("ASK", c.name + ": a summary before turn " + std::to_string(j) + " of turns " + std::to_string(b) + " to " + std::to_string(last) + ", " +
+                 std::to_string((long long)text.size()) + " bytes" + (given ? "" : "; a later resume will not give it (its turns not known here)") + " (section 175)");   // counts only (SM-I2)
+        ask_emit(*h, "ask.summary", a.id, J::obj());
         return;
     }
     if (ev == "chain") {

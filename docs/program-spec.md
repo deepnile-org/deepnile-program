@@ -15699,18 +15699,19 @@ allow for. No line accuses, none uses a word of 148.1's list, and a figure stand
 ### 155.2 My computers: a computer kept out until a day
 On the named computer's row, in the place of `dv.chk`, while `out_until` is given (154.4):
 
-> The network is looking again at work this computer did, and is set to give it no work until {day}. This runs by itself.
+> The network is looking again at work this computer did, and is set to give it no work. This runs by itself.
 > You can look at this computer meanwhile: Help has a check-up. Credits has the details.
 >
-> «تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا حتى {day}. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه
+> «تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه
 > الأثناء: في المساعدة فحص للجهاز. التفاصيل في «الرصيد».»
 
 (`dv.out`.) A line as the row's other lines: no tag, no colour of alarm, no figure. What the person can do is
 said as something he may do. The fault is named nowhere: a wrong answer is most often a fault of the computer.
 
-- **Decided (decision 294, plan 12 Q33; round P153):** the line says "is set to give it no work until {day}" (Arabic
-  «ومن المقرر ألا تسند إليه عملًا حتى {day}»), the softer form, until a node enforces the rule (154.2): the screen never
-  claims what the network does not do. When a node enforces it, the stronger words "gives it no work" may come back
+- **Decided (decision 294, plan 12 Q33; rounds P153 and P153b):** the line says "is set to give it no work" (Arabic
+  «ومن المقرر ألا تسند إليه عملًا»), the softer form with NO day, until a node enforces the rule (154.2): the screen never
+  claims what the network does not do. Round P153 kept "until {day}"; decision 294's line has no day, so P153b took it
+  out (`out_until` still decides whether the line shows, 154.4; the day is said nowhere on the row). When a node enforces it, the stronger words "gives it no work" may come back
   with that node's round. (Round P148's text said "gives it no work until {day}" and named the choice.)
 - **PV-I8** `dv.out` and `dv.chk` are shown on the owner's own computers' rows alone, on the row the record
   names, and never both on one row.
@@ -16748,7 +16749,8 @@ each of these words is read and dropped: none is kept and none is shown.
 engines were not compiled in this round.*
 
 ### 174.1 Q33: the kept-out line (decision 294)
-`dv.out` says "is set to give it no work until {day}" («ومن المقرر ألا تسند إليه عملًا حتى {day}»): 155.2 as decided.
+`dv.out` says "is set to give it no work" («ومن المقرر ألا تسند إليه عملًا»), with no day since round P153b (175.1):
+155.2 as decided.
 Checked in the code, unchanged: the large figure is credits less confirming, debt and withheld (`crn_confirmed`) and is
 not lowered by what is kept for questions (150.2); a day's total under a thousandth of a credit makes no row (`crn_rows`'
 flush keeps a day only at one thousandth or more, 150.1).
@@ -16839,7 +16841,8 @@ words); the engine asks it once a file and only when nothing else is left. 60 s 
    name must leave the list first. **Made before the node's round 986 reached the spec:** that round added
    `--no-suspend-notice` (ABSENT) to sections 6 and 10 after this header was made, so `make_refuse.py --check` now
    says the header differs (31 untried names). The header in the tree is the one engine 0.1.109 was built with (30);
-   the next program round makes it again, and its selftest's size check (`nu != 30`) changes with it.
+   the next program round makes it again, and its selftest's size check (`nu != 30`) changes with it. **Done in round
+   P153b (175.4):** the header made again from the spec as round 992R left it; the selftest checks the new sizes.
 
 ### 174.7 Tests (written, not run but the selftest's)
 The selftest's lines 174.4, 174.5 and 174.6 (pure). Owed, to be written with the trials: `test_models.py` MD52 (the
@@ -16849,3 +16852,72 @@ asked three times), MD53 (`bad: the look is not on (--dir-look)`: asked once ove
 four-word line); `test_credits.py` CRD54 (`kinds_local` from the stand-in's three answers; `not on`: asked once in a
 node's run; null with work not on); `test_profile.py` PF-new (a profile with `--dir-look`, one with `MT_BLOCK_RESUME`,
 one with a `base_env` pass of `LLAMA_MT_DUMP`: each refused, no child); the suite runs `make_refuse.py --check`.
+
+## 175. Round P153b: the kept-out line without its day, the head's summary, the refuse list made again (plan 12; decision 294; chain-spec 27.11 stage 4; engine 0.1.110; written 10 Dec 2026 before the code)
+
+*Built, the Windows engine compiled, the engine's selftest alone ran. Every trial is owed to the end. The Linux and Mac
+engines were not compiled in this round.*
+
+### 175.1 Q33: the kept-out line with no day (decision 294)
+`dv.out` (155.2) in both languages: "The network is looking again at work this computer did, and is set to give it no
+work. This runs by itself. You can look at this computer meanwhile: Help has a check-up. Credits has the details." /
+«تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا. يجري هذا تلقائيًا. ...». Nothing else changes:
+the line still shows while `out_until` is given and in the future (154.4), in dv.chk's place (PV-I8); the frame still
+passes `day` (an unused value is no fault of the words' reader). When a node enforces the rule, the node's round may
+bring back a stronger line and its day.
+
+### 175.2 The head's `summary` event (chain-spec 27.11 stage 4; mt-block v2.249 and v2.250 behind MT_BLOCK_SUMMARY)
+1. **Form.** `{"ev":"summary","turn":j,"dropped":[b,e],"text":"..."}`, sent by head-serve before turn j's first
+   `words` when it replaced the turns b to e (its own numbers, as `end`'s; b at least 1) by a summary. Taken when: j, b
+   and e are whole numbers of 1 to 10^9, b <= e < j, the text a string of 1 to 8,192 bytes, and j is a turn this head
+   was given whose answer is still open. Anything else: `a summary event of another shape or turn; skipped (section
+   175)`, said once a run; nothing kept.
+2. **Kept.** On turn j's answer: `summary` = `{"text": the text, "upto": the answer of turn e}`, written into that
+   answer's record when it ends (`{"t":"answer",...,"summary":{...}}`: the conversation's sealed history, H-I1). `upto`
+   is left out when e is not a turn this head was given, or when b = e = 1 and the head was opened with a resume: the
+   head clamps its numbers at 1, so then e cannot tell a resumed turn from its own first (SM-I3). The log says the
+   turn and the bytes, never a word (AS-I3).
+3. **Told.** `ask.summary {"conv","answer"}` to the client that sent and every watcher (9.3); the text is not in the
+   event (the frame reads it from the record if it ever shows it). The talk page shows one note line under the answer,
+   as `ask.note`'s: `tk.sum` "The conversation was shortened: the oldest messages were replaced by a summary, and the
+   first one kept." / «اختُصرت المحادثة: حلّ ملخص محل أقدم الرسائل، وبقيت الأولى.» The summary's own text is shown
+   nowhere: a place for it is a new one (the owner's word, with LN-M4's reading).
+
+### 175.3 The resume's `summary` entry
+1. **When.** Only when the profile gives head-serve `MT_BLOCK_SUMMARY` = `1` (`head_summary_on`): a head without it
+   refuses the entry (`bad_field resume`) and the turn would fail. Today no profile can give it: the name is in the
+   refuse list (174.6, RP_UNTRIED) until its trial; so today no resume changes (SM-I1).
+2. **What.** Of the path's answers (the resume's turns, root to parent, oldest first), the newest whose record carries
+   a summary with `upto`; `upto` must be an answer of the path after the first and before it, else no summary is given
+   (the newest only: an older one is not looked for). The resume is then: the first entry, `{"summary": its text}`,
+   and the entries after `upto` (the dropped ones, the second entry to `upto`, left out: what the head kept, chain-spec
+   27.11's K); then 64 at most as before (the first and the last 63), the summary entry right after the first. A
+   summary that would drop nothing (`upto` the first entry's answer) gives none.
+3. **Records.** A resume with a summary entry gives no `rec` (the text resume, as past 768 KiB: section 79): a record's
+   steps were made over sessions that held the summary turn, which the head makes again from the entry. Named.
+4. **Failure cases.** A record's summary of another form (no text, `upto` not a string): read as none. The head
+   refuses the open anyway (its rules for the entry, chain-spec 27.11 (a)): the turn fails `open` as any refused open
+   (9.3); the next turn tries again with the same resume (named: a profile that gives the switch to a head that does
+   not take it is the profile's fault, refused by RP-I5's version check first).
+
+### 175.4 The refuse list made again (174.6)
+`rp_refuse.h` made by `make_refuse.py` from release-profile-spec as round 992R leaves it (section 6's T, I and X rows;
+section 10's ABSENT rows with `--no-suspend-notice`, round 986b's seven and round 992R's four: `--dir-two-halves`,
+MT_BLOCK_REACH_NETWORK, MT_BLOCK_EXAM_VECTORS, MT_BLOCK_SUMMARY); `make_refuse.py --check` passes; the selftest's size
+check names the new sizes. No new placeholder: none of plan 12's new names is one (4.2's closed list unchanged).
+
+### 175.5 Invariants
+- **SM-I1** With no profile giving MT_BLOCK_SUMMARY = 1, every open's resume is P153's, byte for byte.
+- **SM-I2** No word of a summary in a log line, a report, `state.get` or an event: only in the sealed history.
+- **SM-I3** A resume never leaves out a turn the head did not drop: a summary without `upto` is never given.
+- **SM-I4** The summary entry, when given, is the second entry and the only one of its kind.
+
+### 175.6 Tests (written, not run but the selftest's)
+The selftest's line 175 (pure): the event's reader (a good one; e not below j; an empty text and one of 8,193 bytes;
+a turn of 0, a fraction, a `dropped` of one number: refused) and the resume with a summary over four turns (`upto` the
+second answer: the first, the summary, the third and the fourth; `upto` the first answer or an answer off the path:
+none; two summaries: the newer; the switch off: P153's resume). Owed: `test_ask.py` AS-new (a stand-in head sends
+`summary` before turn 3's words: the answer's record has it, `ask.summary` reaches a watcher, no word in the log; a
+second open's resume with a profile that gives the switch: the entry second, the dropped turns gone, no `rec`; without:
+P153's resume); MW-new, the note line's screenshot in both languages; the real head's LN14d against the engine once the
+name leaves the untried list.

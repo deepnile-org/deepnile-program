@@ -355,6 +355,8 @@ window.DN_WORDS = {
   "tk.em1": ["This computer can answer by itself.", "يستطيع هذا الجهاز أن يجيب وحده."],   /* new */
   "tk.replaced": ["A computer went away. The answer carried on with another.", "غادر أحد الأجهزة، واستمرت الإجابة على جهاز آخر."],
   "tk.cut": ["The conversation was shortened: the oldest messages were dropped and the first one kept.", "اختُصرت المحادثة: حُذفت أقدم الرسائل وبقيت الأولى."],   /* new */
+  /* section 175.2 (P153b): the head replaced the oldest messages by a summary (chain-spec 27.11 stage 4; only a head given MT_BLOCK_SUMMARY) */
+  "tk.sum": ["The conversation was shortened: the oldest messages were replaced by a summary, and the first one kept.", "اختُصرت المحادثة: حلّ ملخص محل أقدم الرسائل، وبقيت الأولى."],
   "tk.relay": ["One computer in the chain is reached through another computer.", "يُوصَل إلى أحد أجهزة السلسلة عبر جهاز آخر."],   /* new */
   "tk.send": ["Send", "أرسل"], "tk.stop": ["Stop", "أوقف"],
   "kit.rec": ["Recommended", "موصى به"],   /* a menu's recommended row (section 57) */
@@ -626,9 +628,9 @@ window.DN_WORDS = {
   "dv.w.old": ["Has not taken your newest recovery words yet. It will when it is next on.", "لم يأخذ أحدث كلمات الاسترجاع بعد. سيأخذها عند تشغيله المرة القادمة."],
   /* section 152 (P147): the same fact when it is not that computer's own word of this run: said with its time, never as "now" */
   "dv.w.oldk": ["As of {d}, it had not taken your newest recovery words. It will when it is next on.", "حتى {d} لم يكن قد أخذ أحدث كلمات الاسترجاع. سيأخذها عند تشغيله المرة القادمة."],
-  /* section 155.2 (P148): a computer kept out until a day: in dv.chk's place, never beside it; "is set to give it no work" since P153 (decision 294): no node enforces the rule yet */
-  "dv.out": ["The network is looking again at work this computer did, and is set to give it no work until {day}. This runs by itself. You can look at this computer meanwhile: Help has a check-up. Credits has the details.",
-             "تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا حتى {day}. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه الأثناء: في المساعدة فحص للجهاز. التفاصيل في «الرصيد»."],
+  /* section 155.2 (P148): a computer kept out until a day: in dv.chk's place, never beside it; "is set to give it no work", with no day since P153b (decision 294; section 175.1): no node enforces the rule yet */
+  "dv.out": ["The network is looking again at work this computer did, and is set to give it no work. This runs by itself. You can look at this computer meanwhile: Help has a check-up. Credits has the details.",
+             "تراجع الشبكة عملًا قام به هذا الجهاز، ومن المقرر ألا تسند إليه عملًا. يجري هذا تلقائيًا. يمكنك فحص الجهاز في هذه الأثناء: في المساعدة فحص للجهاز. التفاصيل في «الرصيد»."],
   "dv.chk": ["The network is looking again at work this computer did. Credits has the details.", "تراجع الشبكة عملًا قام به هذا الجهاز. التفاصيل في «الرصيد»."],
   "dv.w.here": ["Another of your computers has newer recovery words than this one. This one takes them when the two are on together.", "عند جهاز آخر من أجهزتك كلمات استرجاع أحدث مما عند هذا الجهاز. يأخذها هذا الجهاز عندما يعمل الاثنان معًا."],
   "dv.fail": ["That didn't work. Try again.", "لم ينجح ذلك. حاول مرة أخرى."],

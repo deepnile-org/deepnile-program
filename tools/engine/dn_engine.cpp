@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.109";
-static const char* ROUND = "P153";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
+static const char* VERSION = "0.1.110";
+static const char* ROUND = "P153b";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
@@ -3463,6 +3463,8 @@ static int selftest() {
             check(!a5, a5 ? (string("174.5: the other kinds' sums: ") + a5).c_str() : "174.5: the KINDS line, the KRELAY rows summed by side and the KDIRSUM line read by their names; a later word or side passed over; short, cut or of another form not known; a node without the form told; no key or id past the reader");
             const char* a6 = rp_refused_selftest_fail();
             check(!a6, a6 ? (string("174.6: the profile's refuse list: ") + a6).c_str() : "174.6: a name with _TEST, section 6's T, I and X rows and section 10's untried names refused by the profile's check; the profile's own names, a name a letter longer and none are not");
+            const char* a7 = summary_selftest_fail();   // section 175 (P153b)
+            check(!a7, a7 ? (string("175: the head's summary: ") + a7).c_str() : "175: the summary event read (its turn, the dropped turns before it, a text of 1 to 8,192 bytes; every other shape refused); the resume with the newest summary second and its dropped turns out, no record; none with the switch off, without upto, off the path or dropping nothing");
         }
         {   // sections 163 to 165 (P150): the invite made for one owner key, the node's count of work, the ledger's newer answers
             const char* b0 = frs_bound_selftest_fail();

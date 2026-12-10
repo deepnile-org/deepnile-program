@@ -424,7 +424,7 @@
     return s;
   }
   function noteLines(col, L) {
-    (L.notes || []).forEach(function (k) { col.appendChild(el("div", "dn-line", t(k === "replaced" ? "tk.replaced" : k === "cut" ? "tk.cut" : "tk.relay"))); });
+    (L.notes || []).forEach(function (k) { col.appendChild(el("div", "dn-line", t(k === "replaced" ? "tk.replaced" : k === "cut" ? "tk.cut" : k === "summary" ? "tk.sum" : "tk.relay"))); });
   }
 
   /* ---- what shows */
@@ -686,6 +686,7 @@
       return;
     }
     if (ev === "ask.note") { L.notes.push(d.kind); renderLive(); return; }
+    if (ev === "ask.summary") { L.notes.push("summary"); renderLive(); return; }   /* section 175.2: one line; the summary's text shown nowhere */
     if (ev === "ask.end") {
       L.reason = d.reason; L.code = d.code || ""; L.why = d.why || "";
       if (d.positions) { S.used = d.positions.used || 0; if (d.positions.limit) S.limit = d.positions.limit; }

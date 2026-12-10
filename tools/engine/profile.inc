@@ -39,7 +39,8 @@ static const char* rp_refused_selftest_fail() {
     size_t nl = 0, nu = 0;
     for (auto x : RP_LAB) if (x && *x) nl++;
     for (auto x : RP_UNTRIED) if (x && *x) nu++;
-    if (nl < 180 || nu != 30) return "the compiled lists' sizes (187 and 30 when made)";
+    if (!is("MT_BLOCK_SUMMARY", "a name never tried") || !is("--dir-two-halves", "a name never tried") || !is("--no-suspend-notice", "a name never tried")) return "section 10's names of plan 12 (P153b)";
+    if (nl < 180 || nu != 42) return "the compiled lists' sizes (187 and 42 when made again in P153b)";
     return nullptr;
 }
 static const char* rp_system() { return dnos::system_id(); }   // os.h: "windows", "linux", "macos"
