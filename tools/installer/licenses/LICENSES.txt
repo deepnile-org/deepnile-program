@@ -9,12 +9,11 @@
 #   SYSTEMS  all, or some of windows, linux, macos with commas: the systems whose package carries the component
 #   WHEN     always: in every package;  set: only in a package that carries the network's programs (mt-node, mt-block
 #            and its libraries), which a lab build made without them does not
-#   FROM     where the text was copied from, byte for byte. Nothing was downloaded for this folder.
+#   FROM     where the text was copied from, byte for byte. Downloaded for this folder: bip39.txt's two parts alone
+#            (10 Dec 2026, plan 12, decision 301; kept in downloads\plan12\bip39).
 # A new component is added here in the same change that brings its code in; a text is never typed by hand.
 #
 # Named, with no file here:
-#   - BIP 39's English word list (the recovery words; MIT by BIP 39's own header): its notice is in no tree we hold.
-#     Owed: the text from the bitcoin/bips repository.
 #   - Microsoft's Visual C++ runtime (the four DLLs a Windows set imports) is given out under Visual Studio's own terms
 #     for its redistributable files, which ask for no text in the package.
 #   - LLVM's OpenMP runtime (libomp.dll, only in a Windows set whose ggml libraries are clang's) travels with its own
@@ -27,6 +26,7 @@
 #   - KaTeX's fonts come inside KaTeX's package under KaTeX's licence file; no separate text for them is in that package.
 #
 DeepNile.txt | 11358 | sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 | all | always | DeepNile (Copyright MT THEMES LTD) | Apache License 2.0 | tools/publish/common/LICENSE
+bip39.txt | 1475 | sha256:f4cb6400816e34c39a9e2ff3f30b2e1bc4c7da8ba1da5e56cb9623d7a6cdcfb3 | all | always | BIP 39's English word list (the recovery words) | MIT | bitcoin/bips bip-0039.mediawiki (master, 10 Dec 2026): its header (the authors' e-mail addresses left out) and its Copyright section; then spdx/license-list-data text/MIT.txt
 monocypher.md | 9085 | sha256:5f8360e4c06ddcc584bdb4b210c6af824c4bb301e6a9a521869b6d90795ca4b3 | all | always | Monocypher 4.0.3 | BSD 2-Clause, or CC0 1.0 | tools/crypto/monocypher/LICENCE.md
 katex.txt | 1107 | sha256:766ccc1f306c885aa45542a9846bbd0a505b27a0374f146778171c2254ce18e3 | all | always | KaTeX 0.19.1 | MIT | tools/app/ui/vendor/katex/LICENSE
 OFL-OpenSans.txt | 4389 | sha256:fbbbcfef55318de350562559b671360de6d597112ecc5c73881b05092db89602 | all | always | Open Sans (font) | SIL Open Font License 1.1 | tools/app/ui/kit/fonts/OFL-OpenSans.txt
