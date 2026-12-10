@@ -16922,3 +16922,27 @@ none; two summaries: the newer; the switch off: P153's resume). Owed: `test_ask.
 second open's resume with a profile that gives the switch: the entry second, the dropped turns gone, no `rec`; without:
 P153's resume); MW-new, the note line's screenshot in both languages; the real head's LN14d against the engine once the
 name leaves the untried list.
+
+## 176. Round P155: the refuse list at plan 12's final binaries (engine 0.1.111; written 10 Dec 2026 before the code)
+Release-profile-spec round 995R brings the profile to mt-node v9.8zj and mt-block v2.254 (the final binaries of plan 12)
+and gives section 6 ten rows: `--sealed-only` (W; link-security-spec 9g), MTL_TEST_SO_SEND_CARDS (T, a test switch with
+MTL_TEST), and mt-block's MT_BLOCK_EXAM_RESUME, MT_BLOCK_EXAM_ROWS (round 992), MT_BLOCK_FOLLOW_RANK,
+MT_BLOCK_FOLLOW_KEEP_MS, MT_BLOCK_RESERVE, MT_BLOCK_TAKEOVER_LOG, MT_BLOCK_TIER_P90 and MT_BLOCK_RELOAD_FAULTS (round 994),
+each W; section 10 gives the nine W names ABSENT (never tried).
+
+### 176.1 The refuse list made again (174.6, 175.4)
+`rp_refuse.h` made by `make_refuse.py` from release-profile-spec as round 995R leaves it; `make_refuse.py --check`
+passes. The T switch is refused twice over (its name holds `_TEST`, and it is a T row); the nine W names are refused as
+never tried. The selftest's size check names the new sizes, and three of the new names are checked (`--sealed-only`,
+MT_BLOCK_EXAM_RESUME, MT_BLOCK_RELOAD_FAULTS: "a name never tried").
+
+### 176.2 The closed lists: nothing new
+None of the ten names is a placeholder (4.2's closed list unchanged), an event, a resume entry or a state the program
+must read: round 992 sends no new event or entry; round 994's RELOAD shares LOW's state 2 (14b), which the program reads
+already; `--sealed-only` is an option the profile does not give until SO1-SO6 pass (its own round, which then adds the
+option to the profile and takes it out of the untried list). The engine's behaviour with any profile it accepts is
+0.1.110's (PR-I1: only the refuse list and the version change).
+
+### 176.3 Tests (written, not run but the selftest's)
+The selftest's line 174.6 at the new sizes. Owed: `make_refuse.py --check` in the suite (as 175.6); `test_profile.py`: a
+profile naming `--sealed-only` or MT_BLOCK_FOLLOW_RANK refused; the Linux and Mac engines' compile.

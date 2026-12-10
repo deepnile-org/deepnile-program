@@ -43,8 +43,8 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.110";
-static const char* ROUND = "P153b";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
+static const char* VERSION = "0.1.111";
+static const char* ROUND = "P155";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2

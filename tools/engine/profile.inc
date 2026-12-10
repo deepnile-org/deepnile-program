@@ -40,7 +40,8 @@ static const char* rp_refused_selftest_fail() {
     for (auto x : RP_LAB) if (x && *x) nl++;
     for (auto x : RP_UNTRIED) if (x && *x) nu++;
     if (!is("MT_BLOCK_SUMMARY", "a name never tried") || !is("--dir-two-halves", "a name never tried") || !is("--no-suspend-notice", "a name never tried")) return "section 10's names of plan 12 (P153b)";
-    if (nl < 180 || nu != 42) return "the compiled lists' sizes (187 and 42 when made again in P153b)";
+    if (!is("--sealed-only", "a name never tried") || !is("MT_BLOCK_EXAM_RESUME", "a name never tried") || !is("MT_BLOCK_RELOAD_FAULTS", "a name never tried")) return "section 10's names of plan 12's final binaries (P155)";
+    if (nl < 180 || nu != 51) return "the compiled lists' sizes (187 and 51 when made again in P155)";
     return nullptr;
 }
 static const char* rp_system() { return dnos::system_id(); }   // os.h: "windows", "linux", "macos"
