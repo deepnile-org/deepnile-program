@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import socket
@@ -821,13 +822,41 @@ def ls_paths_here(ident="org.deepnile.app"):
     return out
 
 
+def ls_record(path):
+    """LaunchServices' record of one bundle path (119.5): its version and the POSIX second of its registration, read from
+    lsregister -dump (the blocks whose path: line is the real path; of two, the newest registration: a bundle swapped
+    out may leave its old record a while); (None, None) when no record names it"""
+    real = os.path.realpath(path)
+    r = subprocess.run([LSREG, "-dump"], capture_output=True, timeout=120)
+    found = []
+    for blk in re.split(r"\n-{20,}\n", r.stdout.decode("utf-8", "replace")):
+        lines = blk.splitlines()
+        if any(ln.startswith("path:") and (real + " (") in ln for ln in lines):
+            v = [ln.split()[1] for ln in lines if ln.startswith("version:")]
+            g = [re.search(r"POSIX (\d+)", ln) for ln in lines if ln.startswith("reg date:")]
+            found.append(((int(g[0].group(1)) if g and g[0] else 0), (v[0] if v else None)))
+    if not found:
+        return None, None
+    t, v = max(found)
+    return v, (t or None)
+
+
+def vnorm(v):
+    """a version with its trailing ".0" parts left out (LaunchServices writes 0.1.0 as 0.1)"""
+    parts = (v or "").split(".")
+    while len(parts) > 1 and parts[-1] == "0":
+        parts.pop()
+    return ".".join(parts)
+
+
 def im13():
-    """119.4 (LS-I1): 93.5's step 6 in a test: the case's bundle not in LaunchServices after its drag nor after a frame
-    ran from it; a runner with 0.1.1's image and --test-ls: code 0, 0.1.1 in place, the line with status 0, and the
-    case's path then among LaunchServices' answers for org.deepnile.app; taken out at the end (lsregister -u), gone"""
-    # P157m: under the home, not /tmp: LaunchServices registers a bundle under /tmp (lsregister's dump names it) but never
-    # lists it for its identifier (mac-prog.sh's lsprobe, 11 Dec), and no real install lives there; a short parent keeps
-    # the case's socket paths under macOS's 104 bytes
+    """119.5 (LS-I1; P157m): 93.5's step 6 in a test, as far as a test can show it while step 8 starts the program again:
+    the case under the home; 0.1.0 not listed after its drag; a frame's own start registers it (the system's check-in,
+    said, not counted for step 6); a runner with 0.1.1's image and --test-ls: code 0, 0.1.1 in place, step 6's line with
+    status 0, step 8's line, and within 10 s the record 0.1.1 registered not before the runner's start; taken out at the
+    end (lsregister -u), no longer listed"""
+    # under the home, not /tmp: LaunchServices registers a bundle under /tmp but never lists it for its identifier
+    # (mac-prog.sh's lsprobe, 11 Dec); a short parent keeps the case's socket paths under macOS's 104 bytes
     c = Case("IM13", parent=os.path.expanduser("~/lab/dnim"))
     real = os.path.realpath(c.app)
     try:
@@ -836,19 +865,29 @@ def im13():
         c.frame(None, "--engine-args", "--test")
         up = bool(wait_for(lambda: " ENGINE up" in c.flog(), 60, 0.2))
         c.stop_all()
-        after_frame = real in ls_paths()
+        after_frame = bool(wait_for(lambda: real in ls_paths(), 10, 0.5))
+        v_frame, _ = ls_record(c.app)
+        t0 = int(time.time())
         code, j, cp = c.runner(c.store_image("0.1.1"), "0.1.1", "--test-ls")
         log = c.flog()
-        line = "LaunchServices told the bundle changed (status 0)" in log
-        after = bool(wait_for(lambda: real in ls_paths(), 10, 0.25))
+        told = "LaunchServices told the bundle changed (status 0)" in log
+        again = "the installed program started again" in log
+        rec = [(None, None)]
+
+        def renewed():
+            rec[0] = ls_record(c.app)
+            return vnorm(rec[0][0]) == "0.1.1" and (rec[0][1] or 0) >= t0 - 1
+        after = bool(wait_for(renewed, 10, 1.0))
         c.stop_all()
         subprocess.run([LSREG, "-u", c.app], capture_output=True)
         gone = bool(wait_for(lambda: real not in ls_paths(), 10, 0.25))
-        ok = (not before and up and not after_frame and code == 0 and j.get("code") == 0 and version_of(c.app) == "0.1.1" and line and after
-              and gone and not os.path.isdir(cp))
-        report("IM13", ok, f"in LaunchServices: after the drag {before}, after a frame ran from it {after_frame} (its engine up {up}); the runner: exit {code}, "
-               f"runner.json code {j.get('code')}, the bundle {version_of(c.app)}, the line {line}; in LaunchServices after it {after}; "
-               f"taken out, gone {gone}; the copy's folder left {os.path.isdir(cp)}")
+        ok = (not before and up and code == 0 and j.get("code") == 0 and version_of(c.app) == "0.1.1" and told and again
+              and after and gone and not os.path.isdir(cp))
+        report("IM13", ok, f"the drag listed {before}; a frame's own start (its engine up {up}): listed {after_frame}, the record "
+               f"{v_frame} (the system's check-in, not step 6's); the runner: exit {code}, runner.json code {j.get('code')}, the "
+               f"bundle {version_of(c.app)}, step 6's line (status 0) {told}, step 8's line {again}; the record then "
+               f"{rec[0][0]}, registered {'not before' if (rec[0][1] or 0) >= t0 - 1 else 'before'} the runner's start: "
+               f"{after}; taken out, gone {gone}; the copy's folder left {os.path.isdir(cp)}")
     finally:
         c.stop_all()
         subprocess.run([LSREG, "-u", c.app], capture_output=True)   # LS-I1, whatever happened above

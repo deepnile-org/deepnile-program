@@ -11096,6 +11096,24 @@ version. With `--test` it is left out, since a suite's bundles are not the owner
   LaunchServices' answers. At the end `lsregister -u` on that path, and the path no longer among them.
 - IM2 and IM7 again (the runner's update and a refusal, no `--test-ls`): step 6 stays out of a test, so no line.
 
+### 119.5 IM13 as the Mac showed it (round P157m, 11 Dec 23:28 by the PC's clock, before its code)
+What the Mac showed (mac-prog.sh's lsprobe, lsdump and lsver): LaunchServices registers a bundle under `/tmp` but never
+lists it for its identifier; a frame's own start registers the bundle it runs from (AppKit's check-in), with its
+version; a bundle swapped in its place with nothing told keeps the old version's record (10 s); `LSRegisterURL` renews
+the record (its registration date moves). The runner's step 8 starts the installed program again on every path, so
+after a runner the record holds 0.1.1 whether step 6 told LaunchServices or not: no record can tell step 6's effect
+apart from step 8's. What a test can show of step 6 itself is the call on the case's path and its status 0.
+- **IM13, as it runs now:** the case under the home (`~/lab/dnim`, short for the sockets), never `/tmp`. 0.1.0 dragged:
+  the path not listed. A frame run from it (hidden, `--test`) and stopped: listed, the record 0.1.0 (the system's
+  check-in, said in the line and not counted for step 6). A runner with 0.1.1's image and `--test-ls`: code 0, the
+  bundle 0.1.1, the line "LaunchServices told the bundle changed (status 0)", the line "the installed program started
+  again", and within 10 s the record 0.1.1 with a registration time not before the runner's start. At the end
+  `lsregister -u` on the path, and the path no longer listed. LaunchServices writes "0.1.0" as "0.1": a version is
+  compared with its trailing ".0" parts left out. The record is read from `lsregister -dump` (the block whose `path:`
+  is the case's real path; its `version:` and the POSIX second of its `reg date:`), the system's own tool.
+- **The limit, named:** step 6's own effect on the Finder and the Dock is not shown by a test while step 8 runs on
+  every path; the status 0 on the case's path is the evidence.
+
 ## 120. A dead install of one user removed from the system's program (round P117; 105.9's second item, 105.6's case of both installs; open item E.18 (f); written 6 Dec 07:58 by the PC's clock, before its code)
 
 On Ubuntu with its restriction, an install of one user made while the restriction was off can no longer open (105.2,
