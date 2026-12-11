@@ -359,8 +359,12 @@ def mw55():
         gone = not p.evaluate("!!document.querySelector('#cr-hist [data-c=more]')")
         text = p.evaluate("document.getElementById('cr-hist').textContent + [...document.querySelectorAll('#cr-hist .cr-item')].map(x => x.getAttribute('aria-label')).join(' ')")
         said = [x for x in ("37", "14:05", "m-1", "c-9") if x in text.replace(pday(w, D0, utc=True), "")]
-        ok = w.node_ok and got and seven == want and day_ok and n1 == 20 and btn and bool(grown) and gone and not said and all(x["label"] for x in r)
-        report("MW55", ok, f"the first seven rows, each kind's words and sign {seven == want} ({seven}); the earned day: its day, \"{ing}\" and the busy hours' tag {day_ok}; 20 rows then Show more {n1, btn}; "
+        # P157a: the first page is 17 rows, not 20: `limit` (20, the page's first ask) counts the stand-in source's rows
+        # (credits.inc, CrFile::history), and HISTORY's ten give seven (one day's two earned rows are one total, an
+        # `exam` row and half a thousandth are skipped: 138.4, CRD5's "seven rows of ten"); 7 + 10 of `more` = 17. The
+        # whole is still 37 after Show more
+        ok = w.node_ok and got and seven == want and day_ok and n1 == 17 and btn and bool(grown) and gone and not said and all(x["label"] for x in r)
+        report("MW55", ok, f"the first seven rows, each kind's words and sign {seven == want} ({seven}); the earned day: its day, \"{ing}\" and the busy hours' tag {day_ok}; 17 rows (the source's 20) then Show more {n1, btn}; "
                f"after it 37 and no button {bool(grown), gone}; nothing of the source's extra fields on the page {said or 'nothing'}; each row one sentence for a screen reader (CRD-I3)")
     finally:
         w.close()
@@ -396,9 +400,11 @@ def mw57():
         waitj(p, "document.documentElement.dir === 'rtl' && document.querySelectorAll('#cr-hist .cr-item').length >= 7", 8000)
         b = p.evaluate(BAL)
         ing = w.w("cr.b.ings", True).replace("{n}", "19").replace("{m}", "12").replace("{day}", pday(w, D0 + 6 * DAY, ar=True))
+        # P157a: a row's day is its FIRST small; since P147 (150.1) an earned or spent day has a second one, what it
+        # was for (.cr-for), words with no day or figure in them, which the old selector took as a day not isolated
         iso = p.evaluate("""() => { const q = s => [...document.querySelectorAll(s)]; return {
           figs: q('#cr-bal b').every(x => x.querySelector('bdi') || x.closest('bdi')), amts: q('#cr-hist .cr-amt bdi').every(x => x.dir === 'ltr'),
-          days: q('#cr-hist .cr-what small').every(x => x.querySelector('bdi')), peers: q('#cr-hist .cr-peer').every(x => x.tagName === 'BDI' && x.dir === 'ltr'),
+          days: q('#cr-hist .cr-what small:not(.cr-for)').every(x => x.querySelector('bdi')), peers: q('#cr-hist .cr-peer').every(x => x.tagName === 'BDI' && x.dir === 'ltr'),
           myid: document.getElementById('cr-myid').tagName === 'BDI' && document.getElementById('cr-myid').dir === 'ltr', field: document.getElementById('cr-to').dir === 'ltr' }; }""")
         drafted = review(w, PEER, "12.5")
         d = p.evaluate(SEND)
@@ -476,8 +482,11 @@ def mw68():
         p.evaluate("document.getElementById('menu-btn').click()")
         got = place(w)
         fig = p.evaluate(NODEBAL)["fig"]
-        ok = w.node_ok and came and "credits" in rows and got and fig == "47,321"
-        report("MW68", ok, f"credits turned true after the node was up {came}; the menu's rows {rows}; the place opens {got}; the figure {fig!r} (54,321.999 less 7,000 being confirmed, rounded down) (138.11)")
+        # P157a: the figure is 47 credits, not "47,321": the PAY line's 54321999 millionths less 7000000 is 47321
+        # THOUSANDTHS (138.11), 47.321 credits, and the card shows whole credits from 10 up, rounded down (138.2; the
+        # page's shown(), as MW47's "54" for 54.321)
+        ok = w.node_ok and came and "credits" in rows and got and fig == "47"
+        report("MW68", ok, f"credits turned true after the node was up {came}; the menu's rows {rows}; the place opens {got}; the figure {fig!r} (54.321999 less 7.0 being confirmed: 47.321, whole credits shown, rounded down) (138.11, 138.2)")
     finally:
         w.close()
 
@@ -490,8 +499,10 @@ def mw69():
         got = place(w)
         b = p.evaluate(NODEBAL)
         s = p.evaluate(SEND)
+        # P157a: 7000 and 47321 are thousandths (138.11): the card says 7.0 (138.2, under 10 credits one decimal) and the
+        # hint every thousandth, 47.321 (the page's exact()); the case had read them as whole credits
         ok1 = (got and b["tolabel"] == w.w("cr.s.to") and "address" in (b["tolabel"] or "").lower() and b["mine"] == w.w("cr.id.t") and s["myid"] == A_ME
-               and b["ing"] == w.w("cr.b.ing0").replace("{n}", "7,000") and "{" not in (b["ing"] or "{") and s["hint"] == w.w("cr.s.amth").replace("{n}", "47,321"))
+               and b["ing"] == w.w("cr.b.ing0").replace("{n}", "7.0") and "{" not in (b["ing"] or "{") and s["hint"] == w.w("cr.s.amth").replace("{n}", "47.321"))
         pay_script(w.e, registered=0, credits=0, confirming=0, held=0, sendable=0, address="-")
         reg = waitj(p, "!!document.getElementById('cr-reg')", 15000)
         b2 = p.evaluate(NODEBAL)
@@ -534,12 +545,15 @@ def mw71():
         rows = p.evaluate(FATES)
         way = waitj(p, "!!document.getElementById('cr-sending')", 15000)
         b2 = p.evaluate(NODEBAL)
-        lines = pay_lines(w.e, "send")
+        # P157a: since P145 (143.1) the node checks an address by its own line `dir pay check ADDRESS`; the send line
+        # with an amount of 0 is the way of a node before v9.8u alone (CRD19's two nodes). This node knows the line, so
+        # the two checks are check lines and the one send line is the press (the case was written in P144, before 143.1)
+        lines, checks = pay_lines(w.e, "send"), pay_lines(w.e, "check")
         ok = (w.node_ok and got and bad and s0["tof"] == w.w("cr.f.id") and not s0["draft"] and drafted and bool(said) and b["sent"] == w.w("cr.s.going") and bool(row)
               and rows[0]["state"] == "waiting" and rows[0]["fate"] == w.w("cr.h.way") and bool(way) and b2["sending"] == w.w("cr.b.sending").replace("{n}", "12.345")
-              and lines == [f"dir pay send {A_BAD} 0", f"dir pay send {A_PEER} 0", f"dir pay send {A_PEER} 12345000"])
+              and checks == [f"dir pay check {A_BAD}", f"dir pay check {A_PEER}"] and lines == [f"dir pay send {A_PEER} 12345000"])
         report("MW71", ok, f"one character wrong: \"{s0['tof']}\" under the address, no draft {not s0['draft']}; then the draft {drafted}; after Send \"{b['sent']}\"; the top row {rows[:1]}; \"{b2['sending']}\"; "
-               f"the node's lines {lines} (CRD-I14, CRD-I17)")
+               f"the node's check lines {checks}, its send lines {lines} (CRD-I14, CRD-I17, 143.1)")
     finally:
         w.close()
 
@@ -565,7 +579,10 @@ def mw72():
 
 def mw73():
     """the history is read from the network: "Reading the history…", then the rows"""
-    w = node_win(page_delay=3.0)
+    # P157a: the node's page_delay is real seconds (fake_node.py) and the engine waits 30 s of the test's clock for a
+    # page (1.5 s at the frame's scale 0.05; credits.inc: "a page of the history did not come in time"), so a 3.0 s
+    # page was given up and never shown. 0.8 s: "Reading the history…" shows, and the page comes in time
+    w = node_win(page_delay=0.8)
     try:
         p = w.p
         got = place(w)
@@ -584,12 +601,16 @@ def mw74():
     w = node_win(hold="held", withheld=1000000)
     try:
         p = w.p
-        p.evaluate("DNE.call('prefs.set', { language: 'ar' })")
+        # P157a: the page takes its language from DNMain.look (or the Settings control); a prefs.set sent past it
+        # changes the engine's file and not the page (main.js reads prefs.get once, at load), so the case stayed in
+        # English. As every other case here: DNMain.look('ar')
+        p.evaluate("DNMain.look('ar')")
         waitj(p, "document.documentElement.lang === 'ar'", 6000)
         got = place(w)
         b = p.evaluate(NODEBAL)
         dirs = p.evaluate("[document.documentElement.dir, (document.getElementById('cr-myid') || {}).dir]")
-        ok = w.node_ok and got and b["hold"] == w.w("cr.s.held", "ar") and b["mine"] == w.w("cr.id.t", "ar") and b["ing"] == w.w("cr.b.ing0", "ar").replace("{n}", "7,000") and dirs == ["rtl", "ltr"]
+        # P157a: 7000 thousandths is 7.0 credits on the card (138.2), as MW69
+        ok = w.node_ok and got and b["hold"] == w.w("cr.s.held", "ar") and b["mine"] == w.w("cr.id.t", "ar") and b["ing"] == w.w("cr.b.ing0", "ar").replace("{n}", "7.0") and dirs == ["rtl", "ltr"]
         report("MW74", ok, f"\"{b['hold']}\"; \"{b['mine']}\"; \"{b['ing']}\"; the page {dirs[0]}, the address {dirs[1]} (138.5's rules)")
     finally:
         w.close()
@@ -644,7 +665,7 @@ def mw75():
         copied = waitj(p, "window.__copied !== null", 4000)
         b = p.evaluate(LINKS)
         what = p.evaluate("window.__copied")
-        p.evaluate("DNE.call('prefs.set', { language: 'ar' })")
+        p.evaluate("DNMain.look('ar')")   # P157a: as MW74: a prefs.set past the page left it in English
         waitj(p, "document.documentElement.lang === 'ar'", 6000)
         p.evaluate("DNCredits.render()")
         c = p.evaluate(LINKS)

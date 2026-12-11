@@ -83,7 +83,11 @@ class Shell:
         self.p = subprocess.Popen([SHELL, "--data", self.data, "--ui", UI, "--engine", ENGINE, "--page", self.page_path, "--test", "--debug-port", str(self.port)] + self.extra)
         if connect:
             from playwright.sync_api import sync_playwright
-            self.pw = sync_playwright().start()
+            try:
+                self.pw = sync_playwright().start()
+            except Exception:
+                self.close()                           # P157d: no frame left running when Playwright itself cannot start
+                raise
             t0 = time.time()
             while True:
                 try:
@@ -1388,7 +1392,9 @@ def sh28():
             names = s.page.evaluate(SH28_LIST) or []
             wv = [n for n in names if "WebView2" in n]
             kx = [n for n in names if n.startswith("KaTeX")]
-            good = len(kx) == 1 and len(wv) == (1 if want == "windows" else 0) and len(names) == (5 if want == "windows" else 4)
+            # P157b: 145.3 (P145, E.14 (m)) added the network's programs' four lines (llama.cpp and ggml, blst, Zstandard,
+            # LZ4): 8 on every system, WebView2's beside them on Windows. P156 failed SH28 on the count before it (5 and 4)
+            good = len(kx) == 1 and len(wv) == (1 if want == "windows" else 0) and len(names) == (9 if want == "windows" else 8)
             ok &= good
             out.append(f"{lang}: {len(names)} lines, WebView2's {len(wv)}, KaTeX's {kx[0] if kx else None!r}")
         report("SH28", ok, "; ".join(out))

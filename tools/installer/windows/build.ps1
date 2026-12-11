@@ -151,7 +151,12 @@ if ($Set -or $Node -or $CheckWith -or $Repo) {
     $first = "$(Get-Content -LiteralPath $nout -TotalCount 1)".Trim()
     Remove-Item -LiteralPath $nout, "$nout.err" -ErrorAction SilentlyContinue
     if ($np.ExitCode -ne 0) { Stop-Build "step 3" "mt-node's selftest exited $($np.ExitCode)" }
-    if (-not $first.EndsWith("($($nv[0]))")) { Stop-Build "step 3" "mt-node says '$first', not the profile's $($nv[0])" }
+    # P157c (program-spec 89.2 step 3): since v9.8u (round 962) mt-node's one version string carries a note after its
+    # version ("mt-node v9.8zj (round 993; ...)"), so the selftest's first line ends "(<version> (<note>))", and the old
+    # EndsWith("(<version>)") stopped every build with -Set (P156: IN17, IN18, IN24). The version is the profile's when
+    # the line ends "(<version>)" or "(<version> (...))", as the engine reads a child's version line (it begins with the
+    # profile's) and measure_ask.py mt-block's ("<version> ("); case counts, as before
+    if ($first -cnotmatch ('\(' + [regex]::Escape($nv[0]) + '( \(.*\))?\)$')) { Stop-Build "step 3" "mt-node says '$first', not the profile's $($nv[0])" }
     "step 3: $($nv[0])'s selftest passed"
     # step 4's list, read now: every line of FILES.txt not starting with #: a name, its size, its SHA-256, a note
     $FL = Join-Path $SD "FILES.txt"

@@ -291,6 +291,7 @@ window.DN_WORDS = {
   "mo.holds": ["This computer holds parts {a} to {b}, {g} of its disk.", "يحمل هذا الجهاز الأجزاء من {a} إلى {b}، تشغل {g} من قرصه."],
   "mo.holdsn": ["This computer holds {n} of the {p} parts, {g} of its disk.", "يحمل هذا الجهاز {n} من الأجزاء الـ{p}، تشغل {g} من قرصه."],
   "mo.disk": ["It runs {l} at a time. The other {d} wait on its disk until another computer asks for one.", "يشغّل {l} منها في كل مرة، وتنتظر {d} الأخرى على قرصه حتى يطلب جهاز آخر أحدها."],
+  "mo.disk1": ["It runs {l} at a time. The other one waits on its disk until another computer asks for it.", "يشغّل {l} منها في كل مرة، وينتظر الجزء الآخر على قرصه حتى يطلبه جهاز آخر."],   /* P157b: one part waiting (DNCountKey) */
   "mo.rest": ["The other parts come from your other computers.", "تأتي الأجزاء الأخرى من أجهزتك الأخرى."],
   "mo.ok": ["Every part matches what its publisher released. Checked {d}.", "كل جزء يطابق ما أصدره ناشره. فُحص في {d}."],
   "mo.again": ["Check again", "افحص مرة أخرى"], "mo.rm": ["Remove", "أزل"],

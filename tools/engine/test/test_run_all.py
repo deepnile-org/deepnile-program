@@ -17,6 +17,8 @@ run's).
   RA11 (Windows; said NOT RUN elsewhere) an engine that is not there, one whose selftest fails: exit 3, nothing run
   RA12 another system's unit whose file is not there (a system's package holds its own suites only): this system's
        plan and run go on; that system's plan refuses, naming the file
+  RA13 (P157c, P156's break) a failure whose text holds Arabic (a left process's command line), the runner's output a
+       pipe in cp1252: the runner writes it as UTF-8 and goes on, never "the runner broke"
     python tools/engine/test/test_run_all.py [RA1 ...]"""
 import json
 import os
@@ -82,7 +84,16 @@ F = {
     "checks": suite("test_checks.py", "print('PASS  one x'); print('PASS  two y'); print('FAIL  three z'); print('== 2 of 3 checks pass'); sys.exit(1)\n"),
     "advance": suite("test_adv.py", "print('PASS  AV1 a'); print('PASS  AV2 b'); print('ALL PASS: 2 of 2'); sys.exit(0)\n"),
     "notrun": suite("test_notrun.py", "print('K1 PASS: a'); print('K2b NOT RUN: not on this system'); print('== 1 of 1 pass'); sys.exit(0)\n"),
+    # RA13 (P157c): as "leave", its left process's command line holding an Arabic word (P156: the folders of friends-ui's
+    # window); the suite's own lines stay ASCII
+    "leave_ar": suite("test_leave_ar.py", E_HEAD + "left = os.path.join(T, 'fake_left_ar.py')\n"
+                                          "open(left, 'w').write('import time\\ntime.sleep(600)\\n')\n"
+                                          "kw = {'creationflags': 0x00000008} if sys.platform == 'win32' else {'start_new_session': True}\n"
+                                          "c = subprocess.Popen([sys.executable, left, '\\u0639\\u0631\\u0628\\u064a'], **kw)\n"
+                                          "open(os.path.join(T, 'left-ar.pid'), 'w').write(str(c.pid))\n"
+                                          "rep('N1', True); end()\n"),
 }
+ARABIC = "عربي"   # RA13's word ("Arabic")
 
 
 def unit(id_, f, **kw):
@@ -276,8 +287,34 @@ def ra11():
     report("RA11", ok, "exits %s %s; %r | %r; a unit run: %s" % (c1, c2, t1.strip()[:120], t2.strip()[:120], ran))
 
 
+def ra13():
+    """P157c (P156, 11 Dec: run_all.py broke at its unit line, a UnicodeEncodeError, when a failure's text held Arabic and
+    its output was a file in Windows' cp1252): the runner's output a pipe whose encoding is cp1252 on every system
+    (PYTHONIOENCODING, as Windows gives a file; PYTHONUTF8 off), a unit whose left process carries an Arabic word: the
+    runner goes on (exit 1 for the clean alone, never "the runner broke"), its unit line carries the word as UTF-8, the
+    summary has it too, and the process is ended"""
+    lst = make_list([unit("leave_ar", "leave_ar", cases=["N1"])], "ra13")
+    out = os.path.join(T, "out-ra13")
+    env = dict(os.environ, DN_RA_LIST=lst, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="cp1252")
+    env.pop("PYTHONUTF8", None)
+    r = subprocess.run([sys.executable, RUNNER, "run", "--system", SYSTEM, "--out", out], capture_output=True, env=env, timeout=900)
+    text = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
+    p = os.path.join(out, "summary-%s.json" % SYSTEM)
+    s = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+    f = fails(u_of(s, "leave_ar"))
+    line = [ln for ln in text.splitlines() if "clean: left running" in ln]
+    pid = int(open(os.path.join(T, "left-ar.pid")).read()) if os.path.exists(os.path.join(T, "left-ar.pid")) else None
+    time.sleep(1)
+    gone = pid is not None and not alive(pid)
+    ok = (r.returncode == 1 and "the runner broke" not in text and bool(line) and ARABIC in line[0] and s is not None and s.get("done")
+          and not s.get("broke") and ARABIC in f.get("clean", "") and list(f) == ["clean"] and gone)
+    report("RA13", ok, "exit %s; broke %s; the unit line carries the word %s; the summary done %s, its clean %s; ended %s" % (
+        r.returncode, "the runner broke" in text or bool(s and s.get("broke")), bool(line) and ARABIC in line[0], s and s.get("done"),
+        ARABIC in f.get("clean", ""), gone))
+
+
 TESTS = {"RA1": ra1, "RA2": ra2, "RA3": ra3, "RA4": ra4, "RA5": ra5, "RA6": ra6, "RA7": ra7, "RA8": ra8, "RA9": ra9,
-         "RA10": ra10, "RA11": ra11, "RA12": ra12}
+         "RA10": ra10, "RA11": ra11, "RA12": ra12, "RA13": ra13}
 if __name__ == "__main__":
     try:
         for name in [a.upper() for a in sys.argv[1:]] or list(TESTS):

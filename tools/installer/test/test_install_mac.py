@@ -653,7 +653,9 @@ def im9():
 # ---------------------------------------------------------------- round P145 (E.14 (m)): the licence texts in the bundle
 
 LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
-LIC_MAC = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md"]
+# P157c: bip39.txt ("all | always" in LICENSES.txt since 10 Dec, plan 12 step 4) was never added here (Windows' IN1 and
+# IN17 failed on it in P156)
+LIC_MAC = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "bip39.txt", "katex.txt", "monocypher.md"]
 LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
 
 
@@ -680,12 +682,12 @@ def licences_bad(app, with_set):
 
 def im15():
     """IM15 (round P145): each bundle build-app.sh made with no set carries Contents/Resources/licenses: DeepNile's own
-    licence and the texts of what the program itself is built on (six), with their list; none of the network's, none of
-    Windows' alone, and no text file beside the programs in Contents/MacOS"""
+    licence and the texts of what the program itself is built on (seven since bip39.txt, P157c), with their list; none of
+    the network's, none of Windows' alone, and no text file beside the programs in Contents/MacOS"""
     out = {}
     for v in VERS:
-        out[v] = licences_bad(APP[v], False) or "six texts and their list"
-    ok = all(o == "six texts and their list" for o in out.values())
+        out[v] = licences_bad(APP[v], False) or "seven texts and their list"
+    ok = all(o == "seven texts and their list" for o in out.values())
     report("IM15", ok, str(out))
 
 
@@ -786,7 +788,15 @@ LSREG = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServ
 
 
 def ls_paths(ident="org.deepnile.app"):
-    """the bundles LaunchServices holds for an identifier (LSCopyApplicationURLsForBundleIdentifier), their real paths"""
+    """the bundles LaunchServices holds for an identifier, their real paths, asked by a fresh child each time (P157m: a
+    process keeps its first view of LaunchServices' database and, with no run loop, may never hear of a change made by
+    another process; P157's Mac run saw the runner's registration with status 0 and never the path)"""
+    r = subprocess.run([sys.executable, os.path.abspath(__file__), "--ls-paths", ident], capture_output=True, text=True, timeout=30)
+    return [ln for ln in r.stdout.splitlines() if ln.startswith("/")]
+
+
+def ls_paths_here(ident="org.deepnile.app"):
+    """LSCopyApplicationURLsForBundleIdentifier in this process (the child's half of ls_paths)"""
     cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
     cs = ctypes.CDLL("/System/Library/Frameworks/CoreServices.framework/CoreServices")
     vp = ctypes.c_void_p
@@ -1045,7 +1055,7 @@ def im10():
                         and not glob.glob(os.path.join(w, "app", "**", "FILES.txt"), recursive=True))
         if bad:
             out["bad"] = bad
-        out["licences"] = licences_bad(os.path.join(w, "app", "DeepNile.app"), True) or "eleven texts and their list"   # P145: with the set
+        out["licences"] = licences_bad(os.path.join(w, "app", "DeepNile.app"), True) or "twelve texts and their list"   # P145: with the set (P157c: twelve, bip39.txt)
         keep = engtest.EXE
         engtest.EXE = os.path.join(mac, "dn-engine")
         try:
@@ -1071,7 +1081,7 @@ def im10():
         out["first trust"] = read(os.path.join(e.data, "updates", "metadata", "root.json"), "rb") == read(os.path.join(MD, "root.json"), "rb")
         ok_line = bool(m) and m[-1].split("CHECK ", 1)[1].startswith("ok (%d files; %d hashed" % (n, n))
         ok = (out["refused"] and out["split"] and out["check"] == {"state": "ok", "why": None, "files": []} and out["mt-node up"]
-              and ok_line and out["profile signed"] and out["first trust"] and out["licences"] == "eleven texts and their list")
+              and ok_line and out["profile signed"] and out["first trust"] and out["licences"] == "twelve texts and their list")
         report("IM10", ok, str(out))
     except AssertionError as x:
         report("IM10", False, "%s; %s" % (out, x))
@@ -1117,6 +1127,9 @@ TESTS = {"IM1": im1, "IM2": im2, "IM3": im3, "IM4": im4, "IM5": im5, "IM6": im6,
 AS_USER = {"IM11": im11, "IM12": im12}   # only when named (118.2)
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--ls-paths":   # ls_paths' child (P157m): one fresh view of LaunchServices
+        print("\n".join(ls_paths_here(sys.argv[2])))
+        sys.exit(0)
     for v in VERS:
         if not (os.path.isdir(APP[v]) and os.path.isfile(DMG[v])):
             sys.exit("no %s or its disk image under DN_INST_OUT (build-app.sh first)" % v)

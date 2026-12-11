@@ -36,9 +36,10 @@ for s in $suites; do
                   grep -q "^== 2 of 2 pass" "$3/check10.part" && n=$((n + 1)); done; rm -f "$3/check10.part"
                   echo "== ten runs of IC20 and IC21: $n of 10 with both passing"; [ "$n" = 10 ]' _ "$TUFPATH" "$PYM" "$OUT") ;;   # P98: IC20 waits on a repair's download: ten runs
     pair)   cmd=("$PYM" test_pair.py) ;;   # P84: the owner's step's seal, opened with Python's cryptography
+    channel|credits|devices|friends|recnew) cmd=("$PYM" "test_$name.py") ;;   # T6 (11 Dec): histseal_ref.py's seal needs cryptography (P156's Mac run: CC31 and these four broke on the Mac's own 3.9)
     *)      cmd=(python3 "test_$name.py") ;;
   esac
-  if [ "$crypto" = no ] && { [ "$name" = models ] || [ "$name" = update ] || [ "$name" = pair ] || [ "$name" = check ] || [ "$name" = check10 ]; }; then
+  if [ "$crypto" = no ] && { [ "$name" = models ] || [ "$name" = update ] || [ "$name" = pair ] || [ "$name" = check ] || [ "$name" = check10 ] || [[ " channel credits devices friends recnew " == *" $name "* ]]; }; then
     echo "$(date +%H:%M) $log: skipped (no Python 3.10+ with cryptography and python-tuf: mac-prog.sh's pylab)" | tee -a "$OUT/summary.txt"
     [ "$code" = 0 ] && code=5; continue   # (a suite not run is never a pass)
   fi

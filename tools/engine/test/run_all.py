@@ -680,7 +680,19 @@ def cmd_report(a):
     return 0 if ok else 1
 
 
+def utf8_out():
+    """P157c (P156's break at cmd_run's unit line, 11 Dec): the runner's own lines are UTF-8 whatever its output is. A
+    file or a pipe takes Windows' code page (cp1252), which cannot carry a failure's text holding Arabic (a left
+    process's folder), and print() broke the run; a character UTF-8 cannot carry (a lone surrogate) is written escaped"""
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv=None):
+    utf8_out()
     p = argparse.ArgumentParser(description="program-spec 101: the whole suite on one system")
     sub = p.add_subparsers(dest="cmd")
     a1 = sub.add_parser("plan")

@@ -116,9 +116,10 @@ def installed():
 
 
 # round P145 (E.14 (m)): the licence texts a Windows package carries, from tools\installer\licenses through
-# stage_licenses.py: these always, and the second list only with the network's set (-Set)
+# stage_licenses.py: these always, and the second list only with the network's set (-Set). P157c: bip39.txt (the recovery
+# words' list, "all | always" in LICENSES.txt since 10 Dec, plan 12 step 4, decision 301) was never added here (P156: IN1, IN17)
 LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
-LIC_WINDOWS = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md", "webview2-notice.txt", "webview2.txt"]
+LIC_WINDOWS = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "bip39.txt", "katex.txt", "monocypher.md", "webview2-notice.txt", "webview2.txt"]
 LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
 
 
@@ -226,7 +227,7 @@ def in1():
         vendor = bool(want) and have == want and os.path.join("katex", "katex.min.js") in have and os.path.join("katex", "LICENSE") in have
         lic = licences_bad(os.path.join(DIR, "licenses"), False)   # P145: the licence texts installed, a package with no set
         ok = code == 0 and same and f["menu"] and f["desktop"] and f["sign-in"] and f["sign-in"].endswith('dn-shell.exe" --background') and f["list"] == NAME and f["registered"] == 1 and elevated and vendor and not lic
-        report("IN1", ok, f"msiexec {code}; run by a user who is no administrator {not admin}, held in the user's own context {ctx}; the files as staged {same}; the shortcuts {f['menu']} {f['desktop']}; the start at sign-in {f['sign-in']!r}; our list entry {f['list']!r}; registered {f['registered']}; the pages' vendor folder {len(have)} of {len(want)} files; the licences folder: {lic or 'its eight texts and their list, byte for byte'}")
+        report("IN1", ok, f"msiexec {code}; run by a user who is no administrator {not admin}, held in the user's own context {ctx}; the files as staged {same}; the shortcuts {f['menu']} {f['desktop']}; the start at sign-in {f['sign-in']!r}; our list entry {f['list']!r}; registered {f['registered']}; the pages' vendor folder {len(have)} of {len(want)} files; the licences folder: {lic or 'its nine texts and their list, byte for byte'}")
     finally:
         remove_all()
 
@@ -702,7 +703,7 @@ def in17():
         left = os.path.exists(os.path.join(OUT, f"profile-{KEY}.json"))
         lic = licences_bad(os.path.join(STAGE, "licenses"), True)   # P145: with the set, the texts of what its programs are built on too
         ok = code == 0 and same and pj and nd and nolist and listed and steps and not left and not lic
-        report("IN17", ok, f"exit {code}; the four steps said {steps}; the set's {len(names)} files byte for byte {same}; the commit's profile.json {pj}; mt-node.exe the one run {nd}; FILES.txt not carried {nolist}; the File table lists them {listed}; the profile's copy left {left}; the stage's licences folder with the set: {lic or 'thirteen texts and their list'}")
+        report("IN17", ok, f"exit {code}; the four steps said {steps}; the set's {len(names)} files byte for byte {same}; the commit's profile.json {pj}; mt-node.exe the one run {nd}; FILES.txt not carried {nolist}; the File table lists them {listed}; the profile's copy left {left}; the stage's licences folder with the set: {lic or 'fourteen texts and their list'}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -231,7 +231,9 @@ def st7(root):
 LSTAGE = os.path.join(HERE, '..', 'stage_licenses.py')
 LSRC = os.path.join(HERE, '..', 'licenses')
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
-L_ALWAYS = ['DeepNile.txt', 'OFL-Cairo.txt', 'OFL-JetBrainsMono.txt', 'OFL-OpenSans.txt', 'katex.txt', 'monocypher.md']
+# P157c: bip39.txt ("all | always" in LICENSES.txt since 10 Dec, plan 12 step 4, decision 301) was never added here (P156:
+# LS1 failed on all six stages); it is no file of the tree (downloaded, kept outside it), so LS2's eight are unchanged
+L_ALWAYS = ['DeepNile.txt', 'OFL-Cairo.txt', 'OFL-JetBrainsMono.txt', 'OFL-OpenSans.txt', 'bip39.txt', 'katex.txt', 'monocypher.md']
 L_WINDOWS = ['webview2-notice.txt', 'webview2.txt']
 L_SET = ['blst.txt', 'llama.cpp.txt', 'llamafile-sgemm.txt', 'lz4.txt', 'zstd.txt']
 # where a text lies in the tree itself, when the tree holds it as a file of its own: the staged copy is that file's bytes

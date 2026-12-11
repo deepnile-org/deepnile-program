@@ -75,7 +75,7 @@
       h += '<span class="mo-main">' + (run ? fill("mo.holds", { a: bdi(sorted[0] + 1), b: bdi(sorted[sorted.length - 1] + 1), l: bdi(layers), g: bdi(size(mb)) })
                                          : fill("mo.holdsn", { n: bdi(held.length), p: bdi(K), l: bdi(layers), g: bdi(size(mb)) })) + "</span>";
       var w = m.want || [], wl = w.length ? w[0][1] - w[0][0] : 0;   /* section 70 (LK-E4): the plan's first run loaded, the others on disk */
-      if (w.length > 1 && held.length > wl) h += '<span class="mo-line">' + fill("mo.disk", { l: bdi(wl), d: bdi(held.length - wl) }) + "</span>";
+      if (w.length > 1 && held.length > wl) h += '<span class="mo-line">' + fill(DNCountKey("mo.disk", held.length - wl), { l: bdi(wl), d: bdi(held.length - wl) }) + "</span>";   /* P157b: one part waiting takes mo.disk1 (P156's MD30: "The other 1 wait") */
       if (held.length < K) h += '<span class="mo-line">' + esc(t("mo.rest")) + "</span>";
       if (m.checked) h += '<span class="mo-ok"><i class="dn-dot"></i><span>' + fill("mo.ok", { d: bdi(when(m.checked)) }) + "</span></span>";
       if (S.ask === m.id) {
@@ -91,7 +91,7 @@
     if (n) {
       h += '<span class="mo-main">' + fill(DNCountKey("mo.big", K), { p: bdi(K), g: bdi(size(unitMb)), n: bdi(n) }) + "</span>";
       var pl = p.run ? p.run[1] - p.run[0] : 0;   /* section 70 (LK-E4) */
-      if (p.disk_runs && p.disk_runs.length) h += '<span class="mo-line">' + fill("mo.disk", { l: bdi(pl), d: bdi(n - pl) }) + "</span>";
+      if (p.disk_runs && p.disk_runs.length) h += '<span class="mo-line">' + fill(DNCountKey("mo.disk", n - pl), { l: bdi(pl), d: bdi(n - pl) }) + "</span>";   /* P157b: as above */
       h += '<div class="dn-actions"><button type="button" class="dn-btn dn-main dn-small" data-act="hold">' + (n === 1 ? esc(t("mo.hold1")) : fill(DNCountKey("mo.holdn", n), { n: bdi(n) })) + '</button><button type="button" class="dn-btn dn-quiet dn-small" data-act="change">' + esc(t("mo.change")) + "</button></div>";
     } else {
       h += '<span class="mo-main">' + fill(DNCountKey("mo.big", K), { p: bdi(K), g: bdi(size(unitMb)), n: bdi(0) }) + '</span><span class="mo-line">' +

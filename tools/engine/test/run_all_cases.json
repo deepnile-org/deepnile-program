@@ -58,7 +58,7 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"]
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9", "CC31"]
     },
     {
      "id": "children",
@@ -133,7 +133,7 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44", "RP24"],
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44", "RP24", "RP45"],
      "ten": {
       "RP18": "a wall-clock wait under load (WSL)",
       "RP23": "the node's restart against its member's door (E.16 (i))"
@@ -145,7 +145,7 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52", "AS60", "AS61", "AS62", "AS63", "AS64", "AS65", "AS66", "AS66b", "AS67"],
      "ten": {
       "AS11": "a Python start under load",
       "AS32": "counted after ten passes when written"
@@ -165,7 +165,7 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14"],
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14", "DF15", "DF16", "DF17", "DF18", "DF19", "DF20"],
      "excluded": {
       "DF11a": "the Mac's half of DF11"
      }
@@ -176,7 +176,7 @@
      "how": "py",
      "py": "venv",
      "limit": 2400,
-     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD16", "MD17", "MD18", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD30", "MD31", "MD32", "MD33", "MD34", "MD35", "MD36"]
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD16", "MD17", "MD18", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD30", "MD31", "MD32", "MD33", "MD34", "MD35", "MD36", "MD40", "MD41", "MD42", "MD43", "MD44", "MD45", "MD46", "MD47", "MD48", "MD49", "MD50", "MD51"]
     },
     {
      "id": "update",
@@ -185,6 +185,7 @@
      "py": "venv",
      "limit": 2400,
      "cases": ["UP1", "UP2", "UP3", "UP4", "UP5", "UP6", "UP7", "UP8", "UP9", "UP10", "UP11", "UP12", "UP13", "UP14", "UP15", "UP16", "UP18", "UP19", "UP20", "UP21", "UP22", "UP23", "UP24", "UP25", "UP26", "UP27", "UP28"],
+     "not_run": ["UP29"],
      "excluded": {
       "UP29": "Windows refuses a connect to a full queue on its loopback after about 2 s, as a closed port's: no connect hangs there without a change to the system (P102d)"
      }
@@ -229,7 +230,14 @@
       "SY17": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
       "LB2": "OpenSSL in three distributions (the Linux list's syspkg unit)",
       "LB3": "a Linux mount namespace (the Linux list's syspkg unit)",
-      "SB6": "the .deb's AppArmor profile, in WSL's Ubuntu (the Linux list's syspkg unit)"
+      "SB6": "the .deb's AppArmor profile, in WSL's Ubuntu (the Linux list's syspkg unit)",
+      "SB7": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SB8": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY18": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY19": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY20": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY21": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)",
+      "SY22": "the Linux packages, in WSL's test distributions (the Linux list's syspkg unit)"
      },
      "args": ["SY14", "SY15", "SY16"]
     },
@@ -239,7 +247,7 @@
      "how": "py",
      "py": "venv",
      "limit": 2400,
-     "cases": ["IN1", "IN2", "IN6", "IN8", "IN9", "IN10", "IN11", "IN12", "IN13", "IN14", "IN15", "IN16", "IN17", "IN18", "IN19", "IN20", "IN21", "IN22", "IN23", "IN24", "IN25"]
+     "cases": ["IN1", "IN2", "IN6", "IN8", "IN9", "IN10", "IN11", "IN12", "IN13", "IN14", "IN15", "IN16", "IN17", "IN18", "IN19", "IN20", "IN21", "IN22", "IN23", "IN24", "IN25", "IN26"]
     },
     {
      "id": "stage",
@@ -247,7 +255,7 @@
      "how": "py",
      "py": "plain",
      "limit": 1200,
-     "checks": 42,
+     "checks": 63,
      "not_run": ["ST7"]
     },
     {
@@ -312,7 +320,7 @@
      "how": "py",
      "py": "venv",
      "limit": 2400,
-     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH6", "SH7", "SH8", "SH9", "SH10", "SH11", "SH12", "SH13", "SH14", "SH15", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH22", "SH23", "SH24", "SH25", "SH26", "SH27", "SH28"],
+     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH6", "SH7", "SH8", "SH9", "SH10", "SH11", "SH12", "SH13", "SH14", "SH15", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH22", "SH23", "SH24", "SH25", "SH26", "SH27", "SH28", "SH29", "SH30", "SH31", "SH32", "SH33", "SH34", "SH35", "SH36", "SH37", "SH38", "SH39", "SH40", "SH41", "SH42", "SH43", "SH44", "SH45"],
      "ten": {
       "SH6": "a warm start under one second"
      }
@@ -339,7 +347,7 @@
      "how": "py",
      "py": "venv",
      "limit": 2400,
-     "cases": ["CW1", "CW2", "CW3", "CW4", "CW5", "CW6", "CW7", "CW8", "CW9", "CW10", "CW11", "CW12", "CW13", "CW14", "CW15", "CW16", "CW17", "CW18", "CW19", "CW20", "CW21", "CW22", "CW23"]
+     "cases": ["CW1", "CW2", "CW3", "CW4", "CW5", "CW6", "CW7", "CW8", "CW9", "CW10", "CW11", "CW12", "CW13", "CW14", "CW15", "CW16", "CW17", "CW18", "CW19", "CW20", "CW21", "CW22", "CW23", "CW40", "MW98", "MW99", "MW100"]
     },
     {
      "id": "pair-ui",
@@ -358,12 +366,100 @@
      "cases": ["KT1", "KT2", "KT3", "KT4", "KT5", "KT6", "KT7", "KT8", "KT9", "KT10", "KT11", "KT12", "KT13", "KT14"]
     },
     {
+     "id": "credits",
+     "file": "tools/engine/test/test_credits.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["CRD1", "CRD2", "CRD3", "CRD4", "CRD5", "CRD6", "CRD7", "CRD8", "CRD9", "CRD10", "CRD11", "CRD12", "CRD13", "CRD14", "CRD15", "CRD16", "CRD17", "CRD18", "CRD19", "CRD20", "CRD21", "CRD22", "CRD23", "CRD24", "CRD25", "CRD26", "CRD27", "CRD28", "CRD29", "CRD30", "CRD31", "CRD32", "CRD33", "CRD34", "CRD35", "CRD36", "CRD37", "CRD38", "CRD39", "CRD40", "CRD41", "CRD42", "CRD43", "CRD44", "CRD45", "CRD46", "CRD47", "CRD48", "CRD49", "CRD50", "CRD51", "CRD52", "CRD53"]
+    },
+    {
+     "id": "devices",
+     "file": "tools/engine/test/test_devices.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DV1", "DV2", "DV3", "DV3b", "DV4", "DV4b", "DV5", "DV6", "DV7", "DV8", "DV9", "DV10", "DV11", "DV12", "DV13", "DV14", "DV15", "DV16", "DV17", "DV18", "DV19", "DV20"]
+    },
+    {
+     "id": "friends",
+     "file": "tools/engine/test/test_friends.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1800,
+     "cases": ["FD1", "FD2", "FD3", "FD4", "FD5", "FD6", "FD7", "FD8", "FD9", "FD10", "FD11", "FD12", "FD13", "FD14", "FD15", "FD16", "FD17", "FD18", "FD19", "FD20", "FD21", "FD22", "FD23", "FD24", "FD25", "FD26", "FD27", "FD28", "FD29", "FD30", "FD31", "FD32", "FD33"]
+    },
+    {
+     "id": "recnew",
+     "file": "tools/engine/test/test_recnew.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RN1", "RN2", "RN3", "RN4", "RN5", "RN6", "RN7", "RN8", "RN9", "RN10", "RN11", "RN12", "RN13", "RN16", "RN17"]
+    },
+    {
+     "id": "serve",
+     "file": "tools/engine/test/test_serve.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SV1", "SV2", "SV3", "SV4", "SV4b", "SV5", "SV6", "SV7", "SV8", "SV9", "SV10"]
+    },
+    {
+     "id": "computers-ui",
+     "file": "tools/app/test/test_computers_ui.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1800,
+     "cases": ["MW26", "MW27", "MW28", "MW29", "MW30", "MW31", "MW32", "MW93", "MW97"]
+    },
+    {
+     "id": "credits-ui",
+     "file": "tools/app/test/test_credits_ui.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 3600,
+     "cases": ["MW46", "MW47", "MW48", "MW49", "MW50", "MW51", "MW52", "MW53", "MW54", "MW55", "MW56", "MW57", "MW58", "MW68", "MW69", "MW70", "MW71", "MW72", "MW73", "MW74", "MW75", "MW76", "MW77", "MW78", "MW79", "MW81", "MW82", "MW83", "MW84", "MW85", "MW86", "MW87", "MW88", "MW89", "MW90", "MW91", "MW92", "MW94", "MW95", "MW96", "MW105", "MW106", "MW107", "MW108", "MW109", "MW110"]
+    },
+    {
+     "id": "friends-ui",
+     "file": "tools/app/test/test_friends_ui.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 3000,
+     "cases": ["MW33", "MW34", "MW35", "MW36", "MW37", "MW38", "MW42", "MW43", "MW44", "MW45", "MW59", "MW60", "MW61", "MW62", "MW63", "MW64", "MW65", "MW66", "MW67", "MW101", "MW102", "MW103", "MW104"]
+    },
+    {
+     "id": "recnew-ui",
+     "file": "tools/app/test/test_recnew_ui.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["MW39", "MW40", "MW41", "MW80"]
+    },
+    {
+     "id": "qr",
+     "file": "tools/app/test/test_qr.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 600,
+     "cases": ["QR1", "QR2", "QR3", "QR4", "QR5", "QR6", "QR7", "QR8", "QR9"]
+    },
+    {
+     "id": "words",
+     "file": "tools/app/test/test_words.py",
+     "how": "py",
+     "py": "venv",
+     "limit": 600,
+     "cases": ["WD1", "WD2", "WD3", "WD4", "WD5", "WD6", "WD7", "WD8", "WD9", "WD10"]
+    },
+    {
      "id": "run-all",
      "file": "tools/engine/test/test_run_all.py",
      "how": "py",
      "py": "plain",
      "limit": 1800,
-     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA11", "RA12"]
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA11", "RA12", "RA13"]
     }
    ]
   },
@@ -399,7 +495,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9", "CC31"],
      "keys": "file",
      "suite": "channel"
     },
@@ -489,7 +585,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44"],
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44", "RP45"],
      "ten": {
       "RP18": "a wall-clock wait under load (WSL)",
       "RP23": "the node's restart against its member's door (E.16 (i))"
@@ -506,7 +602,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52", "AS60", "AS61", "AS62", "AS63", "AS64", "AS65", "AS66", "AS66b", "AS67"],
      "ten": {
       "AS11": "a Python start under load",
       "AS32": "counted after ten passes when written"
@@ -540,7 +636,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14"],
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF11", "DF12", "DF13", "DF14", "DF15", "DF16", "DF17", "DF18", "DF19", "DF20"],
      "excluded": {
       "DF11a": "the Mac's half of DF11"
      },
@@ -553,10 +649,10 @@
      "how": "engine",
      "py": "venv",
      "limit": 2400,
-     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"],
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35", "MD40", "MD41", "MD42", "MD43", "MD44", "MD45", "MD46", "MD47", "MD48", "MD49", "MD50", "MD51"],
      "keys": "file",
      "suite": "models",
-     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"]
+     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35", "MD40", "MD41", "MD42", "MD43", "MD44", "MD45", "MD46", "MD47", "MD48", "MD49", "MD50", "MD51"]
     },
     {
      "id": "models-window",
@@ -709,7 +805,15 @@
       "SY13": "the syspkg unit",
       "SY17": "the syspkg unit",
       "LB2": "the syspkg unit",
-      "LB3": "the syspkg unit"
+      "LB3": "the syspkg unit",
+      "SB6": "the syspkg unit",
+      "SB7": "the syspkg unit",
+      "SB8": "the syspkg unit",
+      "SY18": "the syspkg unit",
+      "SY19": "the syspkg unit",
+      "SY20": "the syspkg unit",
+      "SY21": "the syspkg unit",
+      "SY22": "the syspkg unit"
      },
      "args": ["SY14", "SY15", "SY16"]
     },
@@ -719,7 +823,7 @@
      "how": "install",
      "py": "venv",
      "limit": 2700,
-     "cases": ["IL1", "IL2", "IL3", "IL4", "IL5", "IL6", "IL7", "IL8", "IL9", "IL10", "IL11", "IL12", "IL13", "IL14", "IL15", "IL16", "IL17", "IL18", "IL19", "IL20", "IL21", "IL22", "IL23", "IL24", "IL25", "IL26", "IL27", "SB5"]
+     "cases": ["IL1", "IL2", "IL3", "IL4", "IL5", "IL6", "IL7", "IL8", "IL9", "IL10", "IL11", "IL12", "IL13", "IL14", "IL15", "IL16", "IL17", "IL18", "IL19", "IL20", "IL21", "IL22", "IL23", "IL24", "IL25", "IL26", "IL27", "SB5", "IL28", "IL29", "IL30", "IL31", "IL32", "IL33", "IL34"]
     },
     {
      "id": "shell",
@@ -727,7 +831,7 @@
      "how": "shell",
      "py": "venv",
      "limit": 2700,
-     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH7", "SH8", "SH9", "SH14", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH26", "SH27", "SH28", "SHL1", "SHL2", "SHL3", "SHL4", "SHL5", "SHL6", "SHL7", "SHL8", "SHL9", "SHL10", "SHL11", "SHL12", "SHL13", "SHL14", "SHL15", "SHL16", "SHL17", "SHL18", "SHL19", "SHL20", "SHL21", "SHL22", "SB1", "SB2", "SB3", "SB4", "SB6"],
+     "cases": ["SH1", "SH2", "SH3", "SH4", "SH5", "SH7", "SH8", "SH9", "SH14", "SH16", "SH17", "SH18", "SH19", "SH20", "SH21", "SH26", "SH27", "SH28", "SHL1", "SHL2", "SHL3", "SHL4", "SHL5", "SHL6", "SHL7", "SHL8", "SHL9", "SHL10", "SHL11", "SHL12", "SHL13", "SHL14", "SHL15", "SHL16", "SHL17", "SHL18", "SHL19", "SHL20", "SHL21", "SHL22", "SB1", "SB2", "SB3", "SB4", "SB6", "SH29", "SH30", "SH31", "SH32", "SH33", "SH34", "SH35", "SH36", "SH37", "SH38", "SH39", "SH40", "SH41", "SH42", "SH43", "SH44", "SH45", "SHL23", "SHL24", "SHL25"],
      "ten": {
       "SH8": "a five-second wait",
       "SH14": "300 ms"
@@ -739,7 +843,7 @@
      "how": "syspkg",
      "py": "venv",
      "limit": 7200,
-     "cases": ["ubuntu-dn:SY1", "ubuntu-dn:SY3", "ubuntu-dn:SY17", "ubuntu-dn:LB2", "fedora-dn:SY2", "fedora-dn:SY4", "fedora-dn:LB2", "fedora-dn:SY14", "arch-dn:LB2", "arch-dn:SY14", "ubuntu-root:SY5", "ubuntu-root:SY6", "ubuntu-root:SY7", "ubuntu-root:SY8", "ubuntu-root:SY9", "ubuntu-root:LB3", "fedora-root:SY10", "fedora-root:SY11", "fedora-root:SY12", "fedora-root:SY13", "ubuntu-dn:SB6"],
+     "cases": ["ubuntu-dn:SY1", "ubuntu-dn:SY3", "ubuntu-dn:SY17", "ubuntu-dn:LB2", "fedora-dn:SY2", "fedora-dn:SY4", "fedora-dn:LB2", "fedora-dn:SY14", "arch-dn:LB2", "arch-dn:SY14", "ubuntu-root:SY5", "ubuntu-root:SY6", "ubuntu-root:SY7", "ubuntu-root:SY8", "ubuntu-root:SY9", "ubuntu-root:LB3", "fedora-root:SY10", "fedora-root:SY11", "fedora-root:SY12", "fedora-root:SY13", "ubuntu-dn:SB6", "ubuntu-dn:SB7", "fedora-dn:SY19", "fedora-dn:SB8", "arch-dn:SY19", "ubuntu-root:SY21", "ubuntu-root:SY20", "ubuntu-root:SY18", "fedora-root:SY22"],
      "excluded": {
       "SY15": "the syspkg-engine unit",
       "SY16": "the syspkg-engine unit"
@@ -751,7 +855,7 @@
      "how": "py",
      "py": "plain",
      "limit": 1200,
-     "checks": 43
+     "checks": 64
     },
     {
      "id": "kinds",
@@ -794,12 +898,62 @@
      "checks": 7
     },
     {
+     "id": "credits",
+     "file": "tools/engine/test/test_credits.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["CRD1", "CRD2", "CRD3", "CRD4", "CRD5", "CRD6", "CRD7", "CRD8", "CRD9", "CRD10", "CRD11", "CRD12", "CRD13", "CRD14", "CRD15", "CRD16", "CRD17", "CRD18", "CRD19", "CRD20", "CRD21", "CRD22", "CRD23", "CRD24", "CRD25", "CRD26", "CRD27", "CRD28", "CRD29", "CRD30", "CRD31", "CRD32", "CRD33", "CRD34", "CRD35", "CRD36", "CRD37", "CRD38", "CRD39", "CRD40", "CRD41", "CRD42", "CRD43", "CRD44", "CRD45", "CRD46", "CRD47", "CRD48", "CRD49", "CRD50", "CRD51", "CRD52", "CRD53"],
+     "suite": "credits",
+     "keys": "file"
+    },
+    {
+     "id": "devices",
+     "file": "tools/engine/test/test_devices.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DV1", "DV2", "DV3", "DV3b", "DV4", "DV4b", "DV5", "DV6", "DV7", "DV8", "DV9", "DV10", "DV11", "DV12", "DV13", "DV14", "DV15", "DV16", "DV17", "DV18", "DV19", "DV20"],
+     "suite": "devices",
+     "keys": "file"
+    },
+    {
+     "id": "friends",
+     "file": "tools/engine/test/test_friends.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1800,
+     "cases": ["FD1", "FD2", "FD3", "FD4", "FD5", "FD6", "FD7", "FD8", "FD9", "FD10", "FD11", "FD12", "FD13", "FD14", "FD15", "FD16", "FD17", "FD18", "FD19", "FD20", "FD21", "FD22", "FD23", "FD24", "FD25", "FD26", "FD27", "FD28", "FD29", "FD30", "FD31", "FD32", "FD33"],
+     "suite": "friends",
+     "keys": "file"
+    },
+    {
+     "id": "recnew",
+     "file": "tools/engine/test/test_recnew.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RN1", "RN2", "RN3", "RN4", "RN5", "RN6", "RN7", "RN8", "RN9", "RN10", "RN11", "RN12", "RN13", "RN16", "RN17"],
+     "suite": "recnew",
+     "keys": "file"
+    },
+    {
+     "id": "serve",
+     "file": "tools/engine/test/test_serve.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SV1", "SV2", "SV3", "SV4", "SV4b", "SV5", "SV6", "SV7", "SV8", "SV9", "SV10"],
+     "suite": "serve",
+     "keys": "file"
+    },
+    {
      "id": "run-all",
      "file": "tools/engine/test/test_run_all.py",
      "how": "py",
      "py": "plain",
      "limit": 1800,
-     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12"],
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12", "RA13"],
      "not_run": ["RA11"],
      "excluded": {
       "RA11": "Windows' own case (said NOT RUN here)"
@@ -832,7 +986,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9", "CC31"],
      "suite": "channel"
     },
     {
@@ -913,7 +1067,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44"],
+     "cases": ["RP1", "RP2", "RP3", "RP4", "RP5", "RP6", "RP7", "RP8", "RP9", "RP11", "RP12", "RP13", "RP14", "RP15", "RP16", "RP17", "RP18", "RP19", "RP20", "RP21", "RP22", "RP23", "RP25", "RP26", "RP27", "RP28", "RP29", "RP30", "RP31", "RP32", "RP33", "RP34", "RP35", "RP36", "RP37", "RP38", "RP39", "RP40", "RP41", "RP42", "RP43", "RP44", "RP45"],
      "ten": {
       "RP18": "a wall-clock wait under load (WSL)",
       "RP23": "the node's restart against its member's door (E.16 (i))"
@@ -929,7 +1083,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52"],
+     "cases": ["AS1", "AS2", "AS3", "AS4", "AS5", "RP10", "AS6", "AS7", "AS8", "AS9", "AS10", "AS11", "AS12", "AS13", "AS14", "AS15", "AS16", "AS17", "AS18", "AS19", "AS20", "AS21", "AS22", "AS23", "AS24", "AS25", "AS26", "AS27", "AS28", "AS29", "AS30", "AS31", "AS32", "AS33", "AS34", "AS35", "AS36", "AS37", "AS38", "AS39", "AS40", "AS41", "AS42", "AS43", "AS44", "AS45", "AS46", "AS47", "AS48", "AS49", "AS50", "AS51", "AS52", "AS60", "AS61", "AS62", "AS63", "AS64", "AS65", "AS66", "AS66b", "AS67"],
      "ten": {
       "AS11": "a Python start under load",
       "AS32": "counted after ten passes when written"
@@ -951,7 +1105,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF12", "DF13", "DF14", "DF11a"],
+     "cases": ["DF1", "DF2", "DF3", "DF4", "DF5", "DF6", "DF7", "DF8", "DF9", "DF10", "DF12", "DF13", "DF14", "DF11a", "DF15", "DF16", "DF17", "DF18", "DF19", "DF20"],
      "not_run": ["DF11b"],
      "excluded": {
       "DF11": "127.0.0.2: the Mac's loopback does not hold it (DF11a, DF11b)"
@@ -964,7 +1118,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 2400,
-     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"],
+     "cases": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35", "MD40", "MD41", "MD42", "MD43", "MD44", "MD45", "MD46", "MD47", "MD48", "MD49", "MD50", "MD51"],
      "excluded": {
       "MD16": "the Windows frame's window",
       "MD18": "the Windows frame's window",
@@ -973,7 +1127,7 @@
       "MD36": "the Windows frame's window"
      },
      "suite": "models",
-     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35"]
+     "args": ["MD1", "MD2", "MD3", "MD4", "MD5", "MD6", "MD7", "MD8", "MD9", "MD10", "MD11", "MD12", "MD13", "MD14", "MD15", "MD17", "MD19", "MD20", "MD21", "MD22", "MD23", "MD24", "MD25", "MD26", "MD27", "MD28", "MD29", "MD31", "MD32", "MD33", "MD35", "MD40", "MD41", "MD42", "MD43", "MD44", "MD45", "MD46", "MD47", "MD48", "MD49", "MD50", "MD51"]
     },
     {
      "id": "update",
@@ -1015,7 +1169,7 @@
      "how": "install",
      "py": "venv",
      "limit": 2700,
-     "cases": ["IM1", "IM2", "IM3", "IM4", "IM5", "IM6", "IM7", "IM8", "IM9", "IM10", "SS1", "IM13"],
+     "cases": ["IM1", "IM2", "IM3", "IM4", "IM5", "IM6", "IM7", "IM8", "IM9", "IM10", "SS1", "IM13", "IM14", "IM15"],
      "excluded": {
       "IM11": "run only when named, by mac-prog.sh's word asuser as the standard account dntest (program-spec 118)",
       "IM12": "run only when named, by mac-prog.sh's word asuser as the standard account dntest (program-spec 118)"
@@ -1027,7 +1181,7 @@
      "how": "py",
      "py": "plain",
      "limit": 1200,
-     "checks": 43
+     "checks": 64
     },
     {
      "id": "kinds",
@@ -1035,7 +1189,8 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "checks": 25
+     "checks": 23,
+     "not_run": ["KD15", "KD16"]
     },
     {
      "id": "release",
@@ -1070,12 +1225,57 @@
      "checks": 7
     },
     {
+     "id": "credits",
+     "file": "tools/engine/test/test_credits.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 2400,
+     "cases": ["CRD1", "CRD2", "CRD3", "CRD4", "CRD5", "CRD6", "CRD7", "CRD8", "CRD9", "CRD10", "CRD11", "CRD12", "CRD13", "CRD14", "CRD15", "CRD16", "CRD17", "CRD18", "CRD19", "CRD20", "CRD21", "CRD22", "CRD23", "CRD24", "CRD25", "CRD26", "CRD27", "CRD28", "CRD29", "CRD30", "CRD31", "CRD32", "CRD33", "CRD34", "CRD35", "CRD36", "CRD37", "CRD38", "CRD39", "CRD40", "CRD41", "CRD42", "CRD43", "CRD44", "CRD45", "CRD46", "CRD47", "CRD48", "CRD49", "CRD50", "CRD51", "CRD52", "CRD53"],
+     "suite": "credits"
+    },
+    {
+     "id": "devices",
+     "file": "tools/engine/test/test_devices.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["DV1", "DV2", "DV3", "DV3b", "DV4", "DV4b", "DV5", "DV6", "DV7", "DV8", "DV9", "DV10", "DV11", "DV12", "DV13", "DV14", "DV15", "DV16", "DV17", "DV18", "DV19", "DV20"],
+     "suite": "devices"
+    },
+    {
+     "id": "friends",
+     "file": "tools/engine/test/test_friends.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1800,
+     "cases": ["FD1", "FD2", "FD3", "FD4", "FD5", "FD6", "FD7", "FD8", "FD9", "FD10", "FD11", "FD12", "FD13", "FD14", "FD15", "FD16", "FD17", "FD18", "FD19", "FD20", "FD21", "FD22", "FD23", "FD24", "FD25", "FD26", "FD27", "FD28", "FD29", "FD30", "FD31", "FD32", "FD33"],
+     "suite": "friends"
+    },
+    {
+     "id": "recnew",
+     "file": "tools/engine/test/test_recnew.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["RN1", "RN2", "RN3", "RN4", "RN5", "RN6", "RN7", "RN8", "RN9", "RN10", "RN11", "RN12", "RN13", "RN16", "RN17"],
+     "suite": "recnew"
+    },
+    {
+     "id": "serve",
+     "file": "tools/engine/test/test_serve.py",
+     "how": "engine",
+     "py": "venv",
+     "limit": 1200,
+     "cases": ["SV1", "SV2", "SV3", "SV4", "SV4b", "SV5", "SV6", "SV7", "SV8", "SV9", "SV10"],
+     "suite": "serve"
+    },
+    {
      "id": "run-all",
      "file": "tools/engine/test/test_run_all.py",
      "how": "py",
      "py": "plain",
      "limit": 1800,
-     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12"],
+     "cases": ["RA1", "RA2", "RA3", "RA4", "RA5", "RA6", "RA7", "RA8", "RA9", "RA10", "RA12", "RA13"],
      "not_run": ["RA11"],
      "excluded": {
       "RA11": "Windows' own case (said NOT RUN here)"

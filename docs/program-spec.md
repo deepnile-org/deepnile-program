@@ -6823,8 +6823,9 @@ profile.json, no child of the network.
    MSI's version: the installed engine reads its release from release.txt (the MSI's version) and refuses a profile of
    another release (release-profile-spec 4.4 step 3; profile.inc). Without this check the MSI would install children
    that never start.
-3. `-Node`'s file: its SHA-256 read; its `--selftest` exits 0 within 60 s and its first line ends with `(<version>)`, the
-   version the profile's mt-node child names.
+3. `-Node`'s file: its SHA-256 read; its `--selftest` exits 0 within 60 s and its first line ends with `(<version>)` or
+   `(<version> (<note>))`, the version the profile's mt-node child names (since v9.8u, round 962, mt-node's version
+   string carries a note after the version; round P157c).
 4. The stage takes, into its root (the engine's `{bin}`): every file FILES.txt names (its lines that do not start with
    `#`: a name, its size, its SHA-256, a note), each read again after its copy and stopped on a size or SHA-256 other
    than its line's; profile.json (step 2's bytes); mt-node.exe (step 3's file, its SHA-256 again after the copy: the file
@@ -13149,7 +13150,8 @@ owner on this computer (neither the home nor a joined one): `not_ready` `{"for":
     `confirmed`, `confirming_total`, `staked`, `proof_age_s` and `as_of` are null, `confirming` is empty, `proven`
     false, `stale` true; `id` and `home` are still given.
 - **`credits.history {"before"?, "limit"?}`** -> `{"items":[row...],"more":bool,"next"}`. `limit` 1 to 50 (default
-  20; a larger one is taken as 50); `before` is an earlier answer's `next` and nothing else (the page never makes
+  20; a larger one is taken as 50) counts the source's rows read, so after the day totals below an answer can hold
+  fewer rows with `more` true (P157a: the page follows `more`, never a count); `before` is an earlier answer's `next` and nothing else (the page never makes
   one). A row: `{"t","kind","credits","state","until"?,"peer"?,"peak"?}`.
   - `kind`: `earned`, `spent`, `sent`, `received`, `welcome`, `held`, `returned`. `state`: `confirmed` or `confirming`
     (then `until` says when it can be sent). `peer`: the other owner's public id, on `sent` and `received` alone.

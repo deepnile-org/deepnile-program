@@ -545,12 +545,12 @@ def build(kind, v, out=None, stage_dir=None, extra=None):
     return sh(args)
 
 
-LICENCES_LINUX = ("DeepNile.txt", "monocypher.md", "katex.txt", "OFL-OpenSans.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt")   # a stage with no set (P145)
+LICENCES_LINUX = ("DeepNile.txt", "bip39.txt", "monocypher.md", "katex.txt", "OFL-OpenSans.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt")   # a stage with no set (P145); P157c: bip39.txt in LICENSES.txt's order ("all | always" there since 10 Dec, plan 12 step 4), never added here
 
 
 def licence_names(sf):
     """the licence texts the stage carries, by its own list, in its order; the suite's stage is built with no set, so
-    they must be exactly the six of a Linux package without one, each a file of the folder, and nothing else in it"""
+    they must be exactly the seven of a Linux package without one, each a file of the folder, and nothing else in it"""
     listed = [ln.split(" | ")[0].strip() for ln in sf["licenses/LICENSES.txt"][0].decode("utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
     have = sorted(rel[len("licenses/"):] for rel in sf if rel.startswith("licenses/"))
     if tuple(listed) != LICENCES_LINUX or have != sorted(listed + ["LICENSES.txt"]):

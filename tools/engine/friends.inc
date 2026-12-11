@@ -494,6 +494,10 @@ static void frs_look() {
             frs_notify(true);
         }
     }
+    // P157d: 143.4's asks stop when a run of the engine's own begins, so an ask already timed then is dropped, not asked
+    // (P156, FD17's log: one `invite-status` reached the node after the run's `invite-new`). The answer's own test above
+    // (`matters`): an invite that showed when the node went, or no run at all
+    if (g_inv_next && !((g_fr.recheck && g_fr.state == "showing") || (g_fr.state == "idle" && !g_fr.asking && owner_exists()))) g_inv_next = 0;
     if ((g_inv_want || (g_inv_next && now >= g_inv_next)) && !g_inv_ask.valid()) {
         g_inv_want = false; g_inv_next = 0; g_inv_asks++;
         string host = n->check_host, tok = n->ctl_token; int port = n->check_port;

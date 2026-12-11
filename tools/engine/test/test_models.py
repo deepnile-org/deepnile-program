@@ -597,7 +597,9 @@ def md18():
         s = Shell(e.data, page="main/index.html").start(); p = s.page
         wait_js(p, "DNE.state === 'up' && !document.getElementById('give').hidden && document.getElementById('gauge-card').textContent.length > 0", 15000)
         empty = p.evaluate("[!!document.querySelector('#gauge-card dn-gauge'), document.getElementById('gauge-card').textContent]")
-        ok &= empty[0] is False and "once models come" in empty[1]; notes.append(f"no catalogue: a dial {empty[0]}, '{empty[1][-60:]}'")
+        # P157b: P138's second pass made words.js's gv.nomodel "You set it here once the network releases its models."
+        # (results/p138/review.md); the case still named the first text ("once models come"), so it failed on the text alone
+        ok &= empty[0] is False and "once the network releases its models" in empty[1]; notes.append(f"no catalogue: a dial {empty[0]}, '{empty[1][-60:]}'")
     finally:
         if s: s.close()
         close(e, c, d)
@@ -928,7 +930,11 @@ def md30():
         if shots:
             p.screenshot(path=os.path.join(shots, "md30-held-ar-dark.png"))
         ar = p.evaluate("[...document.querySelectorAll('#mo-cards .mo-line')].map(x => x.textContent)")
-        line = "2 run at a time; the other 1 wait on its disk until another computer asks for one."
+        # P157b: P138 made words.js's mo.disk "It runs {l} at a time. The other {d} wait on its disk ..." (results/p138/
+        # review.md), and P156 showed its one part in the plural ("The other 1 wait"): one part waiting is said by the
+        # singular key mo.disk1 (models.js asks DNCountKey("mo.disk", d), as mo.big and mo.holdn; the key itself is the
+        # manager's words.js change of P157b). This case's plan holds 3 parts and runs 2: one waits
+        line = "It runs 2 at a time. The other one waits on its disk until another computer asks for it."
         ok = (any("can hold 3" in x for x in first) and line in first and line in held and sorted(listed(c)[0]["runs"] or []) == [[0, 2], [2, 3]]
               and any("يشغّل 2 منها في كل مرة" in x for x in ar))
         report("MD30", ok, f"before: {first}; held: {held}; runs {runs}; Arabic: {ar}")
@@ -1086,7 +1092,8 @@ def head_model_ask(seed, name, ask):
     return man, mh["files"][0]["part"]["template"]["model"]
 
 
-def release_models(rp, v, manifests):   # release_model's way, with several model-manifest targets in one targets.json
+def release_models(rp, v, manifests, bset=None):   # release_model's way, with several model-manifest targets in one targets.json
+    """bset (P157b, for test_talk.py's catalogue): the release's {bin} too, as release_model's"""
     t, s, ts = (os.path.join(rp.T, x) for x in ("targets.json", "snapshot.json", "timestamp.json"))
     os.makedirs(os.path.join(rp.TG, "models"), exist_ok=True)
     files = []
@@ -1095,6 +1102,8 @@ def release_models(rp, v, manifests):   # release_model's way, with several mode
         files.append("models/" + name + "=" + man)
         shutil.copyfile(man, os.path.join(rp.TG, "models", name))
     rp.rel("targets", "--files", ",".join(files), "--version", "0.1.0", "--pv", "1", "--stage", "1.0", "--kind", "model-manifest", "--out", t, "--meta-version", str(v))
+    if bset:
+        bin_targets(t, bset, "0.1.0")
     rp.rel("sign", "--file", t, "--key", rp.kp("targets"))
     rp.rel("snapshot", "--targets", t, "--out", s, "--version", str(v)); rp.rel("sign", "--file", s, "--key", rp.kp("snapshot"))
     rp.rel("timestamp", "--snapshot", s, "--out", ts, "--version", str(v), "--days", "1"); rp.rel("sign", "--file", ts, "--key", rp.kp("timestamp"))
@@ -1166,8 +1175,12 @@ def md36():
 
 
 # ---------------------------------------------------------------- sections 160 and 161 (P149): written, not run
-def node_engine(rp=None, members=False, mode="normal"):
-    """an engine whose node is the stand-in (MD22's way): the node's marks folder, the engine, its channel, its data"""
+def node_engine(rp=None, members=False, mode="normal", manifest=None):
+    """an engine whose node is the stand-in (MD22's way): the node's marks folder, the engine, its channel, its data.
+    manifest (P157b): the model's manifest released WITH this engine's {bin} as signed targets. A repository made before
+    the {bin} (MD42 to MD51 passed `TU.Repo(); release_model(rp, 1, dead_publisher(..))`) names no file of this release:
+    the install check waits ("no signed targets name this release", program-spec 97) and no child, the node included,
+    ever starts; P156's MD46 to MD51 failed so, the node never up and never asked (their first run anywhere)"""
     marks = tempdir("dn-nmarks-")
     p = json.load(open(os.path.join(ROOT, "tools", "release", "profile.json"), encoding="utf-8"))
     p["release"] = "0.1.0"
@@ -1176,13 +1189,23 @@ def node_engine(rp=None, members=False, mode="normal"):
             ch["argv"] = [os.path.join(HERE, "fake_node.py"), mode, marks, ch["version"]]; ch["start_s"] = 2   # mode (MD45): `exit2`, a node that is never up
     bset = bin_set(p)
     room = os.path.join(marks, "room.json"); json.dump({"ram_free_mb": 100000, "card_free_mb": -1, "disk_free_mb": 100000, "card_unified": False}, open(room, "w"))
+    if rp is None and manifest:
+        rp = TU.Repo(); release_model(rp, 1, manifest, bset=bset)
     rp = rp or fresh(bset)
     e, c, d = engine(rp, "--profile", os.path.join(bset, "profile.json"), "--bin", bset, "--fake-sensors", room)
     return marks, e, c, d
 
 
-def node_up(marks, timeout=30):
-    return wait_for(lambda: glob.glob(os.path.join(marks, "node-*.txt")) or glob.glob(os.path.join(marks, "*.json")), timeout)
+def node_up(marks, timeout=30, c=None):
+    """the stand-in node started (its own node-PID.json; P157b: not any .json of the folder, which room.json and
+    dial.json matched at once, so the cases went on before the node was there); with c, also the engine's own word that
+    the node is up (state.get's mt-node "up"), then the store's door told to it (node-store-PID.txt: the engine's
+    g_store_node is up, which the dial (161), the rows (168) and the telling (169) read; 156.1)"""
+    ok = wait_for(lambda: glob.glob(os.path.join(marks, "node-[0-9]*.json")), timeout)
+    if ok and c is not None:
+        ok = wait_for(lambda: any(ch["name"] == "mt-node" and ch["state"] == "up" for ch in c.call("state.get")["r"]["children"]), timeout)
+        ok = ok and wait_for(lambda: glob.glob(os.path.join(marks, "node-store-*.txt")), 10)
+    return ok
 
 
 def status_file(e, lines, age=0):
@@ -1267,10 +1290,14 @@ def dials(marks):
     return sorted(out, key=lambda x: x["mono"])
 
 
-def dead_publisher(tag):
+def dead_publisher(tag, common_alive=False):
+    """the manifest with every source dead; common_alive (P157b, MD43): the common part's kept, so that a unit's own
+    holders are the ones looked for (a download takes the common part first, and every card of the model holds it: 161.2)"""
     m = json.loads(json.dumps(M))
     for f in m["files"]:
         FILES[f["sha256"]] = entry_bytes(f)
+        if common_alive and f["part"].get("common"):
+            continue
         f["sources"] = [{"url": "http://127.0.0.1:1/dead/model.gguf", "ranges": f["sources"][0]["ranges"]}]
     p = os.path.join(T, "manifest-%s.json" % tag); json.dump(m, open(p, "w"))
     return p
@@ -1285,12 +1312,11 @@ def md42():
     """161 (PS-I1, PS-I3): the publisher dead and no holder in the manifest; a card of the node's view names the model,
     covers the unit and carries a store door; the stand-in node's `dial ... store` answers the suite's own server: the
     job waits in NEEDS_PEER_YES with its figure before any byte is asked, then ends DONE from the holder"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("dial"))   # P157b: released with the {bin} (node_engine)
     try:
-        if " " in e.data:
-            report("MD42", True, "SKIP: the data folder's path holds a space, which the node's dial line cannot name (161.3): run it where it holds none"); return
-        c.call("model.watch"); node_up(marks); reset()
+        # P157b: no skip for a data folder whose path holds a space (every engtest folder's does, "dn engine ..."): 167
+        # (P151) closed 161.3's gap with the quoted dial, so the case runs on every system now (P156: skipped as PASS)
+        c.call("model.watch"); node_up(marks, c=c); reset()
         lo, hi = unit_layers(c, 0)
         cards_put(e, {"aa-holder.card": card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001)})
         json.dump({"answer": "ok 127.0.0.1:%d" % PORT}, open(os.path.join(marks, "dial.json"), "w"))
@@ -1313,12 +1339,11 @@ def md43():
     """161.2, 161.3 (PS-I5): cards that are no holder of the file are never dialed (no field 21, port 0, a field of three
     bytes, another model, layers that do not cover the unit, a .card.gone, a file over 1,200 bytes); of six holders four
     are dialed; a node that does not know `store` is asked once and said once"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial2"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("dial2", common_alive=True))   # P157b: released with the {bin} (node_engine); the common part from its publisher
     try:
-        if " " in e.data:
-            report("MD43", True, "SKIP: the data folder's path holds a space (161.3)"); return
-        c.call("model.watch"); node_up(marks); reset()
+        # P157b: no skip (167 closed 161.3's gap); a quoted line's card is read from the node's own cut ("path"), and to a
+        # quoted line an older node is one with no quoted form (167.2: its own log line)
+        c.call("model.watch"); node_up(marks, c=c); reset()
         h = MID[:32].lower(); lo, hi = unit_layers(c, 1)
         bad = {"b1-nodoor.card": card_bytes(h, 0, hi + 5), "b2-port0.card": card_bytes(h, 0, hi + 5, 0), "b3-three.card": card_bytes(h, 0, hi + 5, b"\x01\x02\x03"),
                "b4-other.card": card_bytes("cd" * 16, 0, hi + 5, 41002), "b5-gone.card.gone": card_bytes(h, 0, hi + 5, 41003), "b6-big.card": card_bytes(h, 0, hi + 5, 41004) + b"x" * 1300}
@@ -1331,11 +1356,11 @@ def md43():
         cards_put(e, {"c%d-holder.card" % i: card_bytes(h, 0, hi + 5, 42000 + i) for i in range(6)})
         j2 = c.call("model.fetch", {"model": MID, "parts": [1]})["r"]["job"]
         end2 = job_done(c, j2, 120)
-        named = sorted({os.path.basename(x["line"].split(" ")[1].replace("\\", "/")) for x in dials(marks)})
+        named = sorted({os.path.basename((x.get("path") or x["line"].split(" ")[1]).replace("\\", "/")) for x in dials(marks)})
         os.remove(os.path.join(marks, "dial.json"))   # the suite's own mark, outside the lab's tree: an older node from here on
         j3 = c.call("model.fetch", {"model": MID, "parts": [1]})["r"]["job"]
         end3 = job_done(c, j3, 120); after = [x for x in dials(marks) if x["said"].startswith("err a port")]
-        said = e.log().count("does not know a store's door")
+        said = e.log().count("has no quoted form" if " " in e.data or '"' in e.data else "does not know a store's door")   # 167.2 (P157b)
         ok = none == 0 and end1 and end1["d"]["state"] == "FAILED" and named == ["c0-holder.card", "c1-holder.card", "c2-holder.card", "c3-holder.card"] and end2 and end2["d"]["state"] == "FAILED" and len(after) == 1 and said == 1
         report("MD43", ok, f"seven files that are no holder: {none} dials, the job {end1 and end1['d']['state']}; six holders: dialed {named}; an older node: asked {len(after)} time(s), said {said} time(s)")
     finally:
@@ -1345,14 +1370,12 @@ def md43():
 def md44():
     """161.6: the first holder answers 404 for the file (it does not hold it), the second holds it: the file comes whole
     from the second, within the owner's yes"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial3"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("dial3"))   # P157b: released with the {bin} (node_engine)
     empty = Srv(("127.0.0.1", 0), type("H404", (http.server.BaseHTTPRequestHandler,), {"do_GET": lambda s: (s.send_response(404), s.end_headers()), "log_message": lambda s, *a: None}))
     threading.Thread(target=empty.serve_forever, daemon=True).start()
     try:
-        if " " in e.data:
-            report("MD44", True, "SKIP: the data folder's path holds a space (161.3)"); return
-        c.call("model.watch"); node_up(marks); reset()
+        # P157b: no skip (167 closed 161.3's gap)
+        c.call("model.watch"); node_up(marks, c=c); reset()
         h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
         cards_put(e, {"a1.card": card_bytes(h, 0, hi + 5, 41001), "a2.card": card_bytes(h, 0, hi + 5, 41002)})
         json.dump({"by_name": {"a1.card": "ok 127.0.0.1:%d" % empty.server_address[1], "a2.card": "ok 127.0.0.1:%d" % PORT}}, open(os.path.join(marks, "dial.json"), "w"))
@@ -1374,11 +1397,9 @@ def md45():
     """161.6 (round P150, 166.2): the node is down (it leaves at once, every start): a card of the model lies in the
     folder, yet no holder is dialed; the download fails as it does with no holder, with the publisher's reason, and it
     never waits for the owner's yes"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("dial4"))
-    marks, e, c, d = node_engine(rp, mode="exit2")
+    marks, e, c, d = node_engine(manifest=dead_publisher("dial4"), mode="exit2")   # P157b: released with the {bin} (node_engine)
     try:
-        if " " in e.data:
-            report("MD45", True, "SKIP: the data folder's path holds a space (161.3)"); return
+        # P157b: no skip (167 closed 161.3's gap; a node that is down is dialed by no form)
         c.call("model.watch"); reset()
         h = MID[:32].lower()
         cards_put(e, {"a1.card": card_bytes(h, 0, 40, 41001)})
@@ -1429,10 +1450,9 @@ def peer_fetch(c, unit, timeout=120):
 def md46():
     """167 (QD-I1, QD-I2): the data folder's path holds a space: the dial line carries the card's path as one quoted
     word, which the node reads back as the same path; the file comes from the holder"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("q1"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("q1"))   # P157b: released with the {bin} (node_engine)
     try:
-        c.call("model.watch"); node_up(marks); reset()
+        c.call("model.watch"); node_up(marks, c=c); reset()
         lo, hi = unit_layers(c, 0)
         cards_put(e, {"aa-holder.card": card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001)})
         dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
@@ -1450,10 +1470,9 @@ def md46():
 def md47():
     """167.2 (QD-I3): a node with no quoted form answers its older error: no holder is asked, it is said once, and no
     quoted line is sent again in that node's run; the download fails as it does with no holder"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("q2"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("q2"))   # P157b: released with the {bin} (node_engine)
     try:
-        c.call("model.watch"); node_up(marks); reset()
+        c.call("model.watch"); node_up(marks, c=c); reset()
         lo, hi = unit_layers(c, 0)
         cards_put(e, {"a%d.card" % i: card_bytes(MID[:32].lower(), 0, max(hi, 1), 41001 + i) for i in range(3)})
         dial_script(marks, quoted=False, answer="ok 127.0.0.1:%d" % PORT)
@@ -1471,10 +1490,9 @@ def md48():
     """168 (HR-I1 to HR-I3): the node's rows first: a row by its block, then the folder's cards no row names, then a row
     by a part on disk; a row with no card, a row whose card is not in the folder and a row of another form are left; no
     card's name and no key in the log"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("h1"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("h1"))   # P157b: released with the {bin} (node_engine)
     try:
-        c.call("model.watch"); node_up(marks); reset()
+        c.call("model.watch"); node_up(marks, c=c); reset()
         h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
         cards_put(e, {"a%d.card" % i: card_bytes(h, 0, hi + 5, 41001 + i) for i in (1, 2, 3)})
         key = "6b" * 32   # the test cards' key (card_bytes: 32 bytes of 'k'), no device's
@@ -1500,10 +1518,9 @@ def md48():
 def md49():
     """168.4 (HR-I4): a node with no `dir holders` is asked once in its run and said once; the cards folder is read as
     before and the file comes from its holder"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("h2"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("h2"))   # P157b: released with the {bin} (node_engine)
     try:
-        c.call("model.watch"); node_up(marks); reset()
+        c.call("model.watch"); node_up(marks, c=c); reset()
         h = MID[:32].lower(); lo, hi = unit_layers(c, 0); lo1, hi1 = unit_layers(c, 1)
         cards_put(e, {"aa-holder.card": card_bytes(h, 0, max(hi, hi1) + 5, 41001)})
         dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)   # no "holders": the `dir` usage line
@@ -1521,10 +1538,9 @@ def md50():
     """169 (SD-I1, SD-I3): each chunk of a unit's file that came from a holder and passed its hash is told to the node
     as `dir pay seeded DEVICE MODEL UNIT BYTES`: the holder's key from its card, the model's hash, the unit's number;
     their bytes are the file's; the log holds no key and no figure of them"""
-    rp = TU.Repo(); release_model(rp, 1, dead_publisher("s1"))
-    marks, e, c, d = node_engine(rp)
+    marks, e, c, d = node_engine(manifest=dead_publisher("s1"))   # P157b: released with the {bin} (node_engine)
     try:
-        c.call("model.watch"); node_up(marks); reset()
+        c.call("model.watch"); node_up(marks, c=c); reset()
         h = MID[:32].lower(); lo, hi = unit_layers(c, 1)
         cards_put(e, {"aa-holder.card": card_bytes(h, 0, hi + 5, 41001)})
         dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
@@ -1552,16 +1568,18 @@ def md51():
     for name, pay, want_lines, phrase in (("a node with no such line", {}, lambda n: n == 1, "signs no count of a holder's work"),
                                           ("a refusal", {"seeded": "err pay seeded: own"}, lambda n: n >= 1, "left uncounted by this computer's node (own)"),
                                           ("no answer", {"seeded": "silent"}, lambda n: n >= 1, "left uncounted by this computer's node (no answer)")):
-        rp = TU.Repo(); release_model(rp, 1, dead_publisher("s2"))
-        marks, e, c, d = node_engine(rp)
+        marks, e, c, d = node_engine(manifest=dead_publisher("s2"))   # P157b: released with the {bin} (node_engine)
         try:
-            c.call("model.watch"); node_up(marks); reset()
+            c.call("model.watch"); node_up(marks, c=c); reset()
             h = MID[:32].lower(); lo, hi = unit_layers(c, 0)
             cards_put(e, {"aa-holder.card": card_bytes(h, 0, hi + 5, 41001)})
             dial_script(marks, answer="ok 127.0.0.1:%d" % PORT)
             json.dump(pay, open(os.path.join(marks, "pay.json"), "w"))
             w, end = peer_fetch(c, 0)
             wait_for(lambda: phrase in e.log(), 10)
+            # P157b: the stand-in keeps a line after its answer, and its "silent" answer is a 3 s sleep, past the engine's
+            # 2 s wait: the line is in its file a second after the engine said "no answer" (P156's run read it before: 0)
+            wait_for(lambda: want_lines(len(pay_lines(marks, "seeded"))), 10)
             n = len(pay_lines(marks, "seeded"))
             good = end and end["d"]["state"] == "DONE" and end["d"]["source"] == "peer" and store_ok(e, ENT[0]) and want_lines(n) and e.log().count(phrase) == 1
             out.append((name, bool(good), f"{end and end['d']['state']}, {n} line(s), said {e.log().count(phrase)} time(s)"))

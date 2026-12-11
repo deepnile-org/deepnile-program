@@ -21,7 +21,9 @@ PAT = re.compile(r'"([A-Za-z0-9_.\-]+)":\s*\[("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|
 COUNTED = {"ad.row": "12m", "tk.done": "12m", "hp.v.ahead": "12m", "hp.v.behind": "12m", "hp.badn": "2m", "mo.holdn": "2m", "mo.big": "2m",
            "fr.on": "2m", "ty.serving": "12m",
            "cr.unit": "1", "cr.b.ing": "1", "cr.b.ings": "1", "cr.d.send": "1", "cr.d.left": "1", "cr.f.over": "1",
-           "cr.b.ing0": "1", "cr.b.sending": "1"}   # the forms each counted text keeps beside its own (one, two, Arabic's 11 and more)
+           "cr.b.ing0": "1", "cr.b.sending": "1",
+           "mo.disk": "1"}   # the forms each counted text keeps beside its own (one, two, Arabic's 11 and more)
+# P157b: mo.disk ("The other {d} wait on its disk") said one part in the plural (P156's MD30): its form for one, mo.disk1
 # one name for one thing: a word the round replaced does not come back (136.2)
 BANNED_EN = [r"\bpiece\b", r"\bthe first run\b", r"\bin this build\b", r"\bupload line\b", r"\bcarry traffic\b", r"\ba relay\b", r"\bcompute it\b"]
 BANNED_AR = ["غيغابايت", "ميغابايت", "حاول مجددًا", "افحص مجددًا", "كلمات الاسترداد", "مسؤول الجهاز", "الـMac", "الماك", "أول تشغيل", "التشغيل الأول", "قطعة"]
@@ -127,7 +129,10 @@ TESTS = {"WD1": wd1, "WD2": wd2, "WD3": wd3, "WD4": wd4, "WD5": wd5, "WD6": wd6}
 # sections 155 and 158.1 (round P148): the lines of a second look that the node's own forms asked for, and the honest
 # form of a day of confirmation
 P148_KEYS = ["cr.p.ahp", "cr.p.ohp", "cr.h.aside", "cr.h.asidefor", "cr.h.back", "cr.h.backfor", "cr.h.gone", "cr.h.gonefor", "cr.h.part", "cr.h.partfor", "dv.out"]
-P148_HOLES = {"cr.p.ahp": ["{name}", "{n}"], "cr.p.ohp": ["{name}"], "dv.out": ["{day}"]}
+# P157b: dv.out keeps no day since round P153b (program-spec 175.1, decision 294: "is set to give it no work", no node
+# enforces the rule yet); P156 failed WD7 on the {day} this list still asked of it. dv.out is checked for the opposite
+P148_HOLES = {"cr.p.ahp": ["{name}", "{n}"], "cr.p.ohp": ["{name}"]}
+P148_NODAY = {"dv.out": ("is set to give it no work", "ومن المقرر ألا تسند إليه عملًا")}   # 175.1: its words, and no {day}
 P148_DAYS = ["cr.b.ing", "cr.b.ing1", "cr.b.ings", "cr.b.ings1", "cr.b.last", "cr.h.ing"]   # 158.1
 
 
@@ -148,6 +153,7 @@ def wd7():
         hits += [f"{k}: {x}" for x in P147_EN if x in en.lower()]
         holes += [f"{k}: {h}" for h in P148_HOLES.get(k, []) for t in (en, ar) if h not in t]
     dated = [k for k in ("cr.p.ahp", "cr.p.ohp") if k in allk and any("{day}" in t for t in allk[k])]
+    dated += [k for k, (we, wa) in P148_NODAY.items() if k in allk and (any("{day}" in t for t in allk[k]) or we not in allk[k][0] or wa not in allk[k][1])]   # P157b: 175.1
     early = [k for k in P148_DAYS if k in allk and ("{day} at the earliest" not in allk[k][0] or "{day} على أقرب تقدير" not in allk[k][1])]
     report("WD7", not miss and not hits and not holes and not dated and not early,
            f"{len(P148_KEYS)} lines of section 155 and {len(P148_DAYS)} of 158.1; missing in a language: {miss or 'none'}; a word they must not hold: {hits or 'none'}; "

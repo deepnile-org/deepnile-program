@@ -1843,6 +1843,10 @@ static bool cr_op(const std::shared_ptr<Client>& c, const J& id, const string& o
     if (!devs_paired()) { J d = J::obj(); d.set("for", "id.owner.new"); c->error(id, "not_ready", "err.not_ready", d); return true; }
     if (op == "credits.watch") {
         { std::lock_guard<std::mutex> cg(c->mu); c->subs[id.n] = "credits"; }
+        // P157a (138.4: "at each change of the source's mark"): the first watch takes the mark at once. Taken at the
+        // supervisor's next turn instead (up to 100 ms on), a change made in between became the first mark and was
+        // never said: the page kept its figures and no stale line came (MW49 in P156, one run in two)
+        if (!g_cr_mark_known) { g_cr_mark = g_cr->mark(); g_cr_mark_known = true; g_cr_next = mono_ms() + scaled(1); }
         c->reply(id, J::obj());
         return true;
     }

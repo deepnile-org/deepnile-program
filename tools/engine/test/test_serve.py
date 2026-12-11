@@ -215,6 +215,10 @@ def sv6():
         agree(c)
         port = wait_for(lambda: door(e), 10)
         told = wait_for(lambda: [x for x in store_lines(e) if x["line"] == "store-port %s" % port and x["said"] == "ok %s" % port], 10)
+        # P157c: the node's file holds its line before its answer is even sent, and the engine reads that answer on its
+        # next pass (156.2: every 100 ms, outside its lock), so the log's line comes after it; counted at once, it was 0
+        # (P156). Waited for (5 s), then counted: said once
+        wait_for(lambda: "admitted the store's door" in e.log(), 5)
         adm = e.log().count("admitted the store's door")
         c.call("offer.set", {"on": False})
         shut = wait_for(lambda: door(e) is None, 10)

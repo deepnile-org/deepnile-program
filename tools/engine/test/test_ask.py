@@ -1879,7 +1879,11 @@ def as52():
         for name, cf, rf, want in (("the card short, memory for 5,000", 1024 + 2000, 3072 + 10000, "fits"),
                                    ("the card short, memory for 4,000 only", 1024 + 2000, 3072 + 4000, "memory"),
                                    ("the card's room, memory for 2,500", 1024 + 5000, 3072 + 2500, "fits")):
-            write_json(e.sensors_file, dict(ROOM, card_free_mb=cf, ram_free_mb=rf))
+            # P157b: the card one of its own (card_unified false), as test_models' setroom and test_share's room say it: a
+            # Mac's real card is unified, and a room that left the key out took the Mac's own flag (section 74, MAC-I3: a
+            # shared memory's card has no room beyond the RAM's), so on the Mac "the card's room, memory for 2,500" was
+            # memory's refusal (P156's Mac run), right for a unified card and not this case's separate one
+            write_json(e.sensors_file, dict(ROOM, card_free_mb=cf, ram_free_mb=rf, card_unified=False))
             if want == "fits":
                 got = wait_for(lambda: quote(c, conv, "x").get("fits") is True, 5)
             else:
@@ -1986,9 +1990,18 @@ def as67():
         collect(c, s2)
         n_heads = len(heads(e))
     finally:
-        c.close(); e.close()   # the engine's own stop: the second head's close
-    wait_for(lambda: len(stops(e)) >= 2, 15)
-    last = [o for o in head_ops(e) if o.get("op") == "close"][len(idle):]   # the files in their time's order: the second head's
+        # P157b: the engine's own stop by engine.quit, its folder kept: e.close() removes e.base, and with it e.marks, so the
+        # second head's ops were read from a folder that no longer was (P156: "the close at the engine's stop []")
+        c.close()
+        try:
+            e.quit(15)
+        except Exception:
+            pass
+    try:
+        wait_for(lambda: len(stops(e)) >= 2, 15)
+        last = [o for o in head_ops(e) if o.get("op") == "close"][len(idle):]   # the files in their time's order: the second head's
+    finally:
+        e.close()
     ok = bool(closed) and n_heads == 2 and idle == [{"op": "close", "why": "idle"}] and last == [{"op": "close"}]
     report("AS67", ok, f"closed after its idle time {bool(closed)}; that close {idle}; the close at the engine's stop {last}")
 

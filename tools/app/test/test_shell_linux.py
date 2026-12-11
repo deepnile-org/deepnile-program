@@ -3075,7 +3075,7 @@ def sh28():
             names = s.page.evaluate(SH28_LIST) or []
             wv = [n for n in names if "WebView2" in n]
             kx = [n for n in names if n.startswith("KaTeX")]
-            good = len(kx) == 1 and len(wv) == (1 if want == "windows" else 0) and len(names) == (5 if want == "windows" else 4)
+            good = len(kx) == 1 and len(wv) == (1 if want == "windows" else 0) and len(names) == (9 if want == "windows" else 8)
             ok &= good
             out.append(f"{lang}: {len(names)} lines, WebView2's {len(wv)}, KaTeX's {kx[0] if kx else None!r}")
         report("SH28", ok, "; ".join(out))

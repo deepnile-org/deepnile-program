@@ -515,23 +515,30 @@ def dv16():
     finally:
         e.close()
 
-    def pre(e):
-        home_keys(e)
-        os.makedirs(os.path.join(e.data, "keys"), exist_ok=True)
-        with open(os.path.join(e.data, "keys", "own-keys.txt"), "w", encoding="ascii", newline="\n") as f:
-            f.write(MAC + "\n")
-        script(e, raw="")       # a node that answers nothing to the list
-    e, c, ok_up = up(True, pre)
+    # P157d: this half wrote the file before the engine's start on a computer with no owner yet (home_keys alone: the
+    # owner is made by up()'s id.owner.new), and 146.1 writes the file of a computer with no owner empty at once, so
+    # OK-I2 was never reached (P156: "kept False"; and with `and` the list was then never asked, so "now" failed after
+    # it). OK-I2 is a run of a computer that HAS its owner: a home made by a first run, then the engine started again on
+    # the same folder with a node that answers nothing to the list
+    e, c, ok_up = home([dev(SELF, home=1, self_=1, up_=1, seen=0), dev(MAC, MAC_NAME, "macOS 26.6", up_=1, seen=0)])
     try:
+        known(c, 2)
+        had = wait_for(lambda: own_keys(e) == [MAC], 10)
+        c.close()
+        e.quit()
+        script(e, raw="")       # a node that answers nothing to the list
+        e.start()
+        c = e.chan()
+        again = wait_for(lambda: node_state(c) == "up", 20)
         wait_for(lambda: False, 1.5)
-        kept = own_keys(e) == [MAC] and lst(c).get("known") is False
+        kept = bool(had) and bool(again) and own_keys(e) == [MAC] and lst(c).get("known") is False
         script(e, lines=[dev(SELF, home=1, self_=1, up_=1, seen=0), dev(LAP, LAP_NAME, "Ubuntu 24.04", up_=1, seen=0)])
-        c.call("device.rename", {"id": SELF[:16], "name": "x"})   # (refused or not: the list is asked again)
+        lst(c)                  # (the list watched: asked again until it comes)
         now = wait_for(lambda: own_keys(e) == [LAP], 40 * e.scale + 10)
         c.close()
     finally:
         e.close()
-    report("DV16", none and ok_up and kept and bool(now), f"a computer with no owner: no file {none}; the node silent: the file's key kept {kept}; the list known: the file is the list's {bool(now)} (OK-I2, OK-I3)")
+    report("DV16", none and ok_up and kept and bool(now), f"a computer with no owner: no file {none}; the node silent after the engine's restart: the file's key kept {kept}; the list known: the file is the list's {bool(now)} (OK-I2, OK-I3)")
 
 
 def dv17():
@@ -657,6 +664,11 @@ def dv20():
     try:
         known(c, 3)
         wait_for(lambda: c.call("credits.get").get("ok"), 10)
+        # P157d: fake_node.py plays `say_once` (154.6's `pay` event) only at the engine's next `dir pay` line, and once the
+        # PAY line is read the engine asks again only while a page watches credits (credits.inc's crn_look): without the
+        # watch the event never came (P156). A real node says the event by itself; the watch stands in for that, as in
+        # DV18 and test_credits' CRD40
+        c.call("credits.watch")
         got = wait_for(lambda: (lambda by: by if by.get(MAC_NAME, {}).get("out_until") else None)({d.get("name"): d for d in lst(c).get("devices", [])}), 30) or {}
         me, mac, lap = got.get("This PC", {}), got.get(MAC_NAME, {}), got.get(LAP_NAME, {})
         ok1 = (me.get("out_until") == (day + 3) * 86400 and "check" not in me and mac.get("out_until") == soon + 5 * 86400 and mac.get("check") == "held"

@@ -83,7 +83,9 @@ def mw33():
         p = w.p
         p.evaluate("DNMain.go('talk')")
         p.evaluate("document.getElementById('menu-btn').click()")
-        menu = p.evaluate("[...document.querySelectorAll('#menu [data-place]')].map(b => b.getAttribute('data-place'))")
+        # P157d: the rows a person sees. Since P140 (138.5) the menu holds a Credits row after "My friends", hidden while
+        # there is no source (this case's node has none: CRD-I8, as test_credits_ui MW46 reads it); P156 counted it
+        menu = p.evaluate("[...document.querySelectorAll('#menu [data-place]')].filter(b => !b.hidden).map(b => b.getAttribute('data-place'))")
         second = p.evaluate("(() => { const b = document.querySelectorAll('#menu [data-place]')[1]; return [b.querySelector('b').textContent, b.querySelector('dn-icon').getAttribute('name'), b.querySelector('small').textContent]; })()")
         click(w, "#menu [data-place=friends]")
         shown = waitj(p, "!document.getElementById('place-friends').hidden && document.getElementById('menu').hidden && !!document.querySelector('#fr-list .fr-none')", 12000)
@@ -386,15 +388,23 @@ def mw44():
         b = p.evaluate(HAVE)
         open_still = w.q("#fr-card .dn-code") == GROUPED and b["code"] is None
         quiet = entered(w) == []
+        # P157d: the home's half judged and its window closed BEFORE the joined computer's opens: each Win starts its
+        # own sync Playwright (test_shell's Shell.start), and a second one in the same thread while the first runs stops
+        # with "using Playwright Sync API inside the asyncio loop" (P156), leaving the second frame running (its Popen
+        # came first, and Win could not close a Shell that never returned)
+        home_ok = (w.node_ok and a["say"] == w.w("fr.link.bad") and a["menu"] and a["code"] is None and left["menu"] and left["code"] is None and left["say"] is None
+                   and b["say"] == w.w("fr.f.busy") and open_still and quiet)
+        text = p.evaluate("document.body.innerText")
+        w.close()
+        w = None
         j = joined_win(TWO)
         place(j, 2)
         link_in(j, "135792468")
         waitj(j.p, "!!document.getElementById('fr-linksay') && !document.getElementById('fr-linksay').hidden", 6000)
         c = j.p.evaluate(HAVE)
         jquiet = taken(j.e, "frpake") == []
-        text = p.evaluate("document.body.innerText") + j.p.evaluate("document.body.innerText")
-        ok = (w.node_ok and j.node_ok and a["say"] == w.w("fr.link.bad") and a["menu"] and a["code"] is None and left["menu"] and left["code"] is None and left["say"] is None
-              and b["say"] == w.w("fr.f.busy") and open_still and quiet and c["say"] == j.w("fr.link.nothome") and c["hidden"] and jquiet and "135792468" not in text and "135 792 468" not in text)
+        text += j.p.evaluate("document.body.innerText")
+        ok = (home_ok and j.node_ok and c["say"] == j.w("fr.link.nothome") and c["hidden"] and jquiet and "135792468" not in text and "135 792 468" not in text)
         report("MW44", ok, f"a link that is not whole: \"{a['say']}\", the two buttons still there {a['menu']}, no field {a['code'] is None}; a link taken, then another place and back: the "
                f"fields gone {left['menu'] and left['code'] is None} and no words left {left['say'] is None}; with a code of this computer's own open: \"{b['say']}\", the open card untouched "
                f"{open_still}, the node asked nothing {quiet}; on a joined computer: \"{c['say']}\", the card hidden {c['hidden']}, the node asked nothing {jquiet}; the refused link's digits "
@@ -402,7 +412,8 @@ def mw44():
     finally:
         if j:
             j.close()
-        w.close()
+        if w:
+            w.close()
 
 
 def mw45():
@@ -681,7 +692,10 @@ def mw64():
             click(w, "#fr-card [data-f=go]")
             said = waitj(p, f"(document.querySelector('#fr-card .m-bad') || {{}}).textContent === {w.w(want)!r}", 6000)
             f = p.evaluate(KCARD)
-            raw = word in p.evaluate("document.body.innerText")
+            # P157d: the page's own sentence for `used` holds the word itself ("Someone has already used this invite
+            # link...", words.js fr.k.f.used since P143), so the node's word is looked for in the page with that sentence
+            # taken out: anywhere else it is still the node's word shown (LK-I17)
+            raw = word in p.evaluate("document.body.innerText").replace(w.w(want), "")
             ends.append((word, bool(said) and (f["gap"] == w.w("fr.k.gap") if gap else f["gap"] is None) and not raw))
             click(w, "#fr-card [data-c=ok]")
             waitj(p, "!!document.querySelector('#fr-card [data-c=new]')", 6000)
@@ -737,6 +751,11 @@ def mw65():
         e_ = p.evaluate(KCARD)
         out.append(("Back", e_["menu"] and e_["ready"] is None))
         quiet = takes(w) == []
+        # P157d: the home's page read and its window closed BEFORE the joined computer's opens (one sync Playwright at a
+        # time in a thread; P156 broke here with "using Playwright Sync API inside the asyncio loop": see MW44)
+        home_ok, unseen = w.node_ok, nowhere(w, live)
+        w.close()
+        w = None
         j = joined_win(TWO)
         place(j, 2)
         invite_in(j, live)
@@ -744,13 +763,14 @@ def mw65():
         f = j.p.evaluate(KCARD)
         out.append(("a joined computer", f["linksay"] == j.w("fr.link.nothome") and f["hidden"]))
         jquiet = [x for x in taken(j.e) if x.startswith("dir friend invite-")] == []
-        unseen = nowhere(w, live) and nowhere(j, live)
-        ok = w.node_ok and j.node_ok and all(g for _, g in out) and quiet and jquiet and unseen
+        unseen = unseen and nowhere(j, live)
+        ok = home_ok and j.node_ok and all(g for _, g in out) and quiet and jquiet and unseen
         report("MW65", ok, f"before the card: {out}; the node asked to take nothing on either computer {quiet}/{jquiet}; the text nowhere in either page's document {unseen} (140.3, LK-I10, LK-I12)")
     finally:
         if j:
             j.close()
-        w.close()
+        if w:
+            w.close()
 
 
 def mw66():

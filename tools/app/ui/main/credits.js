@@ -142,14 +142,17 @@
   }
   /* a page the engine was still reading is asked again where it stopped; else the history from its top */
   function refresh() { getNow(); if (S.hist.pend === "more") histMore(); else histTop(); }
+  /* P157a (138.4): the watch first, then the asks. Asked first, a change between the engine's answer and the watch's
+     start was said to nobody, and the place kept figures that were no longer so until the next change (MW49 in P156) */
   function load() {
     if (DNE.state !== "up" || !S.on) return;
-    refresh();
-    if (S.sub !== null || S.asking) return;
+    if (S.sub !== null) { refresh(); return; }
+    if (S.asking) return;
     S.asking = true;
     DNE.watch("credits.watch", function (ev, d) { if (ev === "credits" && d && d.what === "changed" && shownNow()) refresh(); }).then(function (m) {   /* CRD-I12: the event carries no figure; the page asks again */
       S.asking = false;
-      if (m.ok) { S.sub = m.sub; if (!shownNow()) leave(); }
+      if (m.ok) { S.sub = m.sub; if (!shownNow()) { leave(); return; } }
+      refresh();
     });
   }
   /* nothing typed and no draft outlives the place (CRD-I6) */

@@ -6,6 +6,7 @@ engine with test_ask.py's profile, fake head and fake members (tools/engine/test
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -14,8 +15,48 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_shell import ROOT, Shell, frame_hwnd, u32, wait_js  # noqa: E402
 from engtest import report, run, tempdir, wait_for  # noqa: E402
+import engtest  # noqa: E402  (P157b: cat_release starts a copy of the engine beside a release.txt)
 from test_kit import JS_KT2  # noqa: E402
 import test_ask as TA  # noqa: E402  (tools/engine/test, on the path by test_shell)
+
+
+def cat_release(e, models):
+    """P157b: the models [(id, name)] in the engine's catalogue, for an engine TA.prepare made and nothing started yet.
+    The picker's line (160.3) reads model.list's `net`, and model.list and the event model.net carry catalogue models
+    alone (models.inc model_list; dn_engine.cpp net_look): a model the frame knows only by --test-runs is listed by its
+    running members, with no state, ever (P156: MW98 to MW100's every line empty). So: test_models' made-up manifest under
+    each id, released with this engine's {bin} (test_models.node_engine's way: a {bin} of its own, the suite's Python by
+    the venv launcher under the profile's own name, so that the install check admits the children) from a test
+    repository the engine trusts, and the engine a copy beside a release.txt of 0.1.0 (test_update.engine_at's way).
+    Returns engtest.EXE as it was: the caller puts it back after the start"""
+    import test_models as TM   # noqa: E402  (its made-up model's manifest; imported here alone: it builds its files at import)
+    TU = TM.TU
+    mans = []
+    for mid, name in models:
+        m = json.loads(json.dumps(TM.M))
+        m["model"]["name"] = name
+        for f in m["files"]:
+            f["part"]["template"]["model"] = mid
+        p = os.path.join(tempdir("dn-tcat-"), "manifest.json")
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(m, fh)
+        mans.append(p)
+    e.prof["release"] = "0.1.0"
+    bset = os.path.join(tempdir("dn-tbin-"), "bin"); os.makedirs(bset)
+    engtest.bin_launcher(bset, TA.PYEXE)   # the profile names TA.PYEXE: the same name, a program the set holds
+    TA.write_json(os.path.join(bset, "profile.json"), e.prof)
+    rp = TU.Repo(); TM.release_models(rp, 1, mans, bset=bset)
+    e.cat_repo = rp
+    x = e.extra
+    x[x.index("--profile") + 1] = os.path.join(bset, "profile.json")
+    x[x.index("--bin") + 1] = bset
+    x += ["--update-mirror", rp.url, "--update-root", rp.root, "--update-no-log"]
+    d = tempdir("dn-tupeng-")
+    exe = os.path.join(d, "dn-engine.exe" if TU.WIN else "dn-engine"); shutil.copy(TU.ENGINE, exe)
+    with open(os.path.join(d, "release.txt"), "w") as fh:
+        fh.write("0.1.0")
+    keep = engtest.EXE; engtest.EXE = exe
+    return keep
 
 SHOTS = os.environ.get("DN_SHOTS")   # a folder: each case leaves its screenshots there (for the founder's review)
 
@@ -23,7 +64,7 @@ SHOTS = os.environ.get("DN_SHOTS")   # a folder: each case leaves its screenshot
 class Talk:
     """an engine with a chain of fakes, an owner past the first run, and the main window on it"""
 
-    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=(), edit=None, pre=None):
+    def __init__(self, head="normal", head_file=True, runs=None, member="normal", share=None, shell_extra=(), edit=None, pre=None, catalogue=None):
         self.e = TA.prepare(head, runs, True, head_file, member=member)
         if edit:   # the prepared profile changed before the engine reads it (section 134: the head-serve it names)
             edit(self.e.prof)
@@ -31,7 +72,14 @@ class Talk:
         if pre:    # round P150 (166.2): files and profile changed with the prepared engine in hand (TA.partly_files)
             pre(self.e)
             TA.write_json(os.path.join(self.e.base, "profile.json"), self.e.prof)
-        self.e.start()
+        keep = None
+        if catalogue:   # P157b: the models named in the engine's catalogue (cat_release)
+            keep = cat_release(self.e, catalogue)
+        try:
+            self.e.start()
+        finally:
+            if keep:
+                engtest.EXE = keep
         c = self.e.chan()
         docs = c.call("legal.get")["r"]["docs"]
         c.call("legal.agree", {"versions": {d["id"]: d["version"] for d in docs}})
@@ -42,6 +90,8 @@ class Talk:
         c.call("id.recovery.check", {"at": [1, 2], "words": words[:2]})
         c.call("first.measure")
         c.call("first.finish")
+        if catalogue:   # P157b: the catalogue read from the test repository (test_models.engine's order: after the first run)
+            c.call("update.check", timeout=30)
         self.c = c
         self.s = Shell(self.e.data, page="main/index.html", extra=list(shell_extra))
         try:
@@ -886,7 +936,7 @@ def mw98():
     want = {"SLOW": ("far or slow", "بعيدة أو بطيئة"), "AT_RISK": ("on a single computer", "على جهاز واحد فقط"),
             "NOT_AVAILABLE": ("Not available now", "غير متاح الآن"), "UNKNOWN": ("can't tell yet", "لم يتضح بعد"), "AVAILABLE": ("", "")}
     out = []
-    t = Talk()
+    t = Talk(catalogue=[(TA.MODEL, "A test model")])   # P157b: the model in the catalogue (cat_release), as every model a member runs is
     try:
         t.ready()
         for st, (en, ar) in want.items():
@@ -934,7 +984,8 @@ def mw99():
     """160.3: with two models in the catalogue, the one that is not available and is not the chosen one is greyed in the
     picker: it carries its line, cannot be picked by a click, and the chosen model stays; back to available it can be
     picked again"""
-    t = Talk(runs=list(TA.RUNS) + [dict(r, model=M2, name="A second test model") for r in TA.RUNS])
+    t = Talk(runs=list(TA.RUNS) + [dict(r, model=M2, name="A second test model") for r in TA.RUNS],
+             catalogue=[(TA.MODEL, "A test model"), (M2, "A second test model")])   # P157b: --test-runs lists no model in model.list (cat_release)
     try:
         t.ready()
         two = wait_for(lambda: len(t.c.call("model.list")["r"]) == 2, 10, 0.3)
@@ -968,7 +1019,7 @@ def mw99():
 def mw100():
     """160.3: a model whose answer needs other computers, and the node's word that it is not available: the box says so
     in words in the place of its hint, nothing is sent, and the box opens by itself when the model is back"""
-    t = Talk(head="choose", pre=TA.partly_files)
+    t = Talk(head="choose", pre=TA.partly_files, catalogue=[(TA.MODEL, "A test model")])   # P157b: model.net comes for a catalogue model alone (cat_release)
     try:
         fits = t.ready(60)
         net_file(t, "NOT_AVAILABLE", 1700000100)

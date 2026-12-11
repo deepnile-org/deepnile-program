@@ -289,6 +289,9 @@ def owner(line):
 
 
 PAY_LOCK = threading.Lock()
+MARK_LOCK = threading.Lock()   # P157a: one append at a time to a MARKDIR file: on Windows two connections' threads
+                               # appending at once overwrote each other's line (the C runtime's append is a seek, then
+                               # a write), and a suite read a line that is not JSON (CRD20, CRD53 in P156)
 PAYP = {"held": None, "asking": None, "anchors": set(), "floor_known": False}   # the one page the node holds, the one it asks for, the marks of the pages above
 
 
@@ -403,7 +406,7 @@ def holders(line):
     else:
         out = "".join("HOLDER key=%s block=%s disk=%s door=%s card=%s\n" % (r.get("key", "a" * 64), r.get("block", "-"), r.get("disk", "-"), r.get("door", 40123), r.get("card", "-")) for r in hs)
         out += "ok %d\n" % len(hs)
-    with open(os.path.join(mark, f"node-holders-{pid}.txt"), "a", encoding="utf-8") as f:
+    with MARK_LOCK, open(os.path.join(mark, f"node-holders-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "said": out.split("\n")[0], "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
     return out
 
@@ -440,7 +443,7 @@ def dial(line):
     else:
         name = os.path.basename(w[1].replace("\\", "/"))
         out = sc.get("by_name", {}).get(name, sc.get("answer", "err the card names no store door"))
-    with open(os.path.join(mark, f"node-dial-{pid}.txt"), "a", encoding="utf-8") as f:
+    with MARK_LOCK, open(os.path.join(mark, f"node-dial-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "path": w[1] if len(w) > 1 else "", "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
     return out + "\n" if out else ""
 
@@ -473,7 +476,7 @@ def store(line):
         out = "err port %s is one of the open ports (a member's door)" % w[1]
     else:
         out = "ok " + w[1]
-    with open(os.path.join(mark, f"node-store-{pid}.txt"), "a", encoding="utf-8") as f:
+    with MARK_LOCK, open(os.path.join(mark, f"node-store-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "said": out, "mono": mono(), "at": time.time(), "pid": pid}) + "\n")
     return out + "\n" if out else ""
 
@@ -481,7 +484,7 @@ def store(line):
 def pay(line):
     """one `dir pay` line: kept in MARKDIR/node-pay-<pid>.txt with the first line of its answer (`said`), then answered"""
     out = pay_answer(line)
-    with open(os.path.join(mark, f"node-pay-{pid}.txt"), "a", encoding="utf-8") as f:
+    with MARK_LOCK, open(os.path.join(mark, f"node-pay-{pid}.txt"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"line": line, "said": out.split("\n")[0], "mono": mono()}) + "\n")
     return out
 

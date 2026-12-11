@@ -272,9 +272,10 @@ def page_text(pg):
 
 
 # round P145 (E.14 (m)): the licence texts a Linux package carries, from tools/installer/licenses through
-# stage_licenses.py: these always, and the second list only with the network's set (--set)
+# stage_licenses.py: these always, and the second list only with the network's set (--set). P157c: bip39.txt ("all |
+# always" in LICENSES.txt since 10 Dec, plan 12 step 4) was never added here (Windows' IN1 and IN17 failed on it in P156)
 LIC_SRC = os.path.join(ROOT, "tools", "installer", "licenses")
-LIC_LINUX = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "katex.txt", "monocypher.md"]
+LIC_LINUX = ["DeepNile.txt", "OFL-Cairo.txt", "OFL-JetBrainsMono.txt", "OFL-OpenSans.txt", "bip39.txt", "katex.txt", "monocypher.md"]
 LIC_SET = ["blst.txt", "llama.cpp.txt", "llamafile-sgemm.txt", "lz4.txt", "zstd.txt"]
 
 
@@ -1215,7 +1216,7 @@ def il18():
         out["files"] = not bad and not mode_bad and not os.path.exists(os.path.join(c.prog, "FILES.txt"))
         if bad or mode_bad:
             out["files_why"] = {"bad": bad, "modes": mode_bad}
-        out["licences"] = licences_bad(os.path.join(c.prog, "licenses"), True) or "eleven texts and their list"   # P145: with the set
+        out["licences"] = licences_bad(os.path.join(c.prog, "licenses"), True) or "twelve texts and their list"   # P145: with the set (P157c: twelve, bip39.txt)
         # the installed engine, started as the Mac's IM10 starts it (4 Dec, P98's owed IL18): the frame starts its engine
         # only at its page's request or at sign-in, never at the setup's handover, so nothing had started it and the
         # channel never answered. --profile: a test's engine reads no profile without it (52); the installed one, so its
@@ -1243,7 +1244,7 @@ def il18():
             out["engine"] = [x.split(" ", 1)[-1][:200] for x in elog.splitlines() if "PROFILE" in x or "mt-node" in x][:5]
         out["first trust shipped"] = read(os.path.join(e.data, "updates", "metadata", "root.json"), "rb") == read(os.path.join(MD, "root.json"), "rb")
         n = len(os.listdir(S))
-        ok = (out["build.sh"] and out["installed"] and out["files"] and out["licences"] == "eleven texts and their list"
+        ok = (out["build.sh"] and out["installed"] and out["files"] and out["licences"] == "twelve texts and their list"
               and out["check"] == {"state": "ok", "why": None, "files": []}
               and out.get("mt-node up") and out["hashed"] == (n, n) and out["profile signed"] and out["first trust shipped"])
         report("IL18", ok, str(out))

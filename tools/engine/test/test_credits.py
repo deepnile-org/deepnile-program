@@ -532,6 +532,12 @@ def pay_now(e):
         return json.load(f)
 
 
+def pay_line_is(x, what):
+    """P157a: a line of that word, matched as a whole word: `dir pay send` is not `dir pay sends` (the reading's own
+    line since P144, 138.11), which a bare prefix took as a send in CRD18, CRD19, CRD20, CRD23, CRD24, CRD28"""
+    return what is None or x == "dir pay " + what or x.startswith("dir pay " + what + " ")
+
+
 def pay_lines(e, what=None):
     """the `dir pay` lines the node was given, in order"""
     import glob
@@ -539,7 +545,7 @@ def pay_lines(e, what=None):
     for fn in sorted(glob.glob(os.path.join(e.marks, "node-pay-*.txt"))):
         with open(fn, encoding="utf-8") as f:
             out += [json.loads(x)["line"] for x in f if x.strip()]
-    return [x for x in out if what is None or x.startswith("dir pay " + what)]
+    return [x for x in out if pay_line_is(x, what)]
 
 
 def pay_said(e, what=None):
@@ -549,7 +555,7 @@ def pay_said(e, what=None):
     for fn in sorted(glob.glob(os.path.join(e.marks, "node-pay-*.txt"))):
         with open(fn, encoding="utf-8") as f:
             out += [(json.loads(x)["line"], json.loads(x).get("said", "")) for x in f if x.strip()]
-    return [s for ln, s in out if what is None or ln.startswith("dir pay " + what)]
+    return [s for ln, s in out if pay_line_is(ln, what)]
 
 
 def node_home(script_it=True, **change):
@@ -731,7 +737,10 @@ def crd20():
 def crd21():
     """a transfer's fates: the node's events, each refusal's word, applied replaced by the ledger's own entry"""
     out = []
-    e, c, ok_up = node_home(fate=[[0.3, "registered", 0], [0.5, "applied", 0]])
+    # P157a: the fate's steps are real seconds (fake_node.py), not the test's clock: 0.3 s of `waiting` was over before
+    # the first page came on Windows (the history's first page is pending for the node's page_delay and an event), so
+    # the top row was first seen `registered`. 1.5 s and 1.0 s leave each state long enough to be read
+    e, c, ok_up = node_home(fate=[[1.5, "registered", 0], [1.0, "applied", 0]])
     try:
         there(c)
         c.call("credits.watch")
@@ -1201,11 +1210,14 @@ def work_history():
     """two earned entries of one day (each under a thousandth alone), a spent one of that day, a transfer, an earned entry
     of the day before; the newest last, as pay.json holds them"""
     t = D0 - DAY
+    # P157a: the two later days of confirmation are counted from TODAY (W_NOW), not from D0: D0 is 9 Dec 2025, so
+    # W_DAY + 30 was already behind the engine's clock and the row read "confirmed" (150.1: confirming only while its
+    # day is ahead of the engine's clock; credits.inc, crn_rows)
     return [{"kind": "earned", "time": t - DAY + 50, "amount": 5000000, "until": W_DAY - 2, "wepoch": W_DAY - 2, "channel": CH, "wu": 77, "tier": 2, "m": 3},
             {"kind": "sent", "time": t + 10, "amount": 2000000, "other": A_PEER, "id": "3" * 64},
             {"kind": "spent", "time": t + 20, "amount": 2500, "wepoch": W_DAY - 1, "ticket": TK, "channel": CH, "wu": 5},
-            {"kind": "earned", "time": t + 30, "amount": 700, "until": W_DAY + 30, "wepoch": W_DAY - 1, "channel": CH, "wu": WU1, "tier": 1, "m": 3},
-            {"kind": "earned", "time": t + 40, "amount": 600, "until": W_DAY + 29, "wepoch": W_DAY - 1, "channel": CH, "wu": WU2, "tier": 2, "m": 3}]
+            {"kind": "earned", "time": t + 30, "amount": 700, "until": W_NOW + 30, "wepoch": W_DAY - 1, "channel": CH, "wu": WU1, "tier": 1, "m": 3},
+            {"kind": "earned", "time": t + 40, "amount": 600, "until": W_NOW + 29, "wepoch": W_DAY - 1, "channel": CH, "wu": WU2, "tier": 2, "m": 3}]
 
 
 def crd34():
@@ -1220,7 +1232,7 @@ def crd34():
             r = page(c).get("r") or {}
             items = r.get("items") or []
             kinds = [(x.get("kind"), x.get("credits"), x.get("t"), x.get("state"), x.get("until")) for x in items]
-            until = (W_DAY + 30) * DAY if neww else None
+            until = (W_NOW + 30) * DAY if neww else None   # P157a: today's count (work_history)
             want = [("earned", 1, day0, "confirming" if neww else "confirmed", until), ("spent", 2, day0, "confirmed", None), ("sent", 2000, t + 10, "confirmed", None),
                     ("earned", 5000, day0 - DAY, "confirmed", None)]
             names = sorted({k for x in items for k in x})
@@ -1404,6 +1416,10 @@ def crd39():
     try:
         there(c)
         first = read(c, lambda x: len(x.get("penalties") or []) == 1, 20)
+        # P157a: a page watches. fake_node.py says a `say_once` event only at the next `dir pay` line, and with no page
+        # watching the engine sends none after its first reading (credits.inc, crn_look: every 30 s only while
+        # watched), so the `penalty` events below were never said and no reading came
+        c.call("credits.watch")
         out = []
         for name, raw in (("not read yet", "err pay penalties: not read yet\n"), ("a cut answer", "PEN device=- level=3 state=held withheld=0 until=%d applied=1 changed=1\n" % (SOON + DAY)),
                           ("another form", "SEND id=1\nok\n")):
@@ -1530,8 +1546,13 @@ def crd42():
         kinds = [x.get("kinds") for x in rows]
         kwant = [{"answers": 2, "passing": 1, "files": 0, "finding": 0}, {"answers": 1, "passing": 0, "files": 1, "finding": 0}, {"answers": 2, "passing": 1, "files": 0, "finding": 1}, None]
         bare = all(set(x) == {"t", "state", "pieces", "accepted", "refused", "waiting", "kinds"} for x in rows)
-        text = json.dumps(g) + e.log()
-        quiet = "c0de" not in text and "channel" not in text.lower().replace("channel major", "")
+        # P157a: the word "channel" is looked for in the answer and in the log's CREDITS lines, the channels' ids (c0de...)
+        # in the answer and the whole log. The log's own CHANNEL tag (each client's "connected", "hello", "gone":
+        # program-spec 16) names the engine's channel to its pages, not a piece of work, and failed the case at once
+        log = e.log()
+        text = json.dumps(g) + log
+        said = json.dumps(g).lower() + "".join(x.lower() for x in log.splitlines() if " CREDITS " in x)
+        quiet = "c0de" not in text and "channel" not in said
         asked = [x for x in pay_lines(e, "counts") if x != "dir pay counts"]
         report("CRD42", bool(ok_up and got == want and kinds == kwant and bare and quiet and len(set(asked)) == 3),
                f"the rows {got} (expected {want}); the kinds {kinds}; a row's fields closed {bare}; no channel in the answer or the log {quiet}; days whose lists were asked {sorted(set(asked))} (164.1, 164.2, WK-I1)")
@@ -1571,6 +1592,7 @@ def crd44():
         g = read(c, lambda r: r.get("confirmed") is not None)
         none = g.get("work", 0) is None
         work2 = [dict(WORK[0], more=7), dict(WORK[1], state="later"), WORK[2]]
+        c.call("credits.watch")   # P157a: as CRD39: the `work` event is said only at a line, and only a watched page brings one
         e.pay.pop("counts_raw", None)
         pay_script(e, work=work2, say_once="work")
         g2 = read(c, lambda r: isinstance(r.get("work"), list) and len(r["work"]) == 2)
@@ -1585,32 +1607,42 @@ def crd44():
 def crd45():
     """164.5, section 151: a removed computer is asked nothing about work; the event `work` asks a reading; the events
     `params` and `evidence` ask none"""
+    # P157a: the frame changed, the checks kept. The case watched the page and then wanted no `dir pay status` for 3 s,
+    # but a watched page brings a reading every 30 s of the test's clock (1.5 s here; credits.inc, crn_look), and
+    # fake_node.py says a `say_once` event only at a `dir pay` line, so the very reading that carried `params` broke
+    # "quiet". Now no page watches while the three events are played: each rides the address check of a draft (a line
+    # that asks no reading, as CRD24 does), so a status line after it can come from the event alone. The page watches
+    # only for the last part (a removed computer: its readings ask nothing of work)
     e, c, ok_up = node_home(w=True, x=True, y=True, work=WORK)
     try:
         there(c)
         read(c, lambda r: isinstance(r.get("work"), list))
-        c.call("credits.watch")
         wait_for(lambda: False, 1.0)
         n0 = len(pay_lines(e, "status"))
-        pay_script(e, say_once="params")
-        get(c)
-        wait_for(lambda: False, 1.5)
-        pay_script(e, say_once="evidence")
-        get(c)
-        wait_for(lambda: False, 1.5)
-        quiet = len(pay_lines(e, "status")) == n0
+        said = []
+        for word in ("params", "evidence"):
+            pay_script(e, say_once=word)
+            c.call("credits.send", {"to": A_PEER, "credits": 1000})   # its `dir pay check` line carries the event
+            said.append("say_once" not in pay_now(e))
+            wait_for(lambda: False, 1.5)
+        quiet = len(pay_lines(e, "status")) == n0 and all(said)
         pay_script(e, say_once="work")
-        get(c)
+        c.call("credits.send", {"to": A_PEER, "credits": 1000})
         again = bool(wait_for(lambda: len(pay_lines(e, "status")) > n0, 6))
         pay_script(e, removed=True, say_once="removed")
+        c.call("credits.send", {"to": A_PEER, "credits": 1000})
         g = read(c, lambda r: r.get("removed") is True)
         n1 = len(pay_lines(e, "counts")) + len(pay_lines(e, "work"))
+        s1 = len(pay_lines(e, "status"))
+        c.call("credits.watch")
         pay_script(e, say_once="balance")
         get(c)
-        wait_for(lambda: False, 2.0)
+        wait_for(lambda: False, 3.0)
         n2 = len(pay_lines(e, "counts")) + len(pay_lines(e, "work"))
-        ok = ok_up and quiet and again and g.get("work", 0) is None and g.get("debt", 0) is None and n2 == n1
-        report("CRD45", bool(ok), f"`params` and `evidence` ask no reading {quiet}; `work` asks one {again}; removed: work {g.get('work', 'absent')}, no work question after it {n2 == n1} (164.1, 164.5, 165.1)")
+        read_after = len(pay_lines(e, "status")) > s1   # the removed computer was read again, and asked nothing of work
+        ok = ok_up and quiet and again and g.get("work", 0) is None and g.get("debt", 0) is None and n2 == n1 and read_after
+        report("CRD45", bool(ok), f"`params` and `evidence` ask no reading {quiet} (both said {all(said)}); `work` asks one {again}; removed: work {g.get('work', 'absent')}, "
+               f"no work question after it {n2 == n1} ({'read again' if read_after else 'NOT read again'}) (164.1, 164.5, 165.1)")
         c.close()
     finally:
         e.close()
@@ -1623,6 +1655,7 @@ def crd46():
         there(c)
         g = read(c, lambda r: r.get("debt") is not None)
         ok1 = ok_up and g.get("debt") == 2500 and g.get("confirmed") == 0 and g.get("can_send") == 0 and g.get("denied", 0) is None
+        c.call("credits.watch")   # P157a: as CRD39: the `balance` event is said only at a line, and only a watched page brings one
         pay_script(e, debt=0, credits=5000000, sendable=5000000, say_once="balance")
         g2 = read(c, lambda r: r.get("debt") == 0)
         ok2 = g2.get("debt") == 0 and g2.get("confirmed") == 5000
@@ -1653,8 +1686,10 @@ def l10_history():
     return [{"kind": "lab", "time": D0 - 9 * DAY, "amount": 60000000},
             {"kind": "repaid", "time": D0 - 5 * DAY + 100, "amount": 2000000},
             {"kind": "pool-in", "time": D0 - 4 * DAY + 50, "amount": 9000000},
-            {"kind": "pool-work", "time": D0 - 3 * DAY + 100, "amount": 1500000, "until": E0 + 5},
-            {"kind": "pool-work", "time": D0 - 3 * DAY + 200, "amount": 2500999, "until": E0 + 6},
+            # P157a: the days of confirmation counted from today (W_NOW): E0 + 6 (15 Dec 2025) was behind the engine's
+            # clock, so the day's row read "confirmed" (165.2, 150.1)
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 100, "amount": 1500000, "until": W_NOW + 5},
+            {"kind": "pool-work", "time": D0 - 3 * DAY + 200, "amount": 2500999, "until": W_NOW + 6},
             {"kind": "pool-out", "time": D0 - 2 * DAY + 50, "amount": 9000000},
             {"kind": "pool-back", "time": D0 - 2 * DAY + 100, "amount": 700400},
             {"kind": "pool-back", "time": D0 - 2 * DAY + 200, "amount": 700700}]
@@ -1669,7 +1704,7 @@ def crd48():
         h = page(c, 20)
         items = (h.get("r") or {}).get("items") or []
         got = [(x.get("kind"), x.get("credits"), x.get("t"), x.get("state"), x.get("until")) for x in items]
-        want = [("refund", 1401, (E0 - 2) * DAY, "confirmed", None), ("helped", 4000, (E0 - 3) * DAY, "confirming", (E0 + 6) * DAY), ("madeup", 2000, D0 - 5 * DAY + 100, "confirmed", None),
+        want = [("refund", 1401, (E0 - 2) * DAY, "confirmed", None), ("helped", 4000, (E0 - 3) * DAY, "confirming", (W_NOW + 6) * DAY), ("madeup", 2000, D0 - 5 * DAY + 100, "confirmed", None),
                 ("test", 60000, D0 - 9 * DAY, "confirmed", None)]
         bare = all(set(x) <= {"t", "kind", "credits", "state", "until"} for x in items)
         text = json.dumps(h) + e.log()

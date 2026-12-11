@@ -419,10 +419,11 @@ def fd13():
 
 
 def fd14():
-    """P142: the real node's words for a run that failed, each as the engine's own; `found` is a step of joining"""
+    """P142: the real node's words for a run that failed, each as the engine's own; `found` is a step of joining.
+    P157d: `not found` is `not_found` since 143.7 (P145; FD27 checks it too); this case was written before it and said `code`"""
     out = []
     for word, want in (("expired", "timeout"), ("5 wrong tries", "tries"), ("your own code", "own"), ("old owner", "own"), ("clocks apart", "clock"), ("too many friends", "full"),
-                       ("wrong code", "code"), ("not found", "code"), ("no answer", "no_answer"), ("bad offer", "no_answer"), ("no link pairing", "no_answer"),
+                       ("wrong code", "code"), ("not found", "not_found"), ("no answer", "no_answer"), ("bad offer", "no_answer"), ("no link pairing", "no_answer"),
                        ("not approved", "other"), ("peers file", "other"), ("a word of a later node", "other")):
         enter = {"answer": "ok", "events": [[0.1, {"state": "looking", "dropped": 0}], [0.2, {"state": "found"}], [0.3, {"state": "pairing"}], [0.4, {"state": "failed", "why": word}]]}
         e, c, ok_up = home([], pake={"enter": enter})
@@ -538,7 +539,9 @@ def fd17():
         t0 = time.time()
         r = c.call("friend.invite", {"name": C_NAME})
         rr = r.get("r") or {}
-        lines = [x for x in taken(e) if x.startswith("dir friend invite-")]
+        # P157d: `dir friend invite-status` is asked at the node's start since 143.4 (P145), after this case was written:
+        # it is not a line of this invite, so it is not counted among them
+        lines = [x for x in taken(e) if x.startswith("dir friend invite-") and not x.startswith("dir friend invite-status")]
         pk = [x.split(" ")[1] for x in taken(e, "frpake")]
         i1 = invite(c) or {}
         busy = err(c.call("friend.invite", {"name": "Another"}))
@@ -1027,7 +1030,8 @@ def fd29():
                 c.call("friend.invite.cancel")
                 wait_for(lambda: invite(c) is None, 5)
                 continue
-            out.append((name, ok_up and err(r) == "bad_request" and (r.get("err", {}).get("d") or {}).get("why") == want and not asked and invite(c) is None, f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}; the node asked {len(asked)}"))
+            # P157d: test_pair's err() gives the pair (code, why), never the code alone: compared as a pair (written, not run, in P150)
+            out.append((name, ok_up and err(r) == ("bad_request", want) and not asked and invite(c) is None, f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}; the node asked {len(asked)}"))
         c.close()
     finally:
         e.close()
@@ -1037,7 +1041,7 @@ def fd29():
         try:
             known(c, 0)
             r = c.call("friend.invite", {"name": A_NAME, "for": FA})
-            out.append((name, ok_up and err(r) == "bad_request" and (r.get("err", {}).get("d") or {}).get("why") == want and invite(c) is None and answer not in json.dumps(r), f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}"))
+            out.append((name, ok_up and err(r) == ("bad_request", want) and invite(c) is None and answer not in json.dumps(r), f"{err(r)} {(r.get('err', {}).get('d') or {}).get('why')}"))   # P157d: err() is a pair
             c.close()
         finally:
             e.close()
@@ -1055,7 +1059,7 @@ def fd30():
         lines = [x for x in taken(e, "friend") if "invite-new" in x]
         pakes = [x for x in taken(e, "frpake") if x.startswith("pake show")]
         why = (r.get("err", {}).get("d") or {}).get("why")
-        ok = ok_up and err(r) == "not_available" and why == "old_bound" and invite(c) is None and len(lines) == 1 and not pakes
+        ok = ok_up and err(r) == ("not_available", "old_bound") and invite(c) is None and len(lines) == 1 and not pakes   # P157d: err() is the pair (code, why)
         r2 = c.call("friend.invite", {"name": A_NAME})   # the same node still makes an ordinary invite
         ok2 = r2.get("ok") and (r2.get("r") or {}).get("keyed") is True and "bound" not in (r2.get("r") or {})
         report("FD30", bool(ok and ok2), f"a node with no bound form: {err(r)} {why}; no run {invite(c) is None if not r2.get('ok') else True}; lines to the node {len(lines)}, a code asked {len(pakes)}; "
@@ -1124,7 +1128,7 @@ def fd32():
     e, c, ok_up = joined([])
     try:
         r = c.call("friend.key")
-        out.append(("a joined computer", ok_up and err(r) == "not_available" and (r.get("err", {}).get("d") or {}).get("why") == "not_home", f"{err(r)}"))
+        out.append(("a joined computer", ok_up and err(r) == ("not_available", "not_home"), f"{err(r)}"))   # P157d: err() is the pair (code, why), not the code
         c.close()
     finally:
         e.close()

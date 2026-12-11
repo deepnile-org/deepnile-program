@@ -77,11 +77,15 @@ def mw1():
         wait_js(m.p, "!document.getElementById('place-talk').hidden")
         shown = m.p.evaluate("""() => { const q = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).length;
           document.getElementById('menu-btn').click();
-          const places = [...document.querySelectorAll('#menu [data-place]')].map(b => b.getAttribute('data-place'));
+          const places = [...document.querySelectorAll('#menu [data-place]')].filter(b => !b.hidden).map(b => b.getAttribute('data-place'));
+          const cr = document.querySelector('#menu [data-place=credits]');
           document.getElementById('menu-btn').click();
-          return {input: q('textarea, .dn-input'), search: q('input[type=search], .dn-search'), rows: q('.dn-row'), places}; }""")
-        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["computers", "friends", "share", "models", "settings", "help"]
-        report("MW1", ok, f"the conversation's input (its field and its box: {shown['input']} of 2), no search {shown['search'] == 0}, no conversation rows {shown['rows'] == 0}; the menu's places: {shown['places']}")
+          return {input: q('textarea, .dn-input'), search: q('input[type=search], .dn-search'), rows: q('.dn-row'), places, credits_hidden: !!cr && cr.hidden}; }""")
+        # P157b: since P140 the menu holds a Credits row (program-spec 138.5, its third), which exists only when credits.get
+        # answers; with no source (this engine: no --credits-source) it is hidden (138.4, CRD-I8). P156 failed MW1 on that
+        # hidden row, which the list counted: the places the person sees are counted now, and the Credits row must be hidden
+        ok = ops and shown["input"] == 2 and shown["search"] == 0 and shown["rows"] == 0 and shown["places"] == ["computers", "friends", "share", "models", "settings", "help"] and shown["credits_hidden"]
+        report("MW1", ok, f"the conversation's input (its field and its box: {shown['input']} of 2), no search {shown['search'] == 0}, no conversation rows {shown['rows'] == 0}; the menu's places: {shown['places']}, Credits hidden with no source {shown['credits_hidden']}")
     finally:
         m.close()
 
@@ -874,7 +878,10 @@ def mw25():
                 good = r == {"dot": dot, "v": value, "fix": words, "btn": button}
                 line = p and p["line"]
                 want_line = [W["line"], W["licence"], W["read"]] if name == "ok" else None
-                good_parts = bool(p) and line == want_line and p["n"] == (6 if name == "ok" else 5)   # 130: KaTeX's line beside WebView2's on Windows
+                # 130: KaTeX's line beside WebView2's on Windows; P157b: 145.3 (P145, E.14 (m)) added the network's programs'
+                # four (llama.cpp and ggml, blst, Zstandard, LZ4): 8 lines and WebView2's on Windows, the card's set's beside
+                # them while ok. P156 failed MW25 on the count before 145.3 (5 and 6)
+                good_parts = bool(p) and line == want_line and p["n"] == (10 if name == "ok" else 9)
                 ok &= good and good_parts
                 notes.append(f"{lang} {name}: row {'right' if good else r}; the notices' line {'right' if good_parts else p}")
                 if name in ("asking", "fetching", "failed-disk"):
