@@ -104,9 +104,10 @@ def tree(app):
 
 
 class Case:
-    def __init__(self, name):
+    def __init__(self, name, parent="/tmp"):
         self.name = name
-        self.base = os.path.realpath(tempfile.mkdtemp(prefix="dnim-%s-" % name, dir="/tmp"))
+        os.makedirs(parent, exist_ok=True)
+        self.base = os.path.realpath(tempfile.mkdtemp(prefix="dnim-%s-" % name, dir=parent))
         self.home = os.path.join(self.base, "h")
         self.tmp = os.path.join(self.base, "t")
         self.apps = os.path.join(self.home, "Applications")
@@ -824,7 +825,10 @@ def im13():
     """119.4 (LS-I1): 93.5's step 6 in a test: the case's bundle not in LaunchServices after its drag nor after a frame
     ran from it; a runner with 0.1.1's image and --test-ls: code 0, 0.1.1 in place, the line with status 0, and the
     case's path then among LaunchServices' answers for org.deepnile.app; taken out at the end (lsregister -u), gone"""
-    c = Case("IM13")
+    # P157m: under the home, not /tmp: LaunchServices registers a bundle under /tmp (lsregister's dump names it) but never
+    # lists it for its identifier (mac-prog.sh's lsprobe, 11 Dec), and no real install lives there; a short parent keeps
+    # the case's socket paths under macOS's 104 bytes
+    c = Case("IM13", parent=os.path.expanduser("~/lab/dnim"))
     real = os.path.realpath(c.app)
     try:
         c.drag("0.1.0")
