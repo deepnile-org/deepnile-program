@@ -53,7 +53,9 @@ for s in $suites; do
     check)  cmd=(env PYTHONPATH="$TUFPATH" python3 test_check.py) ;;   # P95: the install check (program-spec 97), its sets signed by dn_release.py
     *)      cmd=(python3 "test_$name.py") ;;
   esac
-  (cd "$HERE" && timeout 1200 "${cmd[@]}" "${args[@]}") > "$OUT/$log.log" 2>&1
+  # each suite's limit: DN_SUITE_LIMIT (run_all_wsl.sh passes the unit's own, P157L: a fixed 1200 here ended the Linux
+  # models unit after 1181 s, under its 2400) or 1200 s
+  (cd "$HERE" && timeout "${DN_SUITE_LIMIT:-1200}" "${cmd[@]}" "${args[@]}") > "$OUT/$log.log" 2>&1
   c=$?; [ "$c" != 0 ] && [ "$code" = 0 ] && code=$c
   line="$(date +%H:%M) $log: $(grep -E '^== ' "$OUT/$log.log" | tail -1) $(grep -E ' FAIL' "$OUT/$log.log" | cut -c1-240 | tr '\n' ' ')"
   echo "$line" | tee -a "$OUT/summary.txt"

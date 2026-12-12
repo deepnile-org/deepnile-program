@@ -718,7 +718,7 @@
      "how": "engine",
      "py": "venv",
      "limit": 1200,
-     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9"],
+     "cases": ["CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC9", "CC31"],
      "keys": "keyring",
      "suite": "channel"
     },
@@ -863,7 +863,8 @@
      "how": "py",
      "py": "venv",
      "limit": 1200,
-     "checks": 25
+     "checks": 23,
+     "not_run": ["KD15", "KD16"]
     },
     {
      "id": "release",

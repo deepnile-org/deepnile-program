@@ -450,7 +450,7 @@ def il2():
         info, listed, kept_in, rlog, gone, stopped = remove_flow(c, False, False)
         left = program_gone(c)
         same = all(read(p, "rb") == b for p, b in files.items())
-        ok = (info is True and stopped and not left and same and listed == ["The program", "Its shortcuts", "Its start when you sign in"]
+        ok = (info is True and stopped and not left and same and listed == ["The program", "Its shortcuts", "Starting when you sign in"]
               and kept_in == c.data and gone and "REMOVE removed: the program\n" in rlog)
         report("IL2", ok, f"Settings shows the removal {info}; the installed frame stopped {stopped}; left of the program {left or 'nothing'}; "
                f"the owner's files byte for byte {same}; the window lists {listed}, keeps in the data folder {kept_in == c.data}; "

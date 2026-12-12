@@ -45,7 +45,7 @@ case "$word" in
     name="${W%%:*}"; log="$name"
     if [ "$name" != "$W" ]; then log="$name-$(echo "${W#*:}" | tr ',' '-')"; fi
     rm -f "$B/$log.log"
-    DN_KEYS="$KEYS" DN_NO_BUILD=1 limited "$LIMIT" bash "$HERE/run_linux.sh" "$B" "$W" > "$DEST.runner.txt" 2>&1
+    DN_KEYS="$KEYS" DN_NO_BUILD=1 DN_SUITE_LIMIT="$LIMIT" limited "$((LIMIT + 30))" bash "$HERE/run_linux.sh" "$B" "$W" > "$DEST.runner.txt" 2>&1
     code=$?
     if [ -f "$B/$log.log" ]; then cp "$B/$log.log" "$DEST"; else echo "(run_linux.sh wrote no $log.log)" > "$DEST"; fi
     exit $code ;;

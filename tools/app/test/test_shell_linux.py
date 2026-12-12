@@ -2400,7 +2400,7 @@ def shl14():
         _, items_ar = menu_items(m.GetLayout(0, -1, dbus.Array([], signature="s")))
         tdir_ar = str(mp.Get("com.canonical.dbusmenu", "TextDirection"))
         want_ar = [(1, "\u0627\u0641\u062a\u062d DeepNile", ""), (2, "\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629\u2026", ""),
-                   (5, PAUSE_AR, ""), (3, "", "separator"), (4, "\u0623\u063a\u0644\u0642 DeepNile", "")]
+                   (5, PAUSE_AR, ""), (3, "", "separator"), (4, "\u0627\u062e\u0631\u062c \u0645\u0646 DeepNile", "")]   # P138's words (tray.inc)
         b2 = items_ar == want_ar and tdir_ar == "rtl"
         ok &= b2
         out.append(f"with the program's language Arabic: the words as written {items_ar == want_ar}, {tdir_ar}")
@@ -2881,7 +2881,7 @@ def sb6():
 UP_PLACE = ("Version 0.2.0 is ready, but DeepNile can't install it from where it is. Move DeepNile to the Applications "
             "folder and open it from there.")
 UP_OWNER = "Version 0.2.0 is ready, but only an administrator of this Mac can install it."
-UP_OWNER_AR = "الإصدار 0.2.0 جاهز، لكن لا يستطيع تثبيته على هذا الـMac إلا مدير الجهاز."
+UP_OWNER_AR = "الإصدار 0.2.0 جاهز، لكن لا يستطيع تثبيته على جهاز Mac هذا إلا مدير الجهاز."   # P138's words (words.js up.owner)
 
 
 def shl21():
