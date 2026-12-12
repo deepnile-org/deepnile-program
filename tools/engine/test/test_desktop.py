@@ -527,20 +527,34 @@ def xcase(values, body, **env):
         dt.close()
 
 
-def dk10():
-    """88.2: the idle time from the X server's IDLETIME, with no desktop service but logind saying "in use": the X
-    server's time is the one read (third in the list, before logind); a key pressed through XTest brings it back"""
+def idle_from_x():
+    """88.2 (DK10, DK14): the idle time from the X server's IDLETIME, with no desktop service but logind saying "in use":
+    the X server's time is the one read (third in the list, before logind); a key pressed through XTest brings it back"""
     def body(dt, xs, e, c):
         known = wait_for(lambda: "idle_only" not in unavailable(c), 8)
         set_ok = c.call("offer.set", {"idle_only": True, "idle_min": 1}).get("ok")
         s1 = why(e, ["idle"])                                   # Xvfb started a few seconds ago
+        t2 = time.time()
         s2 = why(e, [], 80)                                     # a minute with no input (logind's 0 s would never give [])
+        t2 = time.time() - t2
         xs.key()
         s3 = why(e, ["idle"])
         ok = bool(known) and set_ok and s1[0] and s2[0] and s3[0] and not started(dt)
-        return ok, (f"known {bool(known)}; set {set_ok}; at first: {s1[1]}; after a minute with no input: {s2[1]}; a key through XTest: {s3[1]}; "
-                    f"services started {started(dt)}")
-    report("DK10", *xcase({"own": {"system": [LOGIN]}, "logind_display": DISPLAY, "idle_hint": False}, body))
+        return ok, (f"known {bool(known)}; set {set_ok}; at first: {s1[1]}; after a minute with no input: {s2[1]} (after {t2:.0f} s of the 80); "
+                    f"a key through XTest: {s3[1]}; services started {started(dt)}")
+    return body
+
+
+def dk10():
+    report("DK10", *xcase({"own": {"system": [LOGIN]}, "logind_display": DISPLAY, "idle_hint": False}, idle_from_x()))
+
+
+def dk14():
+    """P158 (88.2; DK10's one failure in P157's Linux list, 12 Dec): DK10 with the X thread's first reading 6 s late
+    (DN_TEST_X_LATE_MS, the engine's test switch, only with --test): the idle reading's first turn finds only logind
+    ("in use") and keeps it; the X server's answer must take its place as soon as it comes, so after a minute with no
+    input the engine says no idle condition, and a key brings it back. 0.1.112 kept logind for ever (never idle)"""
+    report("DK14", *xcase({"own": {"system": [LOGIN]}, "logind_display": DISPLAY, "idle_hint": False}, idle_from_x(), DN_TEST_X_LATE_MS="6000"))
 
 
 def dk11():
@@ -652,7 +666,7 @@ def dk13():
     report("DK13", *xcase({"own": {}}, body))
 
 
-TESTS = {"DK1": dk1, "DK2": dk2, "DK3": dk3, "DK4": dk4, "DK5": dk5, "DK6": dk6, "DK7": dk7, "DK8": dk8, "DK9": dk9, "DK10": dk10, "DK11": dk11, "DK12": dk12, "DK13": dk13}
+TESTS = {"DK1": dk1, "DK2": dk2, "DK3": dk3, "DK4": dk4, "DK5": dk5, "DK6": dk6, "DK7": dk7, "DK8": dk8, "DK9": dk9, "DK10": dk10, "DK11": dk11, "DK12": dk12, "DK13": dk13, "DK14": dk14}
 
 if __name__ == "__main__":
     if not sys.platform.startswith("linux"):

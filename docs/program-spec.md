@@ -6759,6 +6759,11 @@ the MIT-SCREEN-SAVER extension: its library, libXss, is missing on many systems 
 87.2's list becomes: 1 Mutter, 2 ScreenSaver, 3 the X server (an X11 session only), 4 logind. logind moves last: its hint
 is the coarsest, and wrong where no desktop sets it. 87.2's once-a-minute rule spares the buses; the X server's answer
 is the X thread's own, so when no source is kept and the X server answers, it is kept at once, whatever that rule.
+P158 (12 Dec, engine 0.1.113; DK10's one failure in P157's Linux list): when a source BELOW the X server is kept (logind)
+and the X server answers, the X server takes its place at once. The X thread's first reading can come after 87.2's first
+turn; that turn then kept logind, and a kept source that answers is never left, so the X server was not read again for
+the engine's life (logind's "in use": never idle). XR-I4: in an X11 session where the X server answers, the idle time
+read is never logind's for longer than one turn after the X server's first answer.
 
 ### 88.3 Full screen
 The root window's `_NET_ACTIVE_WINDOW` (EWMH, set by every window manager that follows it), and that window's
@@ -6790,6 +6795,9 @@ then seen by the X server, a film in a window by the inhibitor.
   `_NET_WM_STATE` itself, and makes input with XTest):
   - DK10 the idle time from `IDLETIME`, with logind alone on the buses saying "in use": after a minute with no input it
     reaches the setting's minute (logind's 0 s would never), and one key pressed through XTest brings it back under it.
+  - DK14 (P158, XR-I4) DK10 with the X thread's first reading 6 s late (`DN_TEST_X_LATE_MS`, the engine's test switch,
+    read only with --test): the first turn keeps logind; the X server's answer takes its place, and the case ends as
+    DK10. An engine without P158's line fails it (never idle).
   - DK11 full screen from the X server alone: no `_NET_ACTIVE_WINDOW` unavailable; the active window without the state
     not full screen, with it full screen, without it again not; an active window 0 unavailable.
   - DK12 the join (GNOME's inhibitor alone, the X server's full screen alone, both, neither), then XR-I1: engines with

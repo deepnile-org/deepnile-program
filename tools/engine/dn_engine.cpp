@@ -43,7 +43,7 @@ using dn::J;
 using std::string;
 using Path = dnos::Path;
 
-static const char* VERSION = "0.1.112";   // (P157, plan 12 step 6: the mends P156's run found; 0.1.111 was P155's)
+static const char* VERSION = "0.1.113";   // (P158, plan 12 step 6: Linux's idle time, the X server before a kept logind (88.2); 0.1.112 was P157's)
 static const char* ROUND = "P157";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
@@ -3663,6 +3663,7 @@ int main(int argc, char** argv) {
     const std::vector<string> av = dnos::args(argc, argv);   // UTF-8 on every system (os.h, 51 step 5b)
     if (has_arg(av, "--selftest")) return selftest();
     g_test = has_arg(av, "--test");
+    dnos::test_on() = g_test;   // P158: the systems' own test switches (os_linux.inc's DN_TEST_X_LATE_MS) only with --test
     string ts = arg_after(av, "--time-scale"), lc = arg_after(av, "--log-cap-mb");
     g_fake_sensors = W(arg_after(av, "--fake-sensors"));
     if ((!ts.empty() || !lc.empty() || !g_fake_sensors.empty()) && !g_test) { fprintf(stderr, "test switches need --test\n"); return 1; }

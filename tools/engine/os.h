@@ -339,6 +339,8 @@ Path temp_root();
 bool read_stdin(std::string& out, size_t cap);
 // this system's own selftest lines (the engine's --selftest adds them): check(ok, what) for each
 void os_selftest(void (*check)(bool ok, const char* what));
+// P158: the engine runs with --test (set once by main, before any thread); a system's test switches are read only then
+inline bool& test_on() { static bool on = false; return on; }
 
 // ---- http (step 2): one client; every request the engine makes goes through it (OS-I3). Each caller keeps its own
 // rules above it: the hosts it may ask, its redirects, its two addresses. The limits' defaults are 42.1's rule 1 (P34).

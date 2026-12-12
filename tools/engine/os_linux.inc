@@ -541,7 +541,14 @@ inline void x_start() {   // 88.1: in an X11 session only (XR-I1), the X server'
         if (!x11_session(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"), std::getenv("XDG_SESSION_TYPE"))) return;
         const Xl* x = xl();
         if (!x) return;
-        std::thread([x] { XConn c; for (;;) { x_turn(*x, c); std::this_thread::sleep_for(std::chrono::seconds(2)); } }).detach();
+        // P158's test switch (only with --test): DN_TEST_X_LATE_MS, the X thread's first turn that many ms late (1-60000),
+        // so 87's first turn finds no X answer yet and keeps logind (DK14)
+        long late = 0;
+        if (test_on()) if (const char* v = std::getenv("DN_TEST_X_LATE_MS")) { late = atol(v); if (late < 1 || late > 60000) late = 0; }
+        std::thread([x, late] {
+            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(late));
+            XConn c; for (;;) { x_turn(*x, c); std::this_thread::sleep_for(std::chrono::seconds(2)); }
+        }).detach();
     });
 }
 inline const uint64_t kXFreshMs = 6000;   // the X thread's answer counts for 87's turn while younger than this
@@ -575,7 +582,12 @@ inline void sample(const Gio& g) {   // under bus_mu
     static bool (*const fss[3])(const Gio&, bool&) = {fs_gnome, fs_pm, fs_logind};
     static int ik = -1, fk = -1; static uint64_t iscan = 0, fscan = 0;
     double s = 0; bool on = false;
-    bool got = ask_kept(g, idles, ik, iscan, s);
+    bool got = false;
+    // P158 (88.2; DK10's one failure in P157's Linux list): a source below the X server kept (logind, 3) gives way to the
+    // X server's answer as soon as it comes. The X thread's first reading can come after 87's first turn, which then
+    // kept logind; a kept source that answers was never left, so the X server was never read again (never idle)
+    if (ik > 2 && idle_x(g, s)) { ik = 2; got = true; }
+    if (!got) got = ask_kept(g, idles, ik, iscan, s);
     if (!got && ik < 0 && idle_x(g, s)) { ik = 2; got = true; }   // 88.2: the X thread's answer is local: taken at once, the minute rule aside
     seen().idle_ms = got ? (long long)(s * 1000) : -1;
     seen().idle_at = mono_ms();
