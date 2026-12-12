@@ -20,6 +20,7 @@
 #   - the session daemons of this user (a keyring, a prompter, a bus) are listed before and after the run; one new
 #     after it fails the run.
 # The engine is built apart (tools/engine/build-linux.sh), DN_ENGINE its path.
+# DN_SUITE=mem (E22-M3) runs mem_linux.py, the program's own memory (DN_MEM_RUNS runs, 3 when not named).
 # DN_SUITE=models (program-spec 123) runs the engine's models suite (tools/engine/test/test_models.py) in this same room
 # instead, for its window cases (MD16, MD18, MD30, MD34, MD36): the engine's tools from DN_ENGINE's folder and the
 # release tools' python-tuf, as run_linux.sh gives them; the room, its rules and its checks unchanged (MW-I3).
@@ -77,8 +78,10 @@ trap 'kill $WM $XV $BUS 2>/dev/null; wait $WM $XV $BUS 2>/dev/null' EXIT
 if [ "${DN_SUITE:-}" = models ]; then
   T="$(dirname "$DN_ENGINE")"
   (cd "$ROOT/tools/engine/test" && DN_TOOLS="$T" DN_FETCH_EXE="$T/dnfetch" DN_TUFCLIENT="$T/tufclient" DN_TEST_KEYS=file      PYTHONPATH="$ROOT/tools/release/.venv/Lib/site-packages" timeout 2400 python3 test_models.py "$@") > "$OUT/suite.log" 2>&1
+elif [ "${DN_SUITE:-}" = mem ]; then   # E22-M3 (12 Dec, open item E.22 (c)): the program's own memory, in this same room
+  (cd "$HERE" && timeout 2400 python3 mem_linux.py "$OUT/mem" "${DN_MEM_RUNS:-3}") > "$OUT/suite.log" 2>&1
 elif [ -n "${DN_SUITE:-}" ]; then
-  echo "DN_SUITE=$DN_SUITE: no such suite here (models alone)" > "$OUT/suite.log"; false
+  echo "DN_SUITE=$DN_SUITE: no such suite here (models and mem alone)" > "$OUT/suite.log"; false
 else
   (cd "$HERE" && timeout 2400 python3 test_shell_linux.py "$@") > "$OUT/suite.log" 2>&1
 fi
