@@ -26,6 +26,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 FRAME = os.environ.get("DN_SHELL") or os.path.join(ROOT, "out", "frame", "DeepNile")
 ENGINE = os.environ.get("DN_ENGINE") or os.path.join(ROOT, "out", "engine", "dn-engine")
 UI = os.path.join(ROOT, "tools", "app", "ui")
+FRAME_REAL, ENGINE_REAL = os.path.realpath(FRAME), os.path.realpath(ENGINE)
 OUT = os.path.abspath(sys.argv[1])
 RUNS = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 AT = (20, 60, 180)
@@ -40,12 +41,14 @@ LP.proc_pid_rusage.restype = ctypes.c_int
 
 def usage(pid):
     """(resident, footprint, lifetime peak footprint) in MB from rusage_info_v4 (sys/resource.h: 16 bytes of uuid, then
-    uint64 fields; ri_resident_size at 72, ri_phys_footprint at 80, ri_lifetime_max_phys_footprint at 240), or None"""
+    uint64 fields; ri_resident_size at 64, ri_phys_footprint at 72, ri_lifetime_max_phys_footprint at 240), or None.
+    E22-M2's second run: its first run read 72 and 80 (one field late: the footprint as the resident size, the start
+    time as the footprint)"""
     buf = ctypes.create_string_buffer(512)
     if LP.proc_pid_rusage(pid, 4, buf) != 0:
         return None
     q = lambda off: int.from_bytes(buf.raw[off:off + 8], "little")
-    rss, fp, peak = q(72), q(80), q(240)
+    rss, fp, peak = q(64), q(72), q(240)
     return round(rss / MB, 1), round(fp / MB, 1), (round(peak / MB, 1) if peak >= fp else None)
 
 
@@ -69,14 +72,16 @@ def kind(cmd):
     if "com.apple.WebKit.Networking" in cmd: return "webkit-networking"
     if "com.apple.WebKit.GPU" in cmd: return "webkit-gpu"
     if "com.apple.WebKit." in cmd: return "webkit-other"
-    if cmd.startswith(FRAME): return "frame"
-    if cmd.startswith(ENGINE): return "engine"
+    if cmd.startswith(FRAME) or cmd.startswith(FRAME_REAL): return "frame"
+    if cmd.startswith(ENGINE) or cmd.startswith(ENGINE_REAL): return "engine"
     return "other"
 
 
 def ours(data, before):
     procs = ps()
-    mine = {p for p, (_, c) in procs.items() if (data + " ") in (c + " ")}
+    # the frame gives the engine its data folder's real path (dn_shell.mm's realpath): out/ is under the package's
+    # "current" link, so both spellings are looked for (E22-M2's first run found no engine for that)
+    mine = {p for p, (_, c) in procs.items() if (data + " ") in (c + " ") or (os.path.realpath(data) + " ") in (c + " ")}
     mine |= webkit(procs) - before
     return {p: procs[p][1] for p in mine if p != os.getpid()}
 
@@ -143,6 +148,14 @@ def one(what, args, data, log):
                 pass
         time.sleep(1)
     res["left_at_end"] = sorted(kind(c) for c in ours(data, before).values())
+    d = os.path.join(data, "logs"); lines = []
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if fn.startswith("shell-"):
+            with open(os.path.join(d, fn), encoding="utf-8", errors="replace") as f:
+                lines += [ln.rstrip() for ln in f if "ngine" in ln or "CLOSED" in ln]
+    res["frame_engine_lines"] = lines[:12]
+    for ln in lines[:12]:
+        print("    the frame's log: " + ln[:300], flush=True)
     return res
 
 
