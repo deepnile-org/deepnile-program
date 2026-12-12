@@ -44,7 +44,7 @@ using std::string;
 using Path = dnos::Path;
 
 static const char* VERSION = "0.1.113";   // (P158, plan 12 step 6: Linux's idle time, the X server before a kept logind (88.2); 0.1.112 was P157's)
-static const char* ROUND = "P157";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174)
+static const char* ROUND = "P158";   // (P153, plan 12: the look, the other kinds' sums, the compiled refuse list; section 174; P158 set it with 0.1.113 after the fact: its first builds said P157)
 static const int MAJOR = 1, MINOR = 0;
 static const size_t MAX_LINE = 4u << 20;     // 4.2: a line of at most 4 MiB
 static const int MAX_CLIENTS = 8;            // 4.2
